@@ -1,29 +1,187 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { QrCodeSvg } from './QrCodeSvg';
 import { useApp } from '../context/AppContext';
 
+export function printThermalHtml({ invoice, settings, paperWidth = '80mm', formatMoney }) {
+  const is58 = paperWidth === '58mm';
+  const isA4 = paperWidth === 'A4';
+  const pageCss = isA4
+    ? '@page { size: A4 portrait; margin: 12mm; }'
+    : `@page { size: ${paperWidth} auto; margin: 0mm; }`;
+  const bodyWidth = isA4 ? '100%' : is58 ? '54mm' : '76mm';
+  const fontSize = isA4 ? '13px' : is58 ? '10px' : '11.5px';
+
+  const itemsRows = (invoice.items || [])
+    .map(
+      (line) => `
+      <tr>
+        <td style="text-align:right;padding:3px 0;font-weight:700;">${line.name}</td>
+        <td style="text-align:center;padding:3px 2px;">${line.qty}</td>
+        <td style="text-align:left;padding:3px 0;font-weight:700;">${formatMoney(
+          Number(line.qty) * Number(line.price)
+        )}</td>
+      </tr>`
+    )
+    .join('');
+
+  const qrData = encodeURIComponent(
+    `SELLER:${settings.businessName}|VAT:${settings.taxNumber}|INV:${invoice.invoiceNumber}|DATE:${invoice.date}|TOTAL:${invoice.total}|TAX:${invoice.vatAmount}`
+  );
+
+  const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>${invoice.invoiceNumber}</title>
+  <style>
+    ${pageCss}
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Tajawal', 'Segoe UI', Tahoma, Arial, sans-serif;
+      width: ${bodyWidth};
+      margin: 0 auto;
+      padding: ${isA4 ? '8mm' : '3mm 2mm'};
+      color: #000;
+      background: #fff;
+      font-size: ${fontSize};
+      line-height: 1.45;
+    }
+    .center { text-align: center; }
+    .bold { font-weight: 800; }
+    .divider { border-top: 1px dashed #000; margin: 6px 0; }
+    .row { display: flex; justify-content: space-between; margin: 2px 0; }
+    table { width: 100%; border-collapse: collapse; margin: 4px 0; }
+    th { border-bottom: 1px solid #000; padding: 4px 0; font-size: ${is58 ? '9.5px' : '11px'}; }
+    .grand { font-size: ${isA4 ? '16px' : is58 ? '13px' : '15px'}; font-weight: 900; padding: 4px 0; }
+    .qr-box { text-align: center; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="center">
+    <div class="bold" style="font-size:${isA4 ? '20px' : is58 ? '14px' : '16px'};">${settings.businessName || 'ELMGHRABI'}</div>
+    <div>${settings.address || ''}</div>
+    ${settings.phone ? `<div>هاتف: ${settings.phone}</div>` : ''}
+    ${settings.taxNumber ? `<div>الرقم الضريبي: ${settings.taxNumber}</div>` : ''}
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="row"><span>رقم الفاتورة:</span><span class="bold">${invoice.invoiceNumber}</span></div>
+  <div class="row"><span>التاريخ:</span><span>${invoice.date}</span></div>
+  <div class="row"><span>العميل:</span><span class="bold">${invoice.customerName || 'عميل نقدي'}</span></div>
+  <div class="row"><span>طريقة الدفع:</span><span>${invoice.paymentMethod || 'نقدي'}</span></div>
+
+  <div class="divider"></div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align:right;">الصنف</th>
+        <th style="text-align:center;">ك</th>
+        <th style="text-align:left;">الإجمالي</th>
+      </tr>
+    </thead>
+    <tbody>${itemsRows}</tbody>
+  </table>
+
+  <div class="divider"></div>
+
+  <div class="row"><span>المجموع الفرعي:</span><span>${formatMoney(invoice.subtotal)}</span></div>
+  ${Number(invoice.discount) > 0 ? `<div class="row"><span>الخصم:</span><span>- ${formatMoney(invoice.discount)}</span></div>` : ''}
+  ${Number(invoice.shipping) > 0 ? `<div class="row"><span>الشحن والتوصيل:</span><span>${formatMoney(invoice.shipping)}</span></div>` : ''}
+  <div class="row"><span>الضريبة (${settings.vatRate || 0}%):</span><span>${formatMoney(invoice.vatAmount)}</span></div>
+  <div class="divider"></div>
+  <div class="row grand"><span>الإجمالي النهائي:</span><span>${formatMoney(invoice.total)}</span></div>
+  <div class="row"><span>المدفوع:</span><span>${formatMoney(invoice.paidAmount ?? invoice.total)}</span></div>
+  ${
+    Number(invoice.total) - Number(invoice.paidAmount ?? invoice.total) > 0
+      ? `<div class="row bold"><span>المتبقي:</span><span>${formatMoney(
+          Number(invoice.total) - Number(invoice.paidAmount ?? invoice.total)
+        )}</span></div>`
+      : ''
+  }
+
+  <div class="divider"></div>
+  <div class="qr-box">
+    <img src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${qrData}" width="${is58 ? 82 : 104}" height="${is58 ? 82 : 104}" alt="QR" />
+    <div style="margin-top:4px;font-size:${is58 ? '9px' : '10px'};font-weight:700;">${settings.invoiceFooter || 'شكراً لتعاملكم مع ELMGHRABI'}</div>
+  </div>
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  iframe.onload = () => {
+    setTimeout(() => {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+      setTimeout(() => {
+        document.body.removeChild(iframe);
+      }, 1000);
+    }, 250);
+  };
+}
+
 export function InvoiceReceiptModal({ invoice, onClose }) {
   const { settings, formatMoney, t } = useApp();
+  const [paperWidth, setPaperWidth] = useState(
+    () => localStorage.getItem('elmghrabi_paper_width') || settings.thermalPaperWidth || '80mm'
+  );
+
   if (!invoice) return null;
 
   const qrPayload = `SELLER:${settings.businessName}|VAT:${settings.taxNumber}|INV:${invoice.invoiceNumber}|DATE:${invoice.date}|TOTAL:${invoice.total}|TAX:${invoice.vatAmount}`;
 
+  const handleSelectPaper = (w) => {
+    setPaperWidth(w);
+    localStorage.setItem('elmghrabi_paper_width', w);
+  };
+
+  const handleThermalPrint = () => {
+    printThermalHtml({ invoice, settings, paperWidth, formatMoney });
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
-        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between no-print">
-          <span className="font-extrabold text-sm text-slate-800">
-            {t('معاينة وطباعة الفاتورة الضريبية', 'Tax Invoice Receipt Preview')}
-          </span>
+        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 no-print">
+          <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
+            {['80mm', '58mm', 'A4'].map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => handleSelectPaper(w)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                  paperWidth === w ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {w === 'A4' ? 'A4' : `${t('حراري', 'Thermal')} ${w}`}
+              </button>
+            ))}
+          </div>
+
           <div className="flex items-center gap-2">
             <button
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl gradient-brand text-white text-xs font-bold cursor-pointer"
+              type="button"
+              onClick={handleThermalPrint}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold shadow-sm cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              {t('طباعة', 'Print')}
+              {t(`طباعة (${paperWidth})`, `Print (${paperWidth})`)}
             </button>
             <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-200 cursor-pointer">
               <X className="w-4 h-4" />
@@ -31,82 +189,91 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
           </div>
         </div>
 
-        <div className="p-6 text-slate-900 space-y-4">
-          <div className="flex items-start justify-between gap-4 border-b border-dashed border-slate-300 pb-4">
-            <div>
-              <BrandLogo size={36} />
-              <div className="text-xs text-slate-500 mt-2 space-y-0.5">
-                <div className="font-bold text-slate-700">{settings.businessName}</div>
-                <div>{settings.address}</div>
-                <div>
-                  {t('الرقم الضريبي:', 'Tax ID:')} {settings.taxNumber}
-                </div>
+        {/* Live Visual Preview Scaled to Chosen Thermal Width */}
+        <div className="p-5 bg-slate-100/80 flex justify-center">
+          <div
+            className={`bg-white text-slate-900 p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3.5 transition-all ${
+              paperWidth === '58mm'
+                ? 'w-[250px] text-[11px]'
+                : paperWidth === '80mm'
+                ? 'w-[320px] text-xs'
+                : 'w-full text-xs'
+            }`}
+          >
+            <div className="text-center border-b border-dashed border-slate-300 pb-3 space-y-1">
+              <div className="flex justify-center">
+                <BrandLogo size={32} />
+              </div>
+              <div className="font-bold text-slate-700">{settings.businessName}</div>
+              <div className="text-[11px] text-slate-500">{settings.address}</div>
+              <div className="text-[11px] text-slate-500">
+                {t('الرقم الضريبي:', 'Tax ID:')} {settings.taxNumber}
               </div>
             </div>
-            <div className="text-end text-xs space-y-1">
-              <div className="inline-block px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-black">
-                {invoice.invoiceNumber}
+
+            <div className="space-y-1 text-[11px]">
+              <div className="flex justify-between">
+                <span className="text-slate-500">{t('الفاتورة:', 'Invoice:')}</span>
+                <span className="font-mono font-black text-blue-700">{invoice.invoiceNumber}</span>
               </div>
-              <div className="text-slate-500">{invoice.date}</div>
-              <div className="font-bold text-slate-700">{invoice.paymentMethod}</div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{t('التاريخ:', 'Date:')}</span>
+                <span className="font-mono">{invoice.date}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{t('العميل:', 'Customer:')}</span>
+                <span className="font-extrabold">{invoice.customerName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{t('الدفع:', 'Method:')}</span>
+                <span className="font-bold">{invoice.paymentMethod}</span>
+              </div>
             </div>
-          </div>
 
-          <div className="bg-slate-50 rounded-xl p-3 text-xs flex justify-between">
-            <span className="text-slate-500">{t('العميل:', 'Customer:')}</span>
-            <span className="font-extrabold text-slate-800">{invoice.customerName}</span>
-          </div>
-
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2 text-start">{t('الصنف', 'Item')}</th>
-                <th className="py-2 text-center">{t('الكمية', 'Qty')}</th>
-                <th className="py-2 text-end">{t('السعر', 'Price')}</th>
-                <th className="py-2 text-end">{t('الإجمالي', 'Total')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(invoice.items || []).map((line, i) => (
-                <tr key={i}>
-                  <td className="py-2 font-bold text-slate-800">{line.name}</td>
-                  <td className="py-2 text-center">{line.qty}</td>
-                  <td className="py-2 text-end">{formatMoney(line.price)}</td>
-                  <td className="py-2 text-end font-bold">{formatMoney(line.qty * line.price)}</td>
+            <table className="w-full text-[11px] border-t border-dashed border-slate-300">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-1.5 text-start">{t('الصنف', 'Item')}</th>
+                  <th className="py-1.5 text-center">{t('ك', 'Q')}</th>
+                  <th className="py-1.5 text-end">{t('الإجمالي', 'Total')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(invoice.items || []).map((line, i) => (
+                  <tr key={i}>
+                    <td className="py-1.5 font-bold text-slate-800">{line.name}</td>
+                    <td className="py-1.5 text-center">{line.qty}</td>
+                    <td className="py-1.5 text-end font-bold">{formatMoney(line.qty * line.price)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
 
-          <div className="border-t border-dashed border-slate-300 pt-3 space-y-1.5 text-xs">
-            <div className="flex justify-between text-slate-600">
-              <span>{t('المجموع الفرعي', 'Subtotal')}</span>
-              <span>{formatMoney(invoice.subtotal)}</span>
-            </div>
-            {Number(invoice.discount) > 0 && (
-              <div className="flex justify-between text-rose-600">
-                <span>{t('الخصم', 'Discount')}</span>
-                <span>- {formatMoney(invoice.discount)}</span>
+            <div className="border-t border-dashed border-slate-300 pt-2.5 space-y-1 text-[11px]">
+              <div className="flex justify-between text-slate-600">
+                <span>{t('المجموع الفرعي', 'Subtotal')}</span>
+                <span>{formatMoney(invoice.subtotal)}</span>
               </div>
-            )}
-            <div className="flex justify-between text-slate-600">
-              <span>
-                {t('ضريبة القيمة المضافة', 'VAT')} ({settings.vatRate}%)
-              </span>
-              <span>{formatMoney(invoice.vatAmount)}</span>
+              {Number(invoice.discount) > 0 && (
+                <div className="flex justify-between text-rose-600">
+                  <span>{t('الخصم', 'Discount')}</span>
+                  <span>- {formatMoney(invoice.discount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-slate-600">
+                <span>{t('الضريبة', 'VAT')} ({settings.vatRate}%)</span>
+                <span>{formatMoney(invoice.vatAmount)}</span>
+              </div>
+              <div className="flex justify-between text-sm font-black text-slate-900 pt-1.5 border-t border-slate-200">
+                <span>{t('الإجمالي النهائي', 'Grand Total')}</span>
+                <span className="text-blue-600">{formatMoney(invoice.total)}</span>
+              </div>
             </div>
-            <div className="flex justify-between text-base font-black text-slate-900 pt-2 border-t border-slate-200">
-              <span>{t('الإجمالي النهائي', 'Grand Total')}</span>
-              <span className="text-blue-600">{formatMoney(invoice.total)}</span>
-            </div>
-          </div>
 
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-4">
-            <div className="text-[11px] text-slate-500 leading-relaxed">
-              <div className="font-bold text-slate-700">{settings.invoiceFooter}</div>
-              <div className="mt-1">ELMGHRABI Cloud E-Invoice QR</div>
+            <div className="pt-2 border-t border-dashed border-slate-300 flex flex-col items-center gap-1.5 text-center">
+              <QrCodeSvg value={qrPayload} size={paperWidth === '58mm' ? 76 : 92} />
+              <div className="text-[10px] font-bold text-slate-600">{settings.invoiceFooter}</div>
             </div>
-            <QrCodeSvg value={qrPayload} size={86} />
           </div>
         </div>
       </div>

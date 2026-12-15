@@ -18,6 +18,7 @@ import {
 import { CURRENCIES } from '../data/seedData';
 import { useApp } from '../context/AppContext';
 import { BusinessSettingsPage } from './BusinessSettingsPage';
+import { printThermalHtml } from '../components/InvoiceReceiptModal';
 
 export function SystemSuitePage({ mode }) {
   const {
@@ -34,6 +35,7 @@ export function SystemSuitePage({ mode }) {
     checks,
     showToast,
     t,
+    formatMoney,
   } = useApp();
 
   // 1. Main Business Settings (Exact 9 Horizontal Pill Tabs)
@@ -333,15 +335,85 @@ export function SystemSuitePage({ mode }) {
   }
 
   // =========================================================================
-  // 5. /printers — طابعات الإيصالات
+  // 5. /printers — طابعات الإيصالات + ضبط الطباعة الحرارية واختبارها
   // =========================================================================
   if (mode === 'printers') {
+    const activePaper = settings.thermalPaperWidth || localStorage.getItem('elmghrabi_paper_width') || '80mm';
+    const handleTestThermalPrint = () => {
+      printThermalHtml({
+        paperWidth: activePaper,
+        settings,
+        formatMoney,
+        invoice: {
+          invoiceNumber: 'TEST-80MM-001',
+          date: new Date().toISOString().slice(0, 10),
+          customerName: 'إيصال اختبار الطابعة الحرارية',
+          paymentMethod: 'نقدي',
+          items: [
+            { name: 'اختبار طباعة عربية ELMGHRABI', qty: 1, price: 100 },
+            { name: 'اختبار المقاس والخط الحراري', qty: 2, price: 50 },
+          ],
+          subtotal: 200,
+          discount: 0,
+          vatAmount: 28,
+          total: 228,
+          paidAmount: 228,
+        },
+      });
+    };
+
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
-          <Printer className="w-5 h-5 text-blue-600" />
-          {t('إدارة طابعات الإيصالات الخاصة بك', 'Receipt Printers')}
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <Printer className="w-5 h-5 text-blue-600" />
+            {t('إدارة طابعات الإيصالات وضبط الطباعة الحرارية', 'Thermal Printers & Receipt Setup')}
+          </h1>
+          <button
+            type="button"
+            onClick={handleTestThermalPrint}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold shadow-sm cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            {t(`طباعة إيصال تجريبي (${activePaper})`, `Test Thermal Print (${activePaper})`)}
+          </button>
+        </div>
+
+        {/* Thermal Paper Width & Auto-Print Configuration Card */}
+        <div className="bg-white rounded-2xl p-5 border border-emerald-200 bg-emerald-50/30 grid sm:grid-cols-3 gap-4 items-center text-xs">
+          <div>
+            <div className="font-black text-slate-800 mb-1.5">{t('مقاس الورق الحراري الافتراضي:', 'Default Thermal Paper Width:')}</div>
+            <div className="flex gap-1.5">
+              {['80mm', '58mm', 'A4'].map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => {
+                    localStorage.setItem('elmghrabi_paper_width', w);
+                    updateSettings({ thermalPaperWidth: w });
+                  }}
+                  className={`px-3.5 py-2 rounded-xl font-extrabold cursor-pointer ${
+                    activePaper === w ? 'gradient-brand-rtl text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {w}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.autoPrintPos)}
+              onChange={(e) => updateSettings({ autoPrintPos: e.target.checked })}
+              className="rounded text-emerald-600"
+            />
+            <span>{t('طباعة حرارية تلقائية فور إصدار الفاتورة', 'Auto-Print Receipt on Checkout')}</span>
+          </label>
+          <div className="text-[11px] text-slate-600 leading-relaxed">
+            {t('نصيحة: في نافذة الطباعة اختر طابعتك الحرارية (XPrinter / Epson) واجعل الهوامش (Margins: None) للحصول على طباعة مثالية بدون فراغات.', 'Tip: Set Margins to None in the print dialog for crisp borderless thermal receipts.')}
+          </div>
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();

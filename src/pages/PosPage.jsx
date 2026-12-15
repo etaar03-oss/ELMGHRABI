@@ -16,7 +16,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
+import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
 
 export function PosPage() {
   const { products, contacts, settings, createInvoice, formatMoney, showToast, t } = useApp();
@@ -162,6 +162,10 @@ export function PosPage() {
     setDiscountVal(0);
     setShipping(0);
     setReceiptInvoice(created);
+    if (settings.autoPrintPos) {
+      const w = settings.thermalPaperWidth || localStorage.getItem('elmghrabi_paper_width') || '80mm';
+      printThermalHtml({ invoice: created, settings, paperWidth: w, formatMoney });
+    }
   };
 
   return (
