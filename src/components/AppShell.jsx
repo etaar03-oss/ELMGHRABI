@@ -609,7 +609,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             </button>
 
             {/* How to Start? Video Tutorials Widget (كيف أبدأ؟) */}
-            <HowToStartWidget />
+            <HowToStartWidget onSelectTab={onSelectTab} />
 
             <button
               onClick={() => onSelectTab('subscription')}

@@ -77,20 +77,20 @@ const SEED_INSTALLMENTS = [
 ];
 
 const SEED_TUTORIAL_VIDEOS = [
-  { id: 'restaurants', name: 'مطعم أو كافيه', icon: '🍽️', laptopUrl: 'JhgXJdzwRTg', mobileUrl: '2fNmXXKTxSg' },
-  { id: 'supermarket', name: 'سوبر ماركت', icon: '🛒', laptopUrl: 'wESZ-_L3rNY', mobileUrl: 'bOpHVy68-y0' },
-  { id: 'pharmacy', name: 'صيدلية', icon: '💊', laptopUrl: 'B733aUOrj_U', mobileUrl: 'Rlbzow_zWjs' },
-  { id: 'fashion', name: 'ملابس وكوزمتك', icon: '👕', laptopUrl: '6qUtZVKPqUY', mobileUrl: 'gmWmppD3rwM' },
-  { id: 'retail', name: 'التجزئة والهدايا', icon: '🎁', laptopUrl: 'HaH3TnKj1eM', mobileUrl: 'mcyXQxTj-KU' },
-  { id: 'mobiles', name: 'جوالات وإلكترونيات', icon: '📱', laptopUrl: 'vIRcSXE-SiM', mobileUrl: 'vnEhadFhIro' },
-  { id: 'spare_parts', name: 'سيارات وقطع غيار', icon: '🚗', laptopUrl: 'Y-Wj2JR5YEg', mobileUrl: 'aL4CcG-wm1Y' },
-  { id: 'furniture', name: 'أثاث ومفروشات', icon: '🛋️', laptopUrl: 'SgOag6BgHs0', mobileUrl: 'Sey1qYYpU6g' },
-  { id: 'contracting', name: 'مقاولات ومشاريع', icon: '🏗️', laptopUrl: 'f2gNB6T1ozE', mobileUrl: '9Kkmrvs8o20' },
-  { id: 'factories', name: 'مصانع وورش', icon: '🏭', laptopUrl: 'RC_SmtcoNcU', mobileUrl: 'sOvhHOb8v1I' },
-  { id: 'wholesale', name: 'جملة وتوزيع', icon: '📦', laptopUrl: 'iDyY1ARPjxk', mobileUrl: 'qbv5VezPmr8' },
-  { id: 'services', name: 'شركات خدماتية', icon: '💼', laptopUrl: 'vsEG5W-Ii3A', mobileUrl: 'YQD1PqLfArs' },
-  { id: 'education', name: 'التعليم والتدريب', icon: '🎓', laptopUrl: 'iOtqPPPVqgU', mobileUrl: 'qLqxwRE7L9Y' },
-  { id: 'hotels', name: 'الفنادق والضيافة', icon: '🏨', laptopUrl: 'Ut_LWtsEEb0', mobileUrl: 'q6BeZGHEvMo' },
+  { id: 'restaurants', name: 'مطعم أو كافيه', icon: '🍽️', laptopUrl: '', mobileUrl: '', targetTab: 'addon-emenu', steps: ['أضف قائمة المأكولات والمشروبات من قسم الأصناف.', 'فعّل المنيو الإلكتروني (QR Menu) واطبع باركود الطاولات.', 'ابدأ استلام الطلبات والطباعة الحرارية من شاشة الكاشير POS.'] },
+  { id: 'supermarket', name: 'سوبر ماركت', icon: '🛒', laptopUrl: '', mobileUrl: '', targetTab: 'pos', steps: ['استورد أصنافك وباركودها دفعة واحدة من استيراد الأصناف.', 'اضبط طابعة الإيصالات 80mm وباركود الميزان من الإعدادات.', 'امسح الباركود في شاشة الكاشير واضغط Enter للبيع الفوري.'] },
+  { id: 'pharmacy', name: 'صيدلية', icon: '💊', laptopUrl: '', mobileUrl: '', targetTab: 'products', steps: ['فعّل تنبيهات انتهاء الصلاحية من الإعدادات ← الصنف.', 'سجّل الأدوية بالمخزن وحد التنبيه للنواقص.', 'تابع التقارير اليومية ومنبه المخزون من لوحة المتابعة.'] },
+  { id: 'fashion', name: 'ملابس وكوزمتك', icon: '👕', laptopUrl: '', mobileUrl: '', targetTab: 'barcode-labels', steps: ['أنشئ الماركات والمجموعات (مقاسات/ألوان) من قسم الأصناف.', 'اطبع ملصقات الباركود لكل قطعة من طباعة الملصقات.', 'فعّل الخصومات الترويجية والكوبونات لمواسم التخفيضات.'] },
+  { id: 'retail', name: 'التجزئة والهدايا', icon: '🎁', laptopUrl: '', mobileUrl: '', targetTab: 'pos', steps: ['أضف أصنافك وحدد أسعار البيع والتكلفة.', 'استخدم شاشة الكاشير السريعة للدفع النقدي أو الشبكة.', 'تابع صافي الأرباح اليومية من زر ربح اليوم بالأعلى.'] },
+  { id: 'mobiles', name: 'جوالات وإلكترونيات', icon: '📱', laptopUrl: '', mobileUrl: '', targetTab: 'addon-maintenance', steps: ['فعّل الضمان والسيريال نمبر من الإعدادات ← الصنف.', 'فعّل موديول الصيانة والضمان لمتابعة تذاكر الإصلاح.', 'فعّل نظام التقسيط والأقساط لبيع الأجهزة بالتقسيط الشهري.'] },
+  { id: 'spare_parts', name: 'سيارات وقطع غيار', icon: '🚗', laptopUrl: '', mobileUrl: '', targetTab: 'products', steps: ['أضف قطع الغيار بأرقامها المرجعية (SKU) والماركات.', 'استخدم البحث السريع في الكاشير أو إضافة مبيعات.', 'تابع ديون العملاء والورش من لوحة المتابعة والسندات.'] },
+  { id: 'furniture', name: 'أثاث ومفروشات', icon: '🛋️', laptopUrl: '', mobileUrl: '', targetTab: 'installments', steps: ['أنشئ عروض أسعار للعملاء وحوّلها لفواتير بضغطة زر.', 'جدول الدفعات والمقدم عبر قسم إدارة التقسيط والأقساط.', 'تابع حالة الشحن والتوصيل لكل طلبية من قسم الشحن.'] },
+  { id: 'contracting', name: 'مقاولات ومشاريع', icon: '🏗️', laptopUrl: '', mobileUrl: '', targetTab: 'vouchers', steps: ['سجّل الموردين والمقاولين في الموردين والعملاء.', 'أصدر سندات القبض والصرف وتتبع الشيكات المستحقة.', 'راجع المركز المالي وميزان المراجعة من إدارة الحسابات.'] },
+  { id: 'factories', name: 'مصانع وورش', icon: '🏭', laptopUrl: '', mobileUrl: '', targetTab: 'addon-manufacturing', steps: ['فعّل موديول التصنيع (BOM) من سوق الإضافات.', 'أضف المواد الخام ونفّذ أوامر الإنتاج لإضافة المنتج للمخزون.', 'راقب تكلفة البضاعة المباعة والأرباح من تقرير الربح والخسارة.'] },
+  { id: 'wholesale', name: 'جملة وتوزيع', icon: '📦', laptopUrl: '', mobileUrl: '', targetTab: 'sales-create', steps: ['أنشئ مجموعات العملاء وأسعار الجملة والموزعين.', 'أصدر فواتير الجملة الآجلة وتتبع الأرصدة والمناديب.', 'فعّل النقل المخزني لإدارة أكثر من فرع ومخزن.'] },
+  { id: 'services', name: 'شركات خدماتية', icon: '💼', laptopUrl: '', mobileUrl: '', targetTab: 'sales-create', steps: ['أضف خدماتك في الأصناف وفعّل الخدمات الإضافية.', 'أصدر فواتير إلكترونية برمز QR وأرسلها للعملاء عبر واتساب.', 'تابع الموظفين والرواتب عبر موديول الموارد البشرية (HR).'] },
+  { id: 'education', name: 'التعليم والتدريب', icon: '🎓', laptopUrl: '', mobileUrl: '', targetTab: 'installments', steps: ['سجّل المتدربين كعملاء وأنشئ خطط تقسيط للدورات.', 'أصدر إيصالات قبض فورية وتابع الدفعات المتأخرة.', 'تواصل مع المتدربين برسائل تذكير واتساب جاهزة.'] },
+  { id: 'hotels', name: 'الفنادق والضيافة', icon: '🏨', laptopUrl: '', mobileUrl: '', targetTab: 'addon-hotels', steps: ['فعّل موديول الحجوزات والفنادق من سوق الإضافات.', 'أدر حالة الغرف والوحدات (متاحة / مشغولة / محجوزة).', 'سجّل الدخول وأصدر فاتورة الإقامة بضغطة زر واحدة.'] },
 ];
 
 export function AppProvider({ children }) {
