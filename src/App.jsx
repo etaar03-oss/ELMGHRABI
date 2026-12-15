@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LandingPage } from './pages/LandingPage';
 import { AppShell } from './components/AppShell';
 import { HomePortalPage } from './pages/HomePortalPage';
@@ -125,6 +126,7 @@ function AppRouter() {
   if (!user) {
     if (publicPage === 'landing') return <LandingPage onNavigate={handleNavigate} />;
     if (publicPage === 'register') return <RegisterPage onNavigate={handleNavigate} />;
+    if (publicPage === 'forgot') return <ForgotPasswordPage onNavigate={handleNavigate} />;
     return <LoginPage onNavigate={handleNavigate} />;
   }
 
