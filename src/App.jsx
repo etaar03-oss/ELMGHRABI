@@ -20,6 +20,7 @@ import { MarketplacePage } from './pages/MarketplacePage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
 import { OperationsModulesPage } from './pages/OperationsModulesPage';
 import { AdminFinanceModulesPage } from './pages/AdminFinanceModulesPage';
+import { ExtendedReportsAndImportsPage } from './pages/ExtendedReportsAndImportsPage';
 
 const OPS_TABS = new Set([
   'quotations',
@@ -44,6 +45,32 @@ const ADMIN_FIN_TABS = new Set([
   'partners',
   'branches',
   'invoice-settings',
+]);
+
+const EXTENDED_TABS = new Set([
+  'import-sales',
+  'import-products',
+  'import-contacts',
+  'import-opening-stock',
+  'purchase-requisition',
+  'purchase-order',
+  'purchase-return',
+  'expense-categories',
+  'units',
+  'categories',
+  'brands',
+  'price-groups',
+  'notification-templates',
+  'types-of-service',
+  'trading-report',
+  'cash-flow',
+  'balance-sheet',
+  'account-movements',
+  'stock-report',
+  'trending-products',
+  'payments-report',
+  'contacts-report',
+  'sales-rep-report',
 ]);
 
 function AppRouter() {
@@ -89,6 +116,9 @@ function AppRouter() {
     }
     if (ADMIN_FIN_TABS.has(activeTab)) {
       return <AdminFinanceModulesPage mode={activeTab} />;
+    }
+    if (EXTENDED_TABS.has(activeTab)) {
+      return <ExtendedReportsAndImportsPage mode={activeTab} onSelectTab={setActiveTab} />;
     }
 
     switch (activeTab) {

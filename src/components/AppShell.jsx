@@ -30,6 +30,7 @@ import {
   X,
   Globe,
   Megaphone,
+  ConciergeBell,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -76,7 +77,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const toggleGroup = (id) =>
     setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
 
-  // Exact Cash Cloud RTL Sidebar Sections & ALL Collapsible Sub-items
+  // EXACT 1-to-1 Cash Cloud RTL Sidebar Structure (All 14 groups + 74 sub-items + Super Admin)
   const sidebarSections = useMemo(
     () => [
       {
@@ -94,14 +95,16 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: TrendingUp,
             label: t('المبيعات', 'Sales'),
             children: [
-              { id: 'pos', label: t('الكاشير (POS)', 'POS Cashier') },
+              { id: 'pos', label: t('اضافة مبيعات', 'Add Sale') },
               { id: 'sales', label: t('كل المبيعات', 'All Sales') },
               { id: 'pos-register', label: t('سجل الكاشير', 'POS Register') },
-              { id: 'quotations', label: t('عروض الأسعار', 'Quotations') },
+              { id: 'pos', label: t('الكاشير', 'POS') },
+              { id: 'quotations', label: t('عروض الاسعار', 'Quotations') },
               { id: 'sell-return', label: t('مرجع المبيعات', 'Sales Return') },
               { id: 'shipments', label: t('الشحن والتوصيل', 'Shipments') },
               { id: 'discounts', label: t('خصومات ترويجية', 'Discounts') },
-              { id: 'reports', label: t('تقرير المبيعات مفصل', 'Sales Report') },
+              { id: 'import-sales', label: t('استيراد بيانات المبيعات', 'Import Sales') },
+              { id: 'reports', label: t('تقرير المبيعات مفصل', 'Detailed Sales Report') },
             ],
           },
           {
@@ -109,8 +112,12 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: ShoppingCart,
             label: t('المشتريات', 'Purchases'),
             children: [
-              { id: 'purchases', label: t('كل المشتريات / إضافة شراء', 'All Purchases') },
-              { id: 'reports', label: t('تقرير المشتريات', 'Purchases Report') },
+              { id: 'purchases', label: t('اضافة مشتريات', 'Add Purchase') },
+              { id: 'purchase-requisition', label: t('طلب شراء', 'Purchase Requisition') },
+              { id: 'purchase-order', label: t('طلبية الشراء', 'Purchase Order') },
+              { id: 'purchases', label: t('كل المشتريات', 'All Purchases') },
+              { id: 'purchase-return', label: t('مرجع المشتريات', 'Purchase Return') },
+              { id: 'trading-report', label: t('تقرير المشتريات', 'Purchases Report') },
             ],
           },
           {
@@ -119,6 +126,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             label: t('المصاريف', 'Expenses'),
             children: [
               { id: 'expenses', label: t('قائمة المصاريف', 'Expenses List') },
+              { id: 'expenses', label: t('اضافة مصروف', 'Add Expense') },
+              { id: 'expense-categories', label: t('فئات المصاريف', 'Expense Categories') },
               { id: 'reports', label: t('تقرير المصاريف', 'Expenses Report') },
             ],
           },
@@ -127,8 +136,11 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: BookUser,
             label: t('الموردين والعملاء', 'Contacts'),
             children: [
-              { id: 'contacts', label: t('العملاء والموردين', 'Customers & Suppliers') },
+              { id: 'contacts', label: t('الموردين', 'Suppliers') },
+              { id: 'contacts', label: t('العملاء', 'Customers') },
               { id: 'customer-groups', label: t('مجموعات العملاء', 'Customer Groups') },
+              { id: 'contacts-report', label: t('تقرير الموردين والعملاء', 'Contacts Report') },
+              { id: 'import-contacts', label: t('استيراد العملاء والموردين', 'Import Contacts') },
             ],
           },
         ],
@@ -141,12 +153,18 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: Tags,
             label: t('الأصناف', 'Products'),
             children: [
-              { id: 'products', label: t('كل الأصناف / إضافة صنف', 'All Products') },
+              { id: 'products', label: t('اضافة صنف', 'Add Product') },
+              { id: 'products', label: t('كل الاصناف', 'All Products') },
               { id: 'stock-transfers', label: t('نقل مخزني', 'Stock Transfers') },
               { id: 'stock-adjustments', label: t('المخزون التالف', 'Damaged Stock') },
-              { id: 'barcode-labels', label: t('طباعة الملصقات (باركود)', 'Barcode Labels') },
+              { id: 'barcode-labels', label: t('طباعة الملصقات', 'Print Labels') },
+              { id: 'units', label: t('وحدات الاصناف', 'Units') },
+              { id: 'categories', label: t('مجموعات الاصناف', 'Categories') },
               { id: 'price-update', label: t('تحديث الأسعار', 'Update Prices') },
-              { id: 'catalog-meta', label: t('الوحدات والمجموعات والماركات', 'Units & Brands') },
+              { id: 'price-groups', label: t('مجموعات الأسعار', 'Price Groups') },
+              { id: 'brands', label: t('ماركات الاصناف', 'Brands') },
+              { id: 'import-products', label: t('استيراد بيانات الاصناف', 'Import Products') },
+              { id: 'import-opening-stock', label: t('استيراد كميات افتتاحية', 'Import Opening Stock') },
             ],
           },
         ],
@@ -159,9 +177,11 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: Users,
             label: t('المستخدمين', 'Users'),
             children: [
-              { id: 'users', label: t('الموظفين ومندوبي المبيعات', 'Staff & Agents') },
-              { id: 'roles', label: t('الأدوار والصلاحيات', 'Roles & Permissions') },
-              { id: 'activity-log', label: t('سجل نشاطات الموظفين', 'Activity Log') },
+              { id: 'users', label: t('الموظفين', 'Employees') },
+              { id: 'users', label: t('مندوبي المبيعات', 'Sales Agents') },
+              { id: 'roles', label: t('الادوار والصلاحيات', 'Roles & Permissions') },
+              { id: 'pos-register', label: t('تقرير مناوبة الموظفين', 'Staff Register Report') },
+              { id: 'sales-rep-report', label: t('تقرير مندوبي المبيعات', 'Sales Rep Report') },
             ],
           },
           {
@@ -169,11 +189,16 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: Wallet,
             label: t('إدارة الحسابات', 'Accounting'),
             children: [
-              { id: 'accounts-chart', label: t('شجرة الحسابات وميزان المراجعة', 'Chart & Trial Balance') },
+              { id: 'accounts-chart', label: t('عرض قائمة الحسابات', 'Chart of Accounts') },
               { id: 'reports', label: t('الدخل (الربح / الخسارة)', 'Profit & Loss') },
-              { id: 'vouchers', label: t('السندات (قبض / صرف)', 'Vouchers') },
-              { id: 'checks', label: t('الشيكات والأقساط', 'Checks') },
-              { id: 'partners', label: t('الشركاء ورأس المال', 'Equity Partners') },
+              { id: 'trading-report', label: t('تقرير المتاجرة', 'Trading Report') },
+              { id: 'accounts-chart', label: t('ميزان المراجعة', 'Trial Balance') },
+              { id: 'cash-flow', label: t('التدفق النقدي', 'Cash Flow') },
+              { id: 'balance-sheet', label: t('المركز المالي', 'Balance Sheet') },
+              { id: 'vouchers', label: t('السندات', 'Vouchers') },
+              { id: 'account-movements', label: t('حركة الحسابات', 'Account Movements') },
+              { id: 'checks', label: t('الشيكات', 'Checks') },
+              { id: 'partners', label: t('الشركاء', 'Partners') },
             ],
           },
           {
@@ -181,8 +206,16 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: BarChart3,
             label: t('تقارير إضافية', 'Reports'),
             children: [
-              { id: 'reports', label: t('تقرير وملخص الضريبة والمخزون', 'Tax & Stock Report') },
-              { id: 'pos-register', label: t('تقرير مناوبة الكاشير', 'Register Shift Report') },
+              { id: 'stock-report', label: t('تقرير المخزون', 'Stock Report') },
+              { id: 'stock-report', label: t('تقرير المخزن', 'Lot / Warehouse Report') },
+              { id: 'stock-adjustments', label: t('تقرير الجرد المخزني', 'Stock Adjustment Report') },
+              { id: 'trending-products', label: t('الاصناف الشائعة', 'Trending Products') },
+              { id: 'stock-report', label: t('تقرير حركة الاصناف', 'Items Movement') },
+              { id: 'payments-report', label: t('تقرير المدفوعات', 'Payments Report') },
+              { id: 'payments-report', label: t('تقرير المقبوضات', 'Receipts Report') },
+              { id: 'customer-groups', label: t('تقرير مجموعات العملاء', 'Customer Groups Report') },
+              { id: 'reports', label: t('تقرير وملخص الضريبة', 'Tax Summary Report') },
+              { id: 'activity-log', label: t('سجل نشاطات الموظفين', 'Activity Log') },
             ],
           },
         ],
@@ -195,13 +228,23 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: Settings,
             label: t('الإعدادات', 'Settings'),
             children: [
-              { id: 'settings', label: t('الإعدادات الرئيسية و Firebase', 'Main Settings') },
+              { id: 'settings', label: t('الإعدادات الرئيسية', 'Main Settings') },
               { id: 'branches', label: t('فروع (مخازن)', 'Branches & Warehouses') },
-              { id: 'invoice-settings', label: t('شكل الفاتورة والطابعات والضرائب', 'Invoice & Tax Setup') },
+              { id: 'invoice-settings', label: t('شكل الفاتورة', 'Invoice Schemes') },
+              { id: 'barcode-labels', label: t('إعدادات الباركود', 'Barcode Settings') },
+              { id: 'invoice-settings', label: t('طابعات الايصالات', 'Receipt Printers') },
+              { id: 'invoice-settings', label: t('معدلات الضرائب', 'Tax Rates') },
+              { id: 'notification-templates', label: t('نماذج الإشعارات', 'Notification Templates') },
             ],
           },
           { id: 'subscription', icon: CreditCard, label: t('الاشتراك', 'Subscription') },
           { id: 'apps', icon: Store, label: t('سوق الإضافات', 'Marketplace') },
+        ],
+      },
+      {
+        section: t('موديولات مضافة', 'Add-on Modules'),
+        items: [
+          { id: 'types-of-service', icon: ConciergeBell, label: t('خدمات إضافية', 'Types of Service') },
         ],
       },
       ...(isSuperAdmin
