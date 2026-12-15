@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { PlayCircle, Laptop, Smartphone, X, ArrowRight, CheckCircle2, Sparkles } from 'lucide-react';
+import { PlayCircle, Laptop, Smartphone, X, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { AiTutorialPlayer } from './AiTutorialPlayer';
 
 export function extractYouTubeId(input = '') {
   const s = String(input || '').trim();
@@ -175,64 +176,15 @@ export function HowToStartWidget({ onSelectTab }) {
                   />
                 </div>
               ) : (
-                /* 100% ELMGHRABI Branded Interactive Guide (when custom YouTube video isn't set yet) */
-                <div className="space-y-4">
-                  <div className="rounded-2xl gradient-brand-rtl p-4 text-white flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[11px] font-bold text-emerald-200 flex items-center gap-1">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        {t('دليل البدء التفاعلي — ELMGHRABI | المغربي كلاود', 'ELMGHRABI Interactive Quick Guide')}
-                      </div>
-                      <div className="font-black text-base mt-0.5">
-                        {selectedSector.name} ({deviceMode === 'mobile' ? t('نسخة الجوال', 'Mobile') : t('نسخة اللابتوب', 'Laptop')})
-                      </div>
-                    </div>
-                    <span className="text-3xl">{selectedSector.icon}</span>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {(selectedSector.steps || [
-                      'أضف أصنافك وأسعارك من قسم الأصناف.',
-                      'ابدأ إصدار الفواتير من الكاشير POS أو إضافة مبيعات.',
-                      'تابع تقارير الأرباح والمخزون والديون من لوحة المتابعة.',
-                    ]).map((step, idx) => (
-                      <div key={idx} className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-800">
-                        <span className="w-6 h-6 rounded-full gradient-brand-rtl text-white font-black flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <span className="pt-0.5 leading-relaxed">{step}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {selectedSector.targetTab && onSelectTab && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectTab(selectedSector.targetTab);
-                          closeAll();
-                        }}
-                        className="flex-1 py-2.5 px-4 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        {t('ابدأ التطبيق العملي الآن داخل ELMGHRABI', 'Start Now in ELMGHRABI')}
-                      </button>
-                    )}
-                    {isSuperAdmin && onSelectTab && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectTab('superadmin');
-                          closeAll();
-                        }}
-                        className="py-2.5 px-3.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-extrabold cursor-pointer"
-                      >
-                        {t('اربط فيديو يوتيوب الخاص بك', 'Attach Your YouTube Video')}
-                      </button>
-                    )}
-                  </div>
-                </div>
+                /* Built-in ELMGHRABI AI Voice Interactive Video Player (100% ELMGHRABI Branded) */
+                <AiTutorialPlayer
+                  sector={selectedSector}
+                  deviceMode={deviceMode}
+                  onNavigateToTab={(tab) => {
+                    if (onSelectTab) onSelectTab(tab);
+                    closeAll();
+                  }}
+                />
               )}
             </div>
 
