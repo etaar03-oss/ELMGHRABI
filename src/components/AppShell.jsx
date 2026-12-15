@@ -60,7 +60,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuSearch, setMenuSearch] = useState('');
-  const [openGroups, setOpenGroups] = useState({ sales: false, purchases: false });
+  const [openGroups, setOpenGroups] = useState({});
 
   // Top bar popovers
   const [showCalc, setShowCalc] = useState(false);
@@ -80,8 +80,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     .filter((e) => e.date === todayIso)
     .reduce((s, e) => s + Number(e.amount || 0), 0);
 
+  // Accordion behavior: opening a group automatically closes any previously open group
   const toggleGroup = (id) =>
-    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+    setOpenGroups((prev) => (prev[id] ? {} : { [id]: true }));
 
   // EXACT 1-to-1 Cash Cloud RTL Sidebar Structure (All 14 groups + 74 sub-items + Super Admin)
   const sidebarSections = useMemo(
@@ -392,6 +393,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                             toggleGroup(item.id);
                           }
                         } else {
+                          setOpenGroups({});
                           onSelectTab(item.id);
                           if (isMobile) setMobileOpen(false);
                         }
