@@ -12,15 +12,15 @@ import { SalesPage } from './pages/SalesPage';
 import { PurchasesPage } from './pages/PurchasesPage';
 import { ContactsPage } from './pages/ContactsPage';
 import { ExpensesPage } from './pages/ExpensesPage';
-import { ChecksPage } from './pages/ChecksPage';
 import { ReportsPage } from './pages/ReportsPage';
-import { SettingsPage } from './pages/SettingsPage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
 import { MarketplacePage } from './pages/MarketplacePage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
 import { OperationsModulesPage } from './pages/OperationsModulesPage';
 import { AdminFinanceModulesPage } from './pages/AdminFinanceModulesPage';
 import { ExtendedReportsAndImportsPage } from './pages/ExtendedReportsAndImportsPage';
+import { ManagementSuitePage } from './pages/ManagementSuitePage';
+import { SystemSuitePage } from './pages/SystemSuitePage';
 
 const OPS_TABS = new Set([
   'quotations',
@@ -35,16 +35,31 @@ const OPS_TABS = new Set([
   'customer-groups',
 ]);
 
-const ADMIN_FIN_TABS = new Set([
-  'pos-register',
+const MANAGEMENT_TABS = new Set([
   'users',
+  'sales-commission-agents',
   'roles',
-  'activity-log',
   'accounts-chart',
+  'profit-loss',
+  'trial-balance',
+  'balance-sheet',
   'vouchers',
+  'cheques',
+  'checks',
+  'equity-partners',
   'partners',
+  'tax-report',
+  'activity-log',
+]);
+
+const SYSTEM_TABS = new Set([
+  'settings',
   'branches',
-  'invoice-settings',
+  'invoice-schemes',
+  'barcodes',
+  'printers',
+  'tax-rates',
+  'notification-templates',
 ]);
 
 const EXTENDED_TABS = new Set([
@@ -60,11 +75,9 @@ const EXTENDED_TABS = new Set([
   'categories',
   'brands',
   'price-groups',
-  'notification-templates',
   'types-of-service',
   'trading-report',
   'cash-flow',
-  'balance-sheet',
   'account-movements',
   'stock-report',
   'trending-products',
@@ -114,8 +127,20 @@ function AppRouter() {
     if (OPS_TABS.has(activeTab)) {
       return <OperationsModulesPage mode={activeTab} onSelectTab={setActiveTab} />;
     }
-    if (ADMIN_FIN_TABS.has(activeTab)) {
-      return <AdminFinanceModulesPage mode={activeTab} />;
+    if (MANAGEMENT_TABS.has(activeTab)) {
+      const normalized =
+        activeTab === 'checks'
+          ? 'cheques'
+          : activeTab === 'partners'
+          ? 'equity-partners'
+          : activeTab;
+      return <ManagementSuitePage mode={normalized} />;
+    }
+    if (SYSTEM_TABS.has(activeTab)) {
+      return <SystemSuitePage mode={activeTab} />;
+    }
+    if (activeTab === 'pos-register') {
+      return <AdminFinanceModulesPage mode="pos-register" />;
     }
     if (EXTENDED_TABS.has(activeTab)) {
       return <ExtendedReportsAndImportsPage mode={activeTab} onSelectTab={setActiveTab} />;
@@ -138,12 +163,8 @@ function AppRouter() {
         return <ContactsPage />;
       case 'expenses':
         return <ExpensesPage />;
-      case 'checks':
-        return <ChecksPage />;
       case 'reports':
         return <ReportsPage />;
-      case 'settings':
-        return <SettingsPage />;
       case 'subscription':
         return <SubscriptionPage />;
       case 'apps':
