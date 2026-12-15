@@ -92,6 +92,7 @@ export function AppProvider({ children }) {
   const [checks, setChecks] = useState(() => loadLocal('checks', SEED_CHECKS));
   const [roles, setRoles] = useState(() => loadLocal('roles', SEED_ROLES));
   const [installments, setInstallments] = useState(() => loadLocal('installments', SEED_INSTALLMENTS));
+  const [addonData, setAddonData] = useState(() => loadLocal('addonData', {}));
 
   // Platform / Super Admin SaaS state
   const [plans, setPlans] = useState(() => loadLocal('plans', PRICING_PLANS));
@@ -200,6 +201,15 @@ export function AppProvider({ children }) {
     bindCollection('checks', setChecks);
     unsubs.push(
       onSnapshot(
+        doc(db, 'businesses', uid, 'addons_data', 'state'),
+        (snap) => {
+          if (snap.exists()) setAddonData(snap.data() || {});
+        },
+        () => {}
+      )
+    );
+    unsubs.push(
+      onSnapshot(
         collection(db, 'businesses', uid, 'installments'),
         (snap) => {
           if (!snap.empty) {
@@ -275,6 +285,7 @@ export function AppProvider({ children }) {
       saveLocal('checks', checks);
       saveLocal('roles', roles);
       saveLocal('installments', installments);
+      saveLocal('addonData', addonData);
       saveLocal('plans', plans);
       saveLocal('allTenants', allTenants);
       saveLocal('subscriptionRequests', subscriptionRequests);
@@ -291,6 +302,7 @@ export function AppProvider({ children }) {
     checks,
     roles,
     installments,
+    addonData,
     plans,
     allTenants,
     subscriptionRequests,
@@ -614,6 +626,16 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم حذف عقد التقسيط' : 'Installment plan deleted', 'info');
   };
 
+  const updateAddonData = async (moduleKey, nextValue) => {
+    const merged = { ...addonData, [moduleKey]: nextValue };
+    setAddonData(merged);
+    if (authMode === 'firebase' && db && user?.uid) {
+      await setDoc(doc(db, 'businesses', user.uid, 'addons_data', 'state'), { [moduleKey]: nextValue }, { merge: true });
+    } else {
+      saveLocal('addonData', merged);
+    }
+  };
+
   // Marketplace & Subscription actions
   const toggleModule = async (moduleId) => {
     const current = settings.subscription?.enabledModules || [];
@@ -782,6 +804,7 @@ export function AppProvider({ children }) {
         checks,
         roles,
         installments,
+        addonData,
         plans,
         allTenants,
         subscriptionRequests,
@@ -809,6 +832,7 @@ export function AppProvider({ children }) {
         saveInstallmentPlan,
         collectInstallmentRow,
         removeInstallmentPlan,
+        updateAddonData,
         toggleModule,
         requestSubscriptionUpgrade,
         adminUpdateTenantSubscription,
