@@ -1,0 +1,171 @@
+import React, { useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+
+export function PurchasesPage() {
+  const { purchases, products, contacts, createPurchase, formatMoney, t } = useApp();
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form, setForm] = useState({
+    supplierName: '',
+    productId: '',
+    qty: 1,
+    unitCost: '',
+    status: 'paid',
+  });
+
+  const suppliers = contacts.filter((c) => c.type === 'supplier');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const prod = products.find((p) => p.id === form.productId);
+    const qty = Number(form.qty || 1);
+    const unitCost = Number(form.unitCost || prod?.costPrice || 0);
+    await createPurchase({
+      supplierName: form.supplierName || t('مورد عام', 'General Supplier'),
+      productId: form.productId,
+      productName: prod ? prod.name : t('صنف مشتريات', 'Purchased Item'),
+      qty,
+      unitCost,
+      total: qty * unitCost,
+      status: form.status,
+    });
+    setModalOpen(false);
+    setForm({ supplierName: '', productId: '', qty: 1, unitCost: '', status: 'paid' });
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <p className="text-xs sm:text-sm text-slate-500 font-semibold">
+          {t('يتم إضافة الكميات المشتراة تلقائياً إلى رصيد المخزون.', 'Purchased quantities are automatically added to inventory stock.')}
+        </p>
+        <button
+          onClick={() => setModalOpen(true)}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          {t('تسجيل فاتورة مشتريات', 'Record Purchase')}
+        </button>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
+            <thead className="bg-slate-50 text-slate-500 text-xs">
+              <tr>
+                <th className="px-4 py-3 text-start">{t('المرجع', 'Ref')}</th>
+                <th className="px-4 py-3 text-start">{t('التاريخ', 'Date')}</th>
+                <th className="px-4 py-3 text-start">{t('المورد', 'Supplier')}</th>
+                <th className="px-4 py-3 text-start">{t('الصنف', 'Product')}</th>
+                <th className="px-4 py-3 text-center">{t('الكمية', 'Qty')}</th>
+                <th className="px-4 py-3 text-end">{t('التكلفة', 'Unit Cost')}</th>
+                <th className="px-4 py-3 text-end">{t('الإجمالي', 'Total')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {purchases.map((pur) => (
+                <tr key={pur.id} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-3 font-extrabold text-indigo-600">{pur.reference}</td>
+                  <td className="px-4 py-3 text-slate-500">{pur.date}</td>
+                  <td className="px-4 py-3 font-bold text-slate-800">{pur.supplierName}</td>
+                  <td className="px-4 py-3 text-slate-700">{pur.productName}</td>
+                  <td className="px-4 py-3 text-center font-bold">{pur.qty}</td>
+                  <td className="px-4 py-3 text-end text-slate-600">{formatMoney(pur.unitCost)}</td>
+                  <td className="px-4 py-3 text-end font-black text-slate-900">{formatMoney(pur.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-black text-lg text-slate-900">{t('فاتورة مشتريات جديدة', 'New Purchase Order')}</h3>
+              <button onClick={() => setModalOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmit} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">{t('المورد', 'Supplier')}</label>
+                <input
+                  list="suppliers-list"
+                  required
+                  value={form.supplierName}
+                  onChange={(e) => setForm({ ...form, supplierName: e.target.value })}
+                  placeholder={t('اختر أو اكتب اسم المورد', 'Select or type supplier name')}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-blue-500"
+                />
+                <datalist id="suppliers-list">
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.name} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">{t('المنتج *', 'Product *')}</label>
+                <select
+                  required
+                  value={form.productId}
+                  onChange={(e) => {
+                    const p = products.find((x) => x.id === e.target.value);
+                    setForm({ ...form, productId: e.target.value, unitCost: p ? p.costPrice : '' });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-blue-500"
+                >
+                  <option value="">{t('-- اختر المنتج --', '-- Select Product --')}</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.sku})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">{t('الكمية', 'Qty')}</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={form.qty}
+                    onChange={(e) => setForm({ ...form, qty: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">{t('تكلفة الوحدة', 'Unit Cost')}</label>
+                  <input
+                    type="number"
+                    required
+                    value={form.unitCost}
+                    onChange={(e) => setForm({ ...form, unitCost: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 cursor-pointer"
+                >
+                  {t('إلغاء', 'Cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl gradient-brand text-white text-xs font-extrabold cursor-pointer"
+                >
+                  {t('حفظ وتحديث المخزون', 'Save & Update Stock')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

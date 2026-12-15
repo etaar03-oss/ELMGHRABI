@@ -1,0 +1,99 @@
+import React, { useState } from 'react';
+import { AppProvider, useApp } from './context/AppContext';
+import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { LandingPage } from './pages/LandingPage';
+import { AppShell } from './components/AppShell';
+import { DashboardPage } from './pages/DashboardPage';
+import { PosPage } from './pages/PosPage';
+import { ProductsPage } from './pages/ProductsPage';
+import { SalesPage } from './pages/SalesPage';
+import { PurchasesPage } from './pages/PurchasesPage';
+import { ContactsPage } from './pages/ContactsPage';
+import { ExpensesPage } from './pages/ExpensesPage';
+import { ChecksPage } from './pages/ChecksPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { SettingsPage } from './pages/SettingsPage';
+
+function AppRouter() {
+  const { user, authLoading } = useApp();
+  // Default entry matches https://cashcl.com/index -> Login screen
+  const [publicPage, setPublicPage] = useState('login'); // 'login' | 'register' | 'landing'
+  const [activeTab, setActiveTab] = useState('dashboard');
+
+  const handleNavigate = (page, anchor) => {
+    if (page === 'dashboard') {
+      setActiveTab('dashboard');
+      return;
+    }
+    setPublicPage(page);
+    if (anchor) {
+      setTimeout(() => {
+        document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' });
+      }, 80);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-ice-radial flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl gradient-brand mx-auto animate-pulse" />
+          <div className="font-extrabold text-slate-700 text-sm">ELMGHRABI Cloud...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    if (publicPage === 'landing') return <LandingPage onNavigate={handleNavigate} />;
+    if (publicPage === 'register') return <RegisterPage onNavigate={handleNavigate} />;
+    return <LoginPage onNavigate={handleNavigate} />;
+  }
+
+  const renderTab = () => {
+    switch (activeTab) {
+      case 'pos':
+        return <PosPage />;
+      case 'products':
+        return <ProductsPage />;
+      case 'sales':
+        return <SalesPage onSelectTab={setActiveTab} />;
+      case 'purchases':
+        return <PurchasesPage />;
+      case 'contacts':
+        return <ContactsPage />;
+      case 'expenses':
+        return <ExpensesPage />;
+      case 'checks':
+        return <ChecksPage />;
+      case 'reports':
+        return <ReportsPage />;
+      case 'settings':
+        return <SettingsPage />;
+      case 'dashboard':
+      default:
+        return <DashboardPage onSelectTab={setActiveTab} />;
+    }
+  };
+
+  return (
+    <AppShell
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      onNavigate={handleNavigate}
+    >
+      {renderTab()}
+    </AppShell>
+  );
+}
+
+export default function App() {
+  return (
+    <AppProvider>
+      <AppRouter />
+    </AppProvider>
+  );
+}

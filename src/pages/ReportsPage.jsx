@@ -1,0 +1,131 @@
+import React from 'react';
+import { Download, Printer } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+
+export function ReportsPage() {
+  const { invoices, purchases, expenses, products, settings, formatMoney, t } = useApp();
+
+  const totalSales = invoices.reduce((s, i) => s + Number(i.total || 0), 0);
+  const totalVat = invoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
+  const netSalesBeforeTax = totalSales - totalVat;
+  const totalPurchases = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
+  const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const inventoryCostValue = products.reduce(
+    (s, p) => s + (p.stock < 900 ? Number(p.stock) * Number(p.costPrice || 0) : 0),
+    0
+  );
+  const inventoryRetailValue = products.reduce(
+    (s, p) => s + (p.stock < 900 ? Number(p.stock) * Number(p.salePrice || 0) : 0),
+    0
+  );
+  const estimatedNetProfit = netSalesBeforeTax - totalExpenses;
+
+  const exportCsv = () => {
+    const header = ['Invoice Number', 'Date', 'Customer', 'Subtotal', 'VAT', 'Total', 'Status'];
+    const rows = invoices.map((i) => [
+      i.invoiceNumber,
+      i.date,
+      `"${i.customerName}"`,
+      i.subtotal,
+      i.vatAmount,
+      i.total,
+      i.status,
+    ]);
+    const csv = '\uFEFF' + [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ELMGHRABI-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+        <p className="text-xs sm:text-sm text-slate-500 font-semibold">
+          {t('تقارير الأرباح والخسائر والضرائب وتقييم المخزون الفورية.', 'Live Profit & Loss, VAT, and Inventory Valuation reports.')}
+        </p>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={exportCsv}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-emerald-600" />
+            {t('تصدير Excel / CSV', 'Export CSV')}
+          </button>
+          <button
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand text-white text-xs font-extrabold cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            {t('طباعة التقرير', 'Print Report')}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-5">
+        {/* P&L Card */}
+        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-3">
+          <h3 className="font-black text-base text-slate-900 border-b border-slate-100 pb-3">
+            {t('قائمة الدخل (الأرباح والخسائر)', 'Profit & Loss Summary')}
+          </h3>
+          <div className="flex justify-between text-sm">
+            <span className="text-slate-600">{t('إجمالي المبيعات (شامل الضريبة)', 'Gross Sales (incl. VAT)')}</span>
+            <span className="font-bold">{formatMoney(totalSales)}</span>
+          </div>
+          <div className="flex justify-between text-sm">
+            <span className="text-slate-600">{t('صافي المبيعات قبل الضريبة', 'Net Sales (excl. VAT)')}</span>
+            <span className="font-bold">{formatMoney(netSalesBeforeTax)}</span>
+          </div>
+          <div className="flex justify-between text-sm">
+            <span className="text-slate-600">{t('إجمالي المشتريات المسجلة', 'Total Purchases')}</span>
+            <span className="font-bold text-indigo-600">{formatMoney(totalPurchases)}</span>
+          </div>
+          <div className="flex justify-between text-sm">
+            <span className="text-slate-600">{t('إجمالي المصروفات التشغيلية', 'Operating Expenses')}</span>
+            <span className="font-bold text-rose-600">- {formatMoney(totalExpenses)}</span>
+          </div>
+          <div className="flex justify-between text-base font-black pt-3 border-t border-slate-100">
+            <span>{t('صافي الربح التشغيلي التقديري', 'Estimated Operating Profit')}</span>
+            <span className={estimatedNetProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
+              {formatMoney(estimatedNetProfit)}
+            </span>
+          </div>
+        </div>
+
+        {/* Tax & Inventory Valuation */}
+        <div className="space-y-5">
+          <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-3">
+            <h3 className="font-black text-base text-slate-900 border-b border-slate-100 pb-3">
+              {t('ملخص الإقرار الضريبي (VAT)', 'VAT Tax Summary')}
+            </h3>
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">{t('نسبة الضريبة المفعّلة', 'Configured VAT Rate')}</span>
+              <span className="font-bold">{settings.vatRate}%</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">{t('ضريبة المخرجات المحصلة على الفواتير', 'Output VAT Collected')}</span>
+              <span className="font-black text-blue-600">{formatMoney(totalVat)}</span>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-3">
+            <h3 className="font-black text-base text-slate-900 border-b border-slate-100 pb-3">
+              {t('تقييم المخزون الحالي', 'Inventory Valuation')}
+            </h3>
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">{t('قيمة المخزون بسعر التكلفة', 'Stock Value (Cost)')}</span>
+              <span className="font-bold">{formatMoney(inventoryCostValue)}</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">{t('قيمة المخزون بسعر البيع', 'Stock Value (Retail)')}</span>
+              <span className="font-black text-emerald-600">{formatMoney(inventoryRetailValue)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
