@@ -44,6 +44,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     user,
     isSuperAdmin,
     settings,
+    plans,
     invoices,
     expenses,
     subscriptionRequests,
@@ -246,9 +247,15 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       {
         section: t('موديولات مضافة', 'Add-on Modules'),
         items: [
-          ...MARKETPLACE_MODULES.filter((mod) =>
-            (settings.subscription?.enabledModules || []).includes(mod.id)
-          ).map((mod) => ({
+          ...MARKETPLACE_MODULES.filter((mod) => {
+            const isEnabled = (settings.subscription?.enabledModules || []).includes(mod.id);
+            if (!isEnabled) return false;
+            if (isSuperAdmin) return true;
+            const activePlan = plans.find((p) => p.id === settings.subscription?.planId);
+            const allowedList =
+              settings.subscription?.allowedModules ?? activePlan?.allowedModules;
+            return !allowedList || allowedList.includes(mod.id);
+          }).map((mod) => ({
             id: mod.id === 'installments' ? 'installments' : `addon-${mod.id}`,
             icon: mod.id === 'installments' ? CalendarClock : Store,
             label: mod.nameAr,
@@ -272,7 +279,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
           ]
         : []),
     ],
-    [t, isSuperAdmin, pendingReqCount, settings.subscription?.enabledModules]
+    [t, isSuperAdmin, pendingReqCount, settings.subscription?.enabledModules, settings.subscription?.planId, plans]
   );
 
   const handleCalcPress = (key) => {

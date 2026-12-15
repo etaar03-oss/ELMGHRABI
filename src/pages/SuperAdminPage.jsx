@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { MARKETPLACE_MODULES } from '../data/seedData';
 
 export function SuperAdminPage() {
   const {
@@ -36,6 +37,7 @@ export function SuperAdminPage() {
   const [editingPlans, setEditingPlans] = useState(() => plans.map((p) => ({ ...p })));
   const [announceText, setAnnounceText] = useState(globalAnnouncement || '');
   const [previewReceipt, setPreviewReceipt] = useState(null);
+  const [editingTenantMods, setEditingTenantMods] = useState(null);
 
   const activeCount = allTenants.filter((x) => x.subscription?.status === 'active').length;
   const trialCount = allTenants.filter((x) => x.subscription?.status === 'trial').length;
@@ -82,6 +84,27 @@ export function SuperAdminPage() {
   const handlePlanField = (idx, field, value) => {
     setEditingPlans((prev) =>
       prev.map((p, i) => (i === idx ? { ...p, [field]: Number(value) } : p))
+    );
+  };
+
+  const togglePlanModule = (planIdx, modId) => {
+    setEditingPlans((prev) =>
+      prev.map((p, i) => {
+        if (i !== planIdx) return p;
+        const curr = p.allowedModules || [];
+        const next = curr.includes(modId) ? curr.filter((m) => m !== modId) : [...curr, modId];
+        return { ...p, allowedModules: next };
+      })
+    );
+  };
+
+  const setAllPlanModules = (planIdx, enableAll) => {
+    setEditingPlans((prev) =>
+      prev.map((p, i) =>
+        i === planIdx
+          ? { ...p, allowedModules: enableAll ? MARKETPLACE_MODULES.map((m) => m.id) : [] }
+          : p
+      )
     );
   };
 
@@ -250,6 +273,13 @@ export function SuperAdminPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                          <button
+                            onClick={() => setEditingTenantMods(ten)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold cursor-pointer"
+                          >
+                            <Sliders className="w-3 h-3" />
+                            {t('الموديولات', 'Modules')}
+                          </button>
                           <button
                             onClick={() => handleExtendDays(ten, 30)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold cursor-pointer"
@@ -440,6 +470,55 @@ export function SuperAdminPage() {
                     />
                   </div>
                 </div>
+
+                {/* Per-Plan Allowed Modules Checklist */}
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-slate-700">
+                      {t('الموديولات المتاحة لهذه الباقة:', 'Allowed Modules:')} ({(plan.allowedModules || []).length}/{MARKETPLACE_MODULES.length})
+                    </span>
+                    <div className="flex gap-1.5 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setAllPlanModules(idx, true)}
+                        className="text-emerald-700 font-extrabold hover:underline cursor-pointer"
+                      >
+                        {t('الكل', 'All')}
+                      </button>
+                      <span className="text-slate-300">|</span>
+                      <button
+                        type="button"
+                        onClick={() => setAllPlanModules(idx, false)}
+                        className="text-rose-600 font-bold hover:underline cursor-pointer"
+                      >
+                        {t('إغلاق الكل', 'None')}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 max-h-52 overflow-y-auto pe-1">
+                    {MARKETPLACE_MODULES.map((mod) => {
+                      const allowed = (plan.allowedModules || []).includes(mod.id);
+                      return (
+                        <label
+                          key={mod.id}
+                          className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                            allowed
+                              ? 'bg-emerald-50/70 border-emerald-300 text-slate-900'
+                              : 'bg-slate-50 border-slate-200 text-slate-400'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={allowed}
+                            onChange={() => togglePlanModule(idx, mod.id)}
+                            className="rounded text-emerald-600"
+                          />
+                          <span className="truncate">{mod.icon} {mod.nameAr}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             ))}
           </div>
@@ -485,6 +564,105 @@ export function SuperAdminPage() {
           </div>
         </div>
       )}
+      {/* Per-Account Modules Control Modal */}
+      {editingTenantMods && (() => {
+        const liveTenant = allTenants.find((x) => x.id === editingTenantMods.id) || editingTenantMods;
+        const plan = plans.find((p) => p.id === liveTenant.subscription?.planId);
+        const currAllowed =
+          liveTenant.subscription?.allowedModules ??
+          plan?.allowedModules ??
+          MARKETPLACE_MODULES.map((m) => m.id);
+        const currEnabled = liveTenant.subscription?.enabledModules || [];
+
+        const toggleAccountMod = (modId) => {
+          const nextAllowed = currAllowed.includes(modId)
+            ? currAllowed.filter((m) => m !== modId)
+            : [...currAllowed, modId];
+          const nextEnabled = nextAllowed.includes(modId)
+            ? Array.from(new Set([...currEnabled, modId]))
+            : currEnabled.filter((m) => m !== modId);
+          adminUpdateTenantSubscription(liveTenant.id, {
+            allowedModules: nextAllowed,
+            enabledModules: nextEnabled,
+          });
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="font-black text-base text-slate-900">
+                    {t('التحكم في الموديولات لحساب:', 'Account Modules Control:')} {liveTenant.businessName}
+                  </h3>
+                  <div className="text-xs text-slate-500">{liveTenant.email}</div>
+                </div>
+                <button onClick={() => setEditingTenantMods(null)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-2 max-h-80 overflow-y-auto pe-1">
+                {MARKETPLACE_MODULES.map((mod) => {
+                  const open = currAllowed.includes(mod.id);
+                  return (
+                    <label
+                      key={mod.id}
+                      className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                        open
+                          ? 'bg-emerald-50/70 border-emerald-300 text-slate-900'
+                          : 'bg-slate-50 border-slate-200 text-slate-400'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={open}
+                        onChange={() => toggleAccountMod(mod.id)}
+                        className="rounded text-emerald-600"
+                      />
+                      <span className="truncate">{mod.icon} {mod.nameAr}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="flex justify-between items-center pt-2 border-t border-slate-100">
+                <div className="flex gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      adminUpdateTenantSubscription(liveTenant.id, {
+                        allowedModules: MARKETPLACE_MODULES.map((m) => m.id),
+                        enabledModules: MARKETPLACE_MODULES.map((m) => m.id),
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 font-extrabold cursor-pointer"
+                  >
+                    {t('فتح الكل لهذا الحساب', 'Unlock All')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      adminUpdateTenantSubscription(liveTenant.id, {
+                        allowedModules: [],
+                        enabledModules: [],
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-600 font-bold cursor-pointer"
+                  >
+                    {t('إغلاق الكل', 'Lock All')}
+                  </button>
+                </div>
+                <button
+                  onClick={() => setEditingTenantMods(null)}
+                  className="px-5 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+                >
+                  {t('تم', 'Done')}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Receipt Preview Modal */}
       {previewReceipt && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">

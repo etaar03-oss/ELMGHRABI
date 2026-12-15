@@ -342,6 +342,25 @@ export const PERMISSION_GROUPS = [
       { id: 'partners.settings', label: 'إعدادات الشركاء' },
     ],
   },
+  {
+    id: 'addon_modules',
+    title: 'الموديولات الإضافية (سوق الإضافات والباقات)',
+    hasSelectAll: true,
+    items: [
+      { id: 'module.ecommerce', label: 'المتجر الإلكتروني (متجر المغربي)' },
+      { id: 'module.multi-currency', label: 'العملات المتعددة' },
+      { id: 'module.installments', label: 'إدارة التقسيط والأقساط' },
+      { id: 'module.emenu', label: 'المنيو والكتالوج الإلكتروني' },
+      { id: 'module.hr', label: 'الموارد البشرية والرواتب (HR)' },
+      { id: 'module.crm', label: 'إدارة علاقات العملاء (CRM)' },
+      { id: 'module.assets', label: 'إدارة الأصول والإهلاك' },
+      { id: 'module.manufacturing', label: 'التصنيع وخطوط الإنتاج (BOM)' },
+      { id: 'module.zatca', label: 'الربط مع الفاتورة الإلكترونية (ZATCA)' },
+      { id: 'module.maintenance', label: 'إدارة مراكز الصيانة والضمان' },
+      { id: 'module.hotels', label: 'الحجوزات والفنادق والشقق' },
+      { id: 'module.api', label: 'الربط البرمجي (API Integration)' },
+    ],
+  },
 ];
 
 export const ALL_PERMISSION_IDS = PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => i.id));

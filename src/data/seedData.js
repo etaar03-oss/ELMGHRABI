@@ -109,6 +109,7 @@ export const PRICING_PLANS = [
     maxBranches: 1,
     maxUsers: 3,
     maxPos: 1,
+    allowedModules: ['zatca', 'emenu'],
     popular: false,
     featuresAr: [
       'فرع واحد ومخزن واحد',
@@ -128,6 +129,7 @@ export const PRICING_PLANS = [
     maxBranches: 3,
     maxUsers: 5,
     maxPos: 3,
+    allowedModules: ['zatca', 'emenu', 'installments', 'assets', 'maintenance', 'multi-currency'],
     popular: true,
     featuresAr: [
       'حتى 3 فروع ومخازن',
@@ -147,6 +149,20 @@ export const PRICING_PLANS = [
     maxBranches: 7,
     maxUsers: 15,
     maxPos: 7,
+    allowedModules: [
+      'ecommerce',
+      'multi-currency',
+      'installments',
+      'emenu',
+      'hr',
+      'crm',
+      'assets',
+      'manufacturing',
+      'zatca',
+      'maintenance',
+      'hotels',
+      'api',
+    ],
     popular: false,
     featuresAr: [
       'حتى 7 فروع ومخازن',
