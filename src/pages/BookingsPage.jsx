@@ -1,0 +1,1352 @@
+import React, { useState, useMemo } from 'react';
+import {
+  CalendarCheck2,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  FileText,
+  Receipt,
+  Settings,
+  Plus,
+  Trash2,
+  Printer,
+  Download,
+  Search,
+  ChevronRight,
+  ChevronLeft,
+  UserPlus,
+  X,
+  ArrowRightLeft,
+  Sliders,
+  List,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
+
+const BOOKING_STATUSES = [
+  { id: 'new', ar: 'جديد', en: 'New', color: 'bg-sky-100 text-sky-700 border-sky-200', dot: '#0ea5e9' },
+  { id: 'pending', ar: 'بانتظار التأكيد', en: 'Pending', color: 'bg-amber-100 text-amber-800 border-amber-200', dot: '#f59e0b' },
+  { id: 'waiting', ar: 'قيد الانتظار', en: 'Waiting', color: 'bg-orange-100 text-orange-800 border-orange-200', dot: '#f97316' },
+  { id: 'confirmed', ar: 'مؤكد', en: 'Confirmed', color: 'bg-blue-100 text-blue-700 border-blue-200', dot: '#1d8cf8' },
+  { id: 'booked', ar: 'حجز', en: 'Booked', color: 'bg-cyan-100 text-cyan-800 border-cyan-200', dot: '#06b6d4' },
+  { id: 'completed', ar: 'منجز', en: 'Completed', color: 'bg-emerald-100 text-emerald-700 border-emerald-200', dot: '#10b981' },
+  { id: 'cancelled', ar: 'ألغيت', en: 'Cancelled', color: 'bg-rose-100 text-rose-700 border-rose-200', dot: '#ef4444' },
+  { id: 'invoiced', ar: 'تم تحويله لفاتورة', en: 'Invoiced', color: 'bg-indigo-100 text-indigo-700 border-indigo-200', dot: '#6366f1' },
+];
+
+const DEFAULT_BOOKING_SETTINGS = {
+  linkToSalesOrders: true,
+  autoCreateSalesOrder: true,
+  allowConvertToInvoice: true,
+  preventDuplicateInvoice: true,
+  showOrdersTab: true,
+  showInvoicesTab: true,
+  defaultBookingStatus: 'confirmed',
+  defaultOrderStatus: 'ordered',
+  printFooterText: 'شكراً لحجزكم معنا — نتشرف بخدمتكم دائماً.',
+  menuLabel: 'حجوزات',
+  menuOrder: 65,
+  menuIcon: 'calendar-check',
+  menuGradient: true,
+  menuColorStart: '#05b874',
+  menuColorEnd: '#0ea5e9',
+};
+
+export function BookingsPage() {
+  const {
+    addonData,
+    saveAddonRecord,
+    removeAddonRecord,
+    contacts,
+    products,
+    staffMembers,
+    settings,
+    saveContact,
+    createInvoice,
+    invoices,
+    formatMoney,
+    showToast,
+    t,
+  } = useApp();
+
+  const customers = useMemo(() => contacts.filter((c) => c.type === 'customer'), [contacts]);
+  const branches = useMemo(() => {
+    if (Array.isArray(settings?.branches) && settings.branches.length > 0) {
+      return settings.branches.map((b) => (typeof b === 'string' ? b : b.name || 'الفرع الرئيسي (BL0001)'));
+    }
+    return [settings?.branchName || 'الفرع الرئيسي (BL0001)'];
+  }, [settings]);
+
+  // All persisted booking records from Firebase (businesses/{bizId}/addons/bookings)
+  const rawRecords = addonData?.bookings || [];
+  const savedConfigRecord = rawRecords.find((r) => r.id === 'bookings-module-settings');
+  const bookings = useMemo(
+    () => rawRecords.filter((r) => r.id !== 'bookings-module-settings'),
+    [rawRecords]
+  );
+
+  const [modSettings, setModSettings] = useState({
+    ...DEFAULT_BOOKING_SETTINGS,
+    ...(savedConfigRecord?.config || {}),
+  });
+  const [showSidebarStyle, setShowSidebarStyle] = useState(false);
+
+  const [activeTab, setActiveTab] = useState('dashboard'); // dashboard | bookings | orders | invoices | settings
+  const [calView, setCalView] = useState('month'); // month | week | day | list
+  const [calCursor, setCalCursor] = useState(new Date());
+
+  // Filters for Bookings / Orders / Invoices tabs
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterCustomer, setFilterCustomer] = useState('all');
+  const [filterPhone, setFilterPhone] = useState('');
+  const [filterHasOrder, setFilterHasOrder] = useState('all');
+  const [filterHasInvoice, setFilterHasInvoice] = useState('all');
+  const [searchQ, setSearchQ] = useState('');
+
+  // Add / View Booking Modal State
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [editingBooking, setEditingBooking] = useState(null);
+  const [showNoteBox, setShowNoteBox] = useState(false);
+
+  const nowIsoLocal = (addHours = 0) => {
+    const d = new Date(Date.now() + addHours * 3600 * 1000);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 16);
+  };
+
+  const [formBranch, setFormBranch] = useState(branches[0] || 'الفرع الرئيسي (BL0001)');
+  const [formCustomerId, setFormCustomerId] = useState('walk-in');
+  const [formTable, setFormTable] = useState('');
+  const [formCorrespondent, setFormCorrespondent] = useState('');
+  const [formStatus, setFormStatus] = useState(modSettings.defaultBookingStatus || 'confirmed');
+  const [formStart, setFormStart] = useState(() => nowIsoLocal(0));
+  const [formEnd, setFormEnd] = useState(() => nowIsoLocal(2));
+  const [formNote, setFormNote] = useState('');
+  const [formSendNotify, setFormSendNotify] = useState(true);
+  const [formItems, setFormItems] = useState([{ productId: '', name: '', qty: 1, price: 0 }]);
+
+  // Quick add customer modal inside Add Booking
+  const [showQuickCustomer, setShowQuickCustomer] = useState(false);
+  const [qcName, setQcName] = useState('');
+  const [qcPhone, setQcPhone] = useState('');
+
+  // Receipt modal when viewing/printing an invoice converted from booking
+  const [receiptInvoice, setReceiptInvoice] = useState(null);
+
+  const openNewBookingModal = (presetDateStr = null) => {
+    setEditingBooking(null);
+    setFormBranch(branches[0] || 'الفرع الرئيسي (BL0001)');
+    setFormCustomerId('walk-in');
+    setFormTable('');
+    setFormCorrespondent('');
+    setFormStatus(modSettings.defaultBookingStatus || 'confirmed');
+    if (presetDateStr) {
+      setFormStart(`${presetDateStr}T12:00`);
+      setFormEnd(`${presetDateStr}T14:00`);
+    } else {
+      setFormStart(nowIsoLocal(0));
+      setFormEnd(nowIsoLocal(2));
+    }
+    setFormNote('');
+    setShowNoteBox(false);
+    setFormSendNotify(true);
+    setFormItems([{ productId: '', name: '', qty: 1, price: 0 }]);
+    setShowAddModal(true);
+  };
+
+  const openEditBookingModal = (bk) => {
+    setEditingBooking(bk);
+    setFormBranch(bk.branch || branches[0]);
+    setFormCustomerId(bk.customerId || 'walk-in');
+    setFormTable(bk.tableName || '');
+    setFormCorrespondent(bk.correspondent || '');
+    setFormStatus(bk.status || 'confirmed');
+    setFormStart(bk.startTime || nowIsoLocal(0));
+    setFormEnd(bk.endTime || nowIsoLocal(2));
+    setFormNote(bk.note || '');
+    setShowNoteBox(Boolean(bk.note));
+    setFormSendNotify(Boolean(bk.sendNotify));
+    setFormItems(
+      bk.items && bk.items.length > 0
+        ? bk.items
+        : [{ productId: '', name: '', qty: 1, price: 0 }]
+    );
+    setShowAddModal(true);
+  };
+
+  const handleQuickAddCustomer = async (e) => {
+    e.preventDefault();
+    if (!qcName.trim()) return;
+    const saved = await saveContact({
+      type: 'customer',
+      name: qcName.trim(),
+      phone: qcPhone.trim(),
+      balance: 0,
+    });
+    if (saved?.id) setFormCustomerId(saved.id);
+    setQcName('');
+    setQcPhone('');
+    setShowQuickCustomer(false);
+  };
+
+  const formTotal = formItems.reduce((s, r) => s + Number(r.qty || 0) * Number(r.price || 0), 0);
+
+  const handleSaveBooking = async (e) => {
+    e.preventDefault();
+    const validItems = formItems.filter((i) => (i.name || '').trim() !== '');
+    if (validItems.length === 0) {
+      showToast(t('يرجى إضافة صنف أو خدمة واحدة على الأقل (أصناف الطلبية إجباري)', 'Please add at least one item/service'), 'info');
+      return;
+    }
+    const cust = customers.find((c) => c.id === formCustomerId);
+    const id = editingBooking?.id || `bk-${Date.now()}`;
+    const bookingNo = editingBooking?.bookingNo || `BK-${String(bookings.length + 1001)}`;
+    const shouldCreateOrder = modSettings.linkToSalesOrders && modSettings.autoCreateSalesOrder && validItems.length > 0;
+    const orderNo = editingBooking?.orderNo || (shouldCreateOrder ? `SO-${String(bookings.length + 2001)}` : '');
+
+    const payload = {
+      id,
+      bookingNo,
+      orderNo,
+      orderStatus: editingBooking?.orderStatus || (orderNo ? modSettings.defaultOrderStatus : ''),
+      invoiceId: editingBooking?.invoiceId || '',
+      invoiceNo: editingBooking?.invoiceNo || '',
+      invoicePaymentStatus: editingBooking?.invoicePaymentStatus || '',
+      source: 'bookings_module',
+      branch: formBranch,
+      customerId: formCustomerId,
+      customerName: cust ? cust.name : t('عميل نقدي', 'Walk-In Customer'),
+      customerPhone: cust?.phone || '',
+      tableName: formTable.trim() || t('طاولة / جناح عام', 'General Table / Suite'),
+      correspondent: formCorrespondent,
+      status: formStatus,
+      startTime: formStart,
+      endTime: formEnd,
+      date: formStart.slice(0, 10),
+      note: formNote,
+      sendNotify: formSendNotify,
+      items: validItems.map((i) => ({
+        productId: i.productId || '',
+        name: i.name,
+        qty: Number(i.qty || 1),
+        price: Number(i.price || 0),
+      })),
+      total: formTotal,
+      createdAt: editingBooking?.createdAt || new Date().toISOString().slice(0, 10),
+    };
+
+    await saveAddonRecord('bookings', payload);
+    setShowAddModal(false);
+    showToast(
+      editingBooking
+        ? t(`تم تحديث الحجز ${bookingNo}`, `Booking ${bookingNo} updated`)
+        : t(`تم حفظ الحجز ${bookingNo}${orderNo ? ` وإنشاء الطلبية ${orderNo}` : ''} بنجاح`, `Booking ${bookingNo} saved`)
+    );
+  };
+
+  const handleInlineStatusChange = async (bk, nextStatus) => {
+    await saveAddonRecord('bookings', { ...bk, status: nextStatus });
+  };
+
+  const handleConvertToInvoice = async (bk) => {
+    if (!modSettings.allowConvertToInvoice) {
+      showToast(t('تحويل الحجز لفاتورة معطل من إعدادات الموديول', 'Convert to invoice is disabled in settings'), 'info');
+      return;
+    }
+    if (modSettings.preventDuplicateInvoice && bk.invoiceNo) {
+      showToast(t(`تم تحويل هذا الحجز مسبقاً إلى فاتورة رقم ${bk.invoiceNo}`, `Already converted to ${bk.invoiceNo}`), 'info');
+      return;
+    }
+    const createdInv = await createInvoice({
+      date: new Date().toISOString().slice(0, 10),
+      customerId: bk.customerId || 'walk-in',
+      customerName: bk.customerName,
+      customerPhone: bk.customerPhone || '',
+      branchName: bk.branch,
+      source: 'bookings_module',
+      bookingNo: bk.bookingNo,
+      orderNo: bk.orderNo,
+      items: (bk.items || []).map((i) => ({
+        productId: i.productId || `srv-${Date.now()}`,
+        name: i.name,
+        qty: Number(i.qty || 1),
+        price: Number(i.price || 0),
+      })),
+      subtotal: Number(bk.total || 0),
+      discount: 0,
+      vatAmount: 0,
+      total: Number(bk.total || 0),
+      paidAmount: Number(bk.total || 0),
+      paymentMethod: 'نقدي',
+      sellNote: `${t('محوّل من حجز رقم', 'Converted from Booking')} ${bk.bookingNo} — ${modSettings.printFooterText}`,
+      status: 'paid',
+    });
+
+    await saveAddonRecord('bookings', {
+      ...bk,
+      status: 'invoiced',
+      orderStatus: 'completed',
+      invoiceId: createdInv.id,
+      invoiceNo: createdInv.invoiceNumber,
+      invoicePaymentStatus: 'paid',
+    });
+    setReceiptInvoice(createdInv);
+  };
+
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    await saveAddonRecord('bookings', {
+      id: 'bookings-module-settings',
+      config: modSettings,
+    });
+    showToast(t('تم حفظ إعدادات موديول الحجوزات بنجاح', 'Bookings settings saved'));
+  };
+
+  // --- 8 KPIs Calculation ---
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const nowObj = new Date();
+  const weekAgo = new Date(nowObj.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+  const monthPrefix = todayStr.slice(0, 7);
+
+  const kpis = useMemo(() => {
+    const todayList = bookings.filter((b) => (b.date || '').slice(0, 10) === todayStr);
+    const weekList = bookings.filter((b) => (b.date || '') >= weekAgo && (b.date || '') <= todayStr);
+    const monthList = bookings.filter((b) => (b.date || '').startsWith(monthPrefix));
+    const pendingList = bookings.filter((b) => b.status === 'pending' || b.status === 'waiting');
+    const confirmedList = bookings.filter((b) => b.status === 'confirmed' || b.status === 'booked');
+    const cancelledList = bookings.filter((b) => b.status === 'cancelled');
+    const ordersList = bookings.filter((b) => Boolean(b.orderNo));
+    const invoicesList = bookings.filter((b) => Boolean(b.invoiceNo));
+    return {
+      todayCount: todayList.length,
+      todayList,
+      weekCount: weekList.length,
+      monthCount: monthList.length,
+      pendingCount: pendingList.length,
+      confirmedCount: confirmedList.length,
+      cancelledCount: cancelledList.length,
+      ordersCount: ordersList.length,
+      ordersAmount: ordersList.reduce((s, b) => s + Number(b.total || 0), 0),
+      invoicesCount: invoicesList.length,
+      invoicesAmount: invoicesList.reduce((s, b) => s + Number(b.total || 0), 0),
+    };
+  }, [bookings, todayStr, weekAgo, monthPrefix]);
+
+  // Filtered Bookings
+  const filteredBookings = useMemo(() => {
+    return bookings.filter((b) => {
+      if (dateFrom && (b.date || '') < dateFrom) return false;
+      if (dateTo && (b.date || '') > dateTo) return false;
+      if (filterStatus !== 'all' && b.status !== filterStatus) return false;
+      if (filterCustomer !== 'all' && b.customerId !== filterCustomer) return false;
+      if (filterPhone.trim() && !(b.customerPhone || '').includes(filterPhone.trim())) return false;
+      if (filterHasOrder === 'yes' && !b.orderNo) return false;
+      if (filterHasOrder === 'no' && b.orderNo) return false;
+      if (filterHasInvoice === 'yes' && !b.invoiceNo) return false;
+      if (filterHasInvoice === 'no' && b.invoiceNo) return false;
+      if (searchQ.trim()) {
+        const q = searchQ.trim().toLowerCase();
+        const hay = `${b.bookingNo} ${b.orderNo} ${b.invoiceNo} ${b.customerName} ${b.customerPhone} ${b.tableName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [bookings, dateFrom, dateTo, filterStatus, filterCustomer, filterPhone, filterHasOrder, filterHasInvoice, searchQ]);
+
+  const exportCsv = () => {
+    const headers = ['رقم الحجز', 'زبون', 'الموبايل', 'يبدأ الحجز', 'عدد الأصناف', 'المجموع', 'الحالة', 'رقم الطلبية', 'رقم الفاتورة'];
+    const rows = filteredBookings.map((b) => [
+      b.bookingNo,
+      b.customerName,
+      b.customerPhone || '-',
+      (b.startTime || '').replace('T', ' '),
+      b.items?.length || 0,
+      b.total || 0,
+      BOOKING_STATUSES.find((s) => s.id === b.status)?.ar || b.status,
+      b.orderNo || '-',
+      b.invoiceNo || '-',
+    ]);
+    const csv = '\uFEFF' + [headers, ...rows].map((r) => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `ELMGHRABI-Bookings-${todayStr}.csv`;
+    a.click();
+  };
+
+  // Calendar grid helper (Month view)
+  const calYear = calCursor.getFullYear();
+  const calMonth = calCursor.getMonth();
+  const firstDayOfMonth = new Date(calYear, calMonth, 1).getDay();
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const calendarDays = useMemo(() => {
+    const arr = [];
+    for (let i = 0; i < firstDayOfMonth; i++) arr.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      arr.push({ day: d, iso, items: bookings.filter((b) => (b.date || '').slice(0, 10) === iso) });
+    }
+    return arr;
+  }, [calYear, calMonth, firstDayOfMonth, daysInMonth, bookings]);
+
+  const getStatusMeta = (id) => BOOKING_STATUSES.find((s) => s.id === id) || BOOKING_STATUSES[0];
+
+  const tabs = [
+    { id: 'dashboard', label: t('لوحة عامة', 'Dashboard'), icon: CalendarCheck2 },
+    { id: 'bookings', label: t('الحجوزات', 'Bookings'), icon: Calendar },
+    ...(modSettings.showOrdersTab ? [{ id: 'orders', label: t('الطلبيات', 'Orders'), icon: FileText }] : []),
+    ...(modSettings.showInvoicesTab ? [{ id: 'invoices', label: t('الفواتير', 'Invoices'), icon: Receipt }] : []),
+    { id: 'settings', label: t('الإعدادات', 'Settings'), icon: Settings },
+  ];
+
+  return (
+    <div className="space-y-4 pb-8">
+      {/* Header + 5 Exact Pill Tabs */}
+      <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2.5">
+            <span
+              className="w-9 h-9 rounded-xl text-white flex items-center justify-center shadow-xs"
+              style={{
+                background: modSettings.menuGradient
+                  ? `linear-gradient(135deg, ${modSettings.menuColorStart}, ${modSettings.menuColorEnd})`
+                  : modSettings.menuColorStart,
+              }}
+            >
+              <CalendarCheck2 className="w-5 h-5" />
+            </span>
+            {t('حجوزات', 'Bookings')}
+          </h1>
+
+          <button
+            type="button"
+            onClick={() => openNewBookingModal()}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            {t('إضافة حجز جديد', 'Add New Booking')}
+          </button>
+        </div>
+
+        {/* Exact Cash Cloud 5-Tab Pill Bar */}
+        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+          {tabs.map((tb) => {
+            const Icon = tb.icon;
+            const active = activeTab === tb.id;
+            return (
+              <button
+                key={tb.id}
+                type="button"
+                onClick={() => setActiveTab(tb.id)}
+                className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
+                  active
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {tb.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* =====================================================================
+          TAB 1: لوحة عامة (8 KPIs + Today's Bookings + Calendar & Status Legend)
+         ===================================================================== */}
+      {activeTab === 'dashboard' && (
+        <div className="space-y-4">
+          {/* 8 Exact Cash Cloud KPI Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
+            {[
+              { label: t('حجوزات اليوم', "Today's Bookings"), val: kpis.todayCount, border: 'border-t-emerald-500', text: 'text-emerald-700', icon: Calendar },
+              { label: t('حجوزات هذا الأسبوع', 'This Week'), val: kpis.weekCount, border: 'border-t-blue-500', text: 'text-blue-700', icon: Calendar },
+              { label: t('حجوزات هذا الشهر', 'This Month'), val: kpis.monthCount, border: 'border-t-cyan-500', text: 'text-cyan-700', icon: CalendarCheck2 },
+              { label: t('بانتظار التأكيد', 'Pending'), val: kpis.pendingCount, border: 'border-t-amber-500', text: 'text-amber-700', icon: Clock },
+              { label: t('حجوزات مؤكدة', 'Confirmed'), val: kpis.confirmedCount, border: 'border-t-emerald-600', text: 'text-emerald-700', icon: CheckCircle2 },
+              { label: t('حجوزات ملغاة', 'Cancelled'), val: kpis.cancelledCount, border: 'border-t-rose-500', text: 'text-rose-700', icon: XCircle },
+              { label: t('طلبيات من الحجوزات', 'Orders'), val: kpis.ordersCount, sub: formatMoney(kpis.ordersAmount), border: 'border-t-slate-500', text: 'text-slate-800', icon: FileText },
+              { label: t('فواتير من الحجوزات', 'Invoices'), val: kpis.invoicesCount, sub: formatMoney(kpis.invoicesAmount), border: 'border-t-indigo-500', text: 'text-indigo-700', icon: Receipt },
+            ].map((k, idx) => {
+              const Icon = k.icon;
+              return (
+                <div key={idx} className={`bg-white rounded-2xl p-3.5 border border-slate-200/80 border-t-3 ${k.border} shadow-xs space-y-1.5`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold text-slate-500 leading-tight">{k.label}</span>
+                    <Icon className={`w-4 h-4 ${k.text} opacity-75 shrink-0`} />
+                  </div>
+                  <div className={`text-xl font-black ${k.text}`}>{k.val}</div>
+                  {k.sub && <div className="text-[10px] font-bold text-slate-500">{k.sub}</div>}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Today's Bookings Table (6 Exact Columns) */}
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-black text-sm text-slate-900">{t('حجوزات اليوم', "Today's Bookings")}</h2>
+                <p className="text-[11px] text-slate-400">{t('حجوزات اليوم المعروضة حسب الفرع المحدد.', 'Bookings scheduled for today.')}</p>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold">{todayStr}</span>
+            </div>
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-2.5 text-start">{t('زبون', 'Customer')}</th>
+                    <th className="px-3 py-2.5 text-center">{t('يبدأ الحجز', 'Booking Starts')}</th>
+                    <th className="px-3 py-2.5 text-center">{t('ينتهي الحجز', 'Booking Ends')}</th>
+                    <th className="px-3 py-2.5 text-start">{t('الطاولة او الجناح', 'Table / Suite')}</th>
+                    <th className="px-3 py-2.5 text-start">{t('فرع', 'Branch')}</th>
+                    <th className="px-3 py-2.5 text-start">{t('طاقم الخدمة', 'Service Staff')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {kpis.todayList.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-slate-400 font-bold">
+                        {t('لا توجد حجوزات مسجلة اليوم — اضغط (إضافة حجز جديد) للبدء', 'No bookings scheduled today')}
+                      </td>
+                    </tr>
+                  ) : (
+                    kpis.todayList.map((b) => (
+                      <tr key={b.id} onClick={() => openEditBookingModal(b)} className="hover:bg-slate-50 cursor-pointer">
+                        <td className="px-3 py-2.5 font-extrabold text-slate-900">{b.customerName}</td>
+                        <td className="px-3 py-2.5 text-center font-mono">{(b.startTime || '').replace('T', ' ')}</td>
+                        <td className="px-3 py-2.5 text-center font-mono">{(b.endTime || '').replace('T', ' ')}</td>
+                        <td className="px-3 py-2.5 font-bold text-slate-700">{b.tableName}</td>
+                        <td className="px-3 py-2.5 text-slate-600">{b.branch}</td>
+                        <td className="px-3 py-2.5 text-slate-600">{b.correspondent || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Interactive Calendar + Status Legend Sidebar (Exact Cash Cloud Layout) */}
+          <div className="grid lg:grid-cols-12 gap-4 items-start">
+            {/* Calendar */}
+            <div className="lg:col-span-9 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCalCursor(new Date(calYear, calMonth - 1, 1))}
+                    className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalCursor(new Date(calYear, calMonth + 1, 1))}
+                    className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalCursor(new Date())}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {t('اليوم', 'Today')}
+                  </button>
+                </div>
+
+                <h3 className="font-black text-base text-slate-900">
+                  {calCursor.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' })}
+                </h3>
+
+                <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
+                  {[
+                    { id: 'month', label: t('شهر', 'Month') },
+                    { id: 'week', label: t('أسبوع', 'Week') },
+                    { id: 'day', label: t('يوم', 'Day') },
+                    { id: 'list', label: t('قائمة', 'List') },
+                  ].map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setCalView(v.id)}
+                      className={`px-3 py-1 rounded-lg cursor-pointer ${
+                        calView === v.id ? 'bg-white text-emerald-700 shadow-xs font-extrabold' : 'text-slate-600'
+                      }`}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {calView === 'list' ? (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {bookings.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-400 font-bold">
+                      {t('لا توجد حجوزات في التقويم بعد', 'No bookings in calendar yet')}
+                    </div>
+                  ) : (
+                    bookings.map((b) => {
+                      const sm = getStatusMeta(b.status);
+                      return (
+                        <div
+                          key={b.id}
+                          onClick={() => openEditBookingModal(b)}
+                          className="p-3 hover:bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span className="w-2.5 h-2.5 rounded-full" style={{ background: sm.dot }} />
+                            <span className="font-black text-slate-900">{b.bookingNo}</span>
+                            <span className="font-bold text-slate-700">{b.customerName}</span>
+                            <span className="text-slate-400">({b.tableName})</span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="font-mono text-slate-500">{(b.startTime || '').replace('T', ' ')}</span>
+                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${sm.color}`}>
+                              {t(sm.ar, sm.en)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-7 gap-1 text-xs">
+                  {['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'].map((dayName) => (
+                    <div key={dayName} className="py-2 text-center font-extrabold text-slate-500 bg-slate-50 rounded-lg">
+                      {dayName}
+                    </div>
+                  ))}
+                  {calendarDays.map((cell, idx) =>
+                    cell === null ? (
+                      <div key={`empty-${idx}`} className="min-h-[78px] bg-slate-50/40 rounded-lg" />
+                    ) : (
+                      <div
+                        key={cell.iso}
+                        onDoubleClick={() => openNewBookingModal(cell.iso)}
+                        title={t('انقر مرتين لإضافة حجز في هذا اليوم', 'Double-click to add booking')}
+                        className={`min-h-[78px] p-1.5 rounded-lg border transition cursor-pointer ${
+                          cell.iso === todayStr
+                            ? 'bg-emerald-50/60 border-emerald-300'
+                            : 'bg-white border-slate-100 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className={`text-[11px] font-black mb-1 ${cell.iso === todayStr ? 'text-emerald-700' : 'text-slate-600'}`}>
+                          {cell.day}
+                        </div>
+                        <div className="space-y-1">
+                          {cell.items.slice(0, 3).map((bk) => {
+                            const sm = getStatusMeta(bk.status);
+                            return (
+                              <button
+                                key={bk.id}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditBookingModal(bk);
+                                }}
+                                style={{ backgroundColor: sm.dot }}
+                                className="w-full text-start px-1.5 py-0.5 rounded text-[10px] font-bold text-white truncate block cursor-pointer"
+                              >
+                                {bk.customerName}
+                              </button>
+                            );
+                          })}
+                          {cell.items.length > 3 && (
+                            <div className="text-[10px] text-slate-500 font-bold">+{cell.items.length - 3}</div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Status Legend Sidebar Card (دليل الحالات) */}
+            <div className="lg:col-span-3 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3 text-xs">
+              <h3 className="font-black text-sm text-slate-900 border-b border-slate-100 pb-2">
+                {t('دليل الحالات', 'Status Legend')}
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: t('بانتظار التأكيد', 'Pending'), bg: '#f59e0b' },
+                  { label: t('مؤكد', 'Confirmed'), bg: '#1d8cf8' },
+                  { label: t('منجز', 'Completed'), bg: '#10b981' },
+                  { label: t('ألغيت', 'Cancelled'), bg: '#ef4444' },
+                  { label: t('تم تحويله لفاتورة', 'Invoiced'), bg: '#6366f1' },
+                ].map((st, i) => (
+                  <span
+                    key={i}
+                    style={{ backgroundColor: st.bg }}
+                    className="px-3 py-1 rounded-full text-white font-extrabold text-[11px]"
+                  >
+                    {st.label}
+                  </span>
+                ))}
+              </div>
+              <div className="pt-2 border-t border-slate-100 space-y-1.5 text-[11px] text-slate-500 font-bold">
+                <p>• {t('انقر على أي حجز لعرض التفاصيل أو تغيير الحالة', 'Click any booking to view details or change status')}</p>
+                <p>• {t('انقر مرتين على أي يوم لإضافة حجز جديد', 'Double-click any day to add a new booking')}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          TAB 2: الحجوزات (Full 7-Filter + 10-Column Bookings List)
+         ===================================================================== */}
+      {activeTab === 'bookings' && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-black text-base text-slate-900">{t('قائمة الحجوزات', 'Bookings List')}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={exportCsv} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1 cursor-pointer">
+                <Download className="w-3.5 h-3.5" /> CSV
+              </button>
+              <button type="button" onClick={() => window.print()} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1 cursor-pointer">
+                <Printer className="w-3.5 h-3.5" /> {t('طباعة', 'Print')}
+              </button>
+            </div>
+          </div>
+
+          {/* 7 Exact Filters */}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">{t('من', 'From')}</label>
+              <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono" />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">{t('إلى', 'To')}</label>
+              <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono" />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">{t('حالة الحجز', 'Status')}</label>
+              <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
+                <option value="all">{t('الكل', 'All')}</option>
+                {BOOKING_STATUSES.map((s) => <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">{t('زبون', 'Customer')}</label>
+              <select value={filterCustomer} onChange={(e) => setFilterCustomer(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
+                <option value="all">{t('الكل', 'All')}</option>
+                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">{t('الموبايل', 'Mobile')}</label>
+              <input value={filterPhone} onChange={(e) => setFilterPhone(e.target.value)} placeholder="01xxxxxxxxx" className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono" />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">{t('طلبية؟', 'Has Order?')}</label>
+              <select value={filterHasOrder} onChange={(e) => setFilterHasOrder(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
+                <option value="all">{t('الكل', 'All')}</option>
+                <option value="yes">{t('نعم', 'Yes')}</option>
+                <option value="no">{t('لا', 'No')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">{t('فاتورة؟', 'Has Invoice?')}</label>
+              <select value={filterHasInvoice} onChange={(e) => setFilterHasInvoice(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
+                <option value="all">{t('الكل', 'All')}</option>
+                <option value="yes">{t('نعم', 'Yes')}</option>
+                <option value="no">{t('لا', 'No')}</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="relative max-w-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+            <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('بحث برقم الحجز أو العميل...', 'Search bookings...')} className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200" />
+          </div>
+
+          {/* 10 Exact Columns */}
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <tr>
+                  <th className="px-2.5 py-3 text-start">{t('رقم الحجز', 'Booking #')}</th>
+                  <th className="px-2.5 py-3 text-start">{t('زبون', 'Customer')}</th>
+                  <th className="px-2.5 py-3 text-start">{t('الموبايل', 'Mobile')}</th>
+                  <th className="px-2.5 py-3 text-center">{t('يبدأ الحجز', 'Starts')}</th>
+                  <th className="px-2.5 py-3 text-center">{t('عدد الأصناف', 'Items')}</th>
+                  <th className="px-2.5 py-3 text-end">{t('المجموع', 'Total')}</th>
+                  <th className="px-2.5 py-3 text-center">{t('تغيير حالة الحجز', 'Status')}</th>
+                  <th className="px-2.5 py-3 text-center">{t('رقم الطلبية', 'Order #')}</th>
+                  <th className="px-2.5 py-3 text-center">{t('حالة الفاتورة', 'Invoice')}</th>
+                  <th className="px-2.5 py-3 text-center">{t('خيار', 'Action')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredBookings.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="p-8 text-center text-slate-400 font-bold">
+                      {t('لا توجد حجوزات مطابقة', 'No matching bookings')}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredBookings.map((b) => (
+                    <tr key={b.id} className="hover:bg-slate-50">
+                      <td className="px-2.5 py-2.5 font-mono font-black text-emerald-700">{b.bookingNo}</td>
+                      <td className="px-2.5 py-2.5 font-extrabold text-slate-900">{b.customerName}</td>
+                      <td className="px-2.5 py-2.5 font-mono text-slate-500">{b.customerPhone || '—'}</td>
+                      <td className="px-2.5 py-2.5 text-center font-mono">{(b.startTime || '').replace('T', ' ')}</td>
+                      <td className="px-2.5 py-2.5 text-center font-bold">{b.items?.length || 0}</td>
+                      <td className="px-2.5 py-2.5 text-end font-black text-blue-700">{formatMoney(b.total)}</td>
+                      <td className="px-2.5 py-2.5 text-center">
+                        <select
+                          value={b.status}
+                          onChange={(e) => handleInlineStatusChange(b, e.target.value)}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-extrabold cursor-pointer ${getStatusMeta(b.status).color}`}
+                        >
+                          {BOOKING_STATUSES.map((s) => (
+                            <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-center font-mono font-bold text-slate-600">{b.orderNo || '—'}</td>
+                      <td className="px-2.5 py-2.5 text-center">
+                        {b.invoiceNo ? (
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-mono font-extrabold text-[10px]">
+                            {b.invoiceNo}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">{t('غير مفوتر', 'Not Invoiced')}</span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-2.5">
+                        <div className="flex items-center justify-center gap-1">
+                          {modSettings.allowConvertToInvoice && (!b.invoiceNo || !modSettings.preventDuplicateInvoice) && (
+                            <button
+                              type="button"
+                              onClick={() => handleConvertToInvoice(b)}
+                              title={t('تحويل إلى فاتورة مبيعات', 'Convert to Invoice')}
+                              className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-extrabold text-[10px] flex items-center gap-1 cursor-pointer"
+                            >
+                              <ArrowRightLeft className="w-3 h-3" />
+                              {t('لفاتورة', 'Invoice')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditBookingModal(b)}
+                            className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10px] cursor-pointer"
+                          >
+                            {t('تعديل', 'Edit')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeAddonRecord('bookings', b.id)}
+                            className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          TAB 3: الطلبيات (11 Exact Columns — Orders linked to Bookings)
+         ===================================================================== */}
+      {activeTab === 'orders' && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-black text-base text-slate-900">{t('طلبيات الحجوزات', 'Bookings Orders')}</h2>
+              <p className="text-[11px] text-slate-400">يعرض فقط الطلبيات المرتبطة بالحجوزات (source = bookings_module).</p>
+            </div>
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <tr>
+                  <th className="px-2.5 py-2.5 text-start">{t('رقم الطلبية', 'Order #')}</th>
+                  <th className="px-2.5 py-2.5 text-start">{t('رقم الحجز', 'Booking #')}</th>
+                  <th className="px-2.5 py-2.5 text-start">{t('زبون', 'Customer')}</th>
+                  <th className="px-2.5 py-2.5 text-start">{t('الموبايل', 'Mobile')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('يبدأ الحجز', 'Starts')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('تاريخ', 'Date')}</th>
+                  <th className="px-2.5 py-2.5 text-end">{t('المجموع', 'Total')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('الحالة', 'Order Status')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('حالة الحجز', 'Booking Status')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('حالة الفاتورة', 'Invoice')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('خيار', 'Action')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {bookings.filter((b) => Boolean(b.orderNo)).length === 0 ? (
+                  <tr><td colSpan={11} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد طلبيات مرتبطة بحجوزات بعد', 'No booking orders yet')}</td></tr>
+                ) : (
+                  bookings.filter((b) => Boolean(b.orderNo)).map((b) => (
+                    <tr key={b.id} className="hover:bg-slate-50">
+                      <td className="px-2.5 py-2.5 font-mono font-black text-blue-700">{b.orderNo}</td>
+                      <td className="px-2.5 py-2.5 font-mono font-bold text-emerald-700">{b.bookingNo}</td>
+                      <td className="px-2.5 py-2.5 font-extrabold">{b.customerName}</td>
+                      <td className="px-2.5 py-2.5 font-mono text-slate-500">{b.customerPhone || '—'}</td>
+                      <td className="px-2.5 py-2.5 text-center font-mono">{(b.startTime || '').replace('T', ' ')}</td>
+                      <td className="px-2.5 py-2.5 text-center font-mono">{b.createdAt}</td>
+                      <td className="px-2.5 py-2.5 text-end font-black">{formatMoney(b.total)}</td>
+                      <td className="px-2.5 py-2.5 text-center">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold">{b.orderStatus || 'ordered'}</span>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-center">
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${getStatusMeta(b.status).color}`}>
+                          {t(getStatusMeta(b.status).ar, getStatusMeta(b.status).en)}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-center font-mono">{b.invoiceNo || '—'}</td>
+                      <td className="px-2.5 py-2.5 text-center">
+                        {!b.invoiceNo && (
+                          <button
+                            type="button"
+                            onClick={() => handleConvertToInvoice(b)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-extrabold text-[10px] cursor-pointer"
+                          >
+                            {t('تحويل لفاتورة', 'Convert')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          TAB 4: الفواتير (9 Exact Columns — Invoices generated from Bookings)
+         ===================================================================== */}
+      {activeTab === 'invoices' && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3 text-xs">
+          <div>
+            <h2 className="font-black text-base text-slate-900">{t('فواتير الحجوزات', 'Bookings Invoices')}</h2>
+            <p className="text-[11px] text-slate-400">يعرض فقط الفواتير الناتجة من حجوزات هذا الموديول.</p>
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <tr>
+                  <th className="px-2.5 py-2.5 text-start">{t('الفاتورة رقم.', 'Invoice No.')}</th>
+                  <th className="px-2.5 py-2.5 text-start">{t('رقم الحجز', 'Booking #')}</th>
+                  <th className="px-2.5 py-2.5 text-start">{t('رقم الطلبية', 'Order #')}</th>
+                  <th className="px-2.5 py-2.5 text-start">{t('زبون', 'Customer')}</th>
+                  <th className="px-2.5 py-2.5 text-start">{t('الموبايل', 'Mobile')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('تاريخ', 'Date')}</th>
+                  <th className="px-2.5 py-2.5 text-end">{t('المجموع', 'Total')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('حالة الدفع', 'Payment')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('خيار', 'Action')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {bookings.filter((b) => Boolean(b.invoiceNo)).length === 0 ? (
+                  <tr><td colSpan={9} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد فواتير محوّلة من الحجوزات بعد', 'No booking invoices yet')}</td></tr>
+                ) : (
+                  bookings.filter((b) => Boolean(b.invoiceNo)).map((b) => {
+                    const matchedInv = invoices.find((inv) => inv.invoiceNumber === b.invoiceNo);
+                    return (
+                      <tr key={b.id} className="hover:bg-slate-50">
+                        <td className="px-2.5 py-2.5 font-mono font-black text-indigo-700">{b.invoiceNo}</td>
+                        <td className="px-2.5 py-2.5 font-mono text-emerald-700 font-bold">{b.bookingNo}</td>
+                        <td className="px-2.5 py-2.5 font-mono text-slate-500">{b.orderNo || '—'}</td>
+                        <td className="px-2.5 py-2.5 font-extrabold">{b.customerName}</td>
+                        <td className="px-2.5 py-2.5 font-mono text-slate-500">{b.customerPhone || '—'}</td>
+                        <td className="px-2.5 py-2.5 text-center font-mono">{b.date}</td>
+                        <td className="px-2.5 py-2.5 text-end font-black">{formatMoney(b.total)}</td>
+                        <td className="px-2.5 py-2.5 text-center">
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-extrabold text-[10px]">
+                            {t('مدفوعة', 'Paid')}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReceiptInvoice(
+                                matchedInv || {
+                                  invoiceNumber: b.invoiceNo,
+                                  date: b.date,
+                                  customerName: b.customerName,
+                                  items: b.items || [],
+                                  subtotal: b.total,
+                                  total: b.total,
+                                  paidAmount: b.total,
+                                  paymentMethod: 'نقدي',
+                                }
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Printer className="w-3 h-3" /> {t('طباعة', 'Print')}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          TAB 5: الإعدادات (Exact Cash Cloud 6 Checkboxes + Defaults + Sidebar Styling)
+         ===================================================================== */}
+      {activeTab === 'settings' && (
+        <form onSubmit={handleSaveSettings} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-5 text-xs">
+          <h2 className="font-black text-base text-slate-900 border-b border-slate-100 pb-3">
+            {t('إعدادات موديول الحجوزات', 'Bookings Module Settings')}
+          </h2>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            {[
+              { key: 'linkToSalesOrders', label: t('تفعيل ربط الحجز بالطلبيات', 'Link bookings to sales orders') },
+              { key: 'autoCreateSalesOrder', label: t('إنشاء طلبية تلقائياً عند حفظ الحجز (عند وجود أصناف)', 'Auto-create sales order on booking save') },
+              { key: 'allowConvertToInvoice', label: t('السماح بتحويل الحجز/الطلبية لفاتورة', 'Allow converting booking/order to invoice') },
+              { key: 'preventDuplicateInvoice', label: t('منع تحويل الطلبية لفاتورة أكثر من مرة', 'Prevent duplicate invoice conversion') },
+              { key: 'showOrdersTab', label: t('إظهار تبويب الطلبيات', 'Show Orders tab') },
+              { key: 'showInvoicesTab', label: t('إظهار تبويب الفواتير', 'Show Invoices tab') },
+            ].map((chk) => (
+              <label key={chk.key} className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 font-extrabold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(modSettings[chk.key])}
+                  onChange={(e) => setModSettings((p) => ({ ...p, [chk.key]: e.target.checked }))}
+                  className="w-4 h-4 accent-emerald-600"
+                />
+                <span>{chk.label}</span>
+              </label>
+            ))}
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1.5">{t('حالة الحجز الافتراضية', 'Default Booking Status')}</label>
+              <select
+                value={modSettings.defaultBookingStatus}
+                onChange={(e) => setModSettings((p) => ({ ...p, defaultBookingStatus: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="new">{t('جديد', 'New')}</option>
+                <option value="pending">{t('بانتظار التأكيد', 'Pending')}</option>
+                <option value="confirmed">{t('مؤكد', 'Confirmed')}</option>
+                <option value="booked">{t('حجز', 'Booked')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1.5">{t('حالة الطلبية الافتراضية', 'Default Order Status')}</label>
+              <select
+                value={modSettings.defaultOrderStatus}
+                onChange={(e) => setModSettings((p) => ({ ...p, defaultOrderStatus: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="ordered">Ordered (تم الطلب)</option>
+                <option value="partial">Partial (جزئي)</option>
+                <option value="completed">Completed (مكتمل)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-extrabold text-slate-700 mb-1.5">{t('نص الطباعة (تذييل)', 'Print Footer Text')}</label>
+            <textarea
+              rows={2}
+              value={modSettings.printFooterText}
+              onChange={(e) => setModSettings((p) => ({ ...p, printFooterText: e.target.value }))}
+              className="w-full p-2.5 rounded-xl border border-slate-200"
+            />
+          </div>
+
+          {/* Collapsible Sidebar Icon & Order Customization */}
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowSidebarStyle((v) => !v)}
+              className="w-full px-4 py-3 bg-slate-50 flex items-center justify-between font-extrabold text-slate-800 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-emerald-600" />
+                {t('أيقونة وترتيب القائمة الجانبية', 'Sidebar Icon & Ordering')}
+              </span>
+              <span>{showSidebarStyle ? '▲' : '▼'}</span>
+            </button>
+            {showSidebarStyle && (
+              <div className="p-4 grid sm:grid-cols-4 gap-3 bg-white">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('اسم القائمة', 'Menu Label')}</label>
+                  <input value={modSettings.menuLabel} onChange={(e) => setModSettings((p) => ({ ...p, menuLabel: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-slate-200 font-bold" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('ترتيب الظهور (الافتراضي 65)', 'Order (Default 65)')}</label>
+                  <input type="number" value={modSettings.menuOrder} onChange={(e) => setModSettings((p) => ({ ...p, menuOrder: Number(e.target.value) }))} className="w-full px-3 py-2 rounded-lg border border-slate-200 font-bold" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('لون البداية', 'Start Color')}</label>
+                  <input type="color" value={modSettings.menuColorStart} onChange={(e) => setModSettings((p) => ({ ...p, menuColorStart: e.target.value }))} className="w-full h-9 rounded-lg border border-slate-200 cursor-pointer" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('لون النهاية', 'End Color')}</label>
+                  <input type="color" value={modSettings.menuColorEnd} onChange={(e) => setModSettings((p) => ({ ...p, menuColorEnd: e.target.value }))} className="w-full h-9 rounded-lg border border-slate-200 cursor-pointer" />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <span className="text-[11px] text-slate-400">
+              {t('إعدادات خاصة بموديول الحجوزات فقط. لا تؤثر على متجر كلاود أو الكاشير.', 'Settings apply only to Bookings module.')}
+            </span>
+            <button type="submit" className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">
+              {t('حفظ', 'Save')}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* =====================================================================
+          MODAL: إضافة حجز جديد (Exact Cash Cloud 2-Section Modal)
+         ===================================================================== */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSaveBooking}
+            className="bg-white rounded-2xl w-full max-w-3xl p-5 space-y-4 shadow-2xl text-xs my-auto max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                <CalendarCheck2 className="w-5 h-5 text-emerald-600" />
+                {editingBooking ? t(`تعديل الحجز ${editingBooking.bookingNo}`, 'Edit Booking') : t('إضافة حجز جديد', 'Add New Booking')}
+              </h3>
+              <button type="button" onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Section 1: بيانات الحجز */}
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="font-black text-slate-800">{t('بيانات الحجز', 'Booking Details')}</div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('الفرع', 'Branch')}</label>
+                  <select value={formBranch} onChange={(e) => setFormBranch(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                    {branches.map((b, i) => <option key={i} value={b}>{b}</option>)}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('زبون:*', 'Customer:*')}</label>
+                  <div className="flex">
+                    <select value={formCustomerId} onChange={(e) => setFormCustomerId(e.target.value)} className="w-full px-2.5 py-2 rounded-s-xl border border-slate-200 bg-white font-bold">
+                      <option value="walk-in">{t('عميل نقدي', 'Walk-In')}</option>
+                      {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                    <button type="button" onClick={() => setShowQuickCustomer(true)} className="px-2.5 bg-blue-600 text-white rounded-e-xl cursor-pointer">
+                      <UserPlus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('الطاولة او الجناح', 'Table / Suite')}</label>
+                  <input value={formTable} onChange={(e) => setFormTable(e.target.value)} placeholder={t('طاولة 4 / جناح VIP...', 'Table 4 / VIP Suite...')} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold" />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('اختر المراسلة (طاقم الخدمة)', 'Correspondent / Staff')}</label>
+                  <select value={formCorrespondent} onChange={(e) => setFormCorrespondent(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                    <option value="">{t('— غير محدد —', '— None —')}</option>
+                    {(staffMembers || []).map((st) => <option key={st.id} value={st.name || st.email}>{st.name || st.email}</option>)}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('تغيير حالة الحجز', 'Booking Status')}</label>
+                  <select value={formStatus} onChange={(e) => setFormStatus(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                    {BOOKING_STATUSES.slice(0, 6).map((s) => <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>)}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">{t('وقت البدء:*', 'Start:*')}</label>
+                    <input required type="datetime-local" value={formStart} onChange={(e) => setFormStart(e.target.value)} className="w-full px-2 py-2 rounded-xl border border-slate-200 bg-white font-mono text-[11px]" />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">{t('وقت الانتهاء:*', 'End:*')}</label>
+                    <input required type="datetime-local" value={formEnd} onChange={(e) => setFormEnd(e.target.value)} className="w-full px-2 py-2 rounded-xl border border-slate-200 bg-white font-mono text-[11px]" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <button type="button" onClick={() => setShowNoteBox((v) => !v)} className="text-blue-600 font-extrabold hover:underline cursor-pointer">
+                  {showNoteBox ? t('إخفاء ملاحظة العميل', 'Hide Customer Note') : t('+ ملاحظة العميل', '+ Customer Note')}
+                </button>
+                <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={formSendNotify} onChange={(e) => setFormSendNotify(e.target.checked)} className="accent-emerald-600" />
+                  <span>{t('إرسال إخطار عبر البريد الإلكتروني / الرسائل القصيرة إلى العميل', 'Send Email / SMS notification to customer')}</span>
+                </label>
+              </div>
+              {showNoteBox && (
+                <textarea rows={2} value={formNote} onChange={(e) => setFormNote(e.target.value)} placeholder={t('أضف ملاحظة العميل...', 'Customer note...')} className="w-full p-2.5 rounded-xl border border-slate-200 bg-white" />
+              )}
+            </div>
+
+            {/* Section 2: أصناف الطلبية (إجباري) */}
+            <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-black text-slate-900">{t('أصناف الطلبية', 'Order Items')}</span>{' '}
+                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-extrabold">{t('إجباري', 'Required')}</span>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {t('عند الحفظ تُنشأ طلبية مركزية مرتبطة بالحجز (بدون خصم مخزون حتى التحويل لفاتورة).', 'Creates a central sales order without deducting stock until invoiced.')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFormItems((p) => [...p, { productId: '', name: '', qty: 1, price: 0 }])}
+                  className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold cursor-pointer"
+                >
+                  + {t('إضافة صنف', 'Add Item')}
+                </button>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600">
+                    <tr>
+                      <th className="px-2.5 py-2 text-start">{t('اسم الصنف او الخدمة', 'Item / Service Name')}</th>
+                      <th className="px-2.5 py-2 text-center w-24">{t('الكمية', 'Qty')}</th>
+                      <th className="px-2.5 py-2 text-center w-28">{t('سعر الوحدة', 'Unit Price')}</th>
+                      <th className="px-2.5 py-2 text-end w-28">{t('المجموع', 'Total')}</th>
+                      <th className="px-2 py-2 text-center w-10">×</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {formItems.map((row, idx) => (
+                      <tr key={idx}>
+                        <td className="p-2">
+                          <input
+                            list={`booking-prod-list-${idx}`}
+                            value={row.name}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const match = products.find((p) => p.name === val);
+                              setFormItems((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx
+                                    ? {
+                                        ...r,
+                                        name: val,
+                                        productId: match?.id || r.productId,
+                                        price: match ? Number(match.salePrice || 0) : r.price,
+                                      }
+                                    : r
+                                )
+                              );
+                            }}
+                            placeholder={t('اختر منتج أو اكتب اسم الخدمة...', 'Select product or type service...')}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold"
+                          />
+                          <datalist id={`booking-prod-list-${idx}`}>
+                            {products.map((p) => <option key={p.id} value={p.name} />)}
+                          </datalist>
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            min="1"
+                            value={row.qty}
+                            onChange={(e) =>
+                              setFormItems((prev) => prev.map((r, i) => (i === idx ? { ...r, qty: Number(e.target.value) } : r)))
+                            }
+                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-center font-bold"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={row.price}
+                            onChange={(e) =>
+                              setFormItems((prev) => prev.map((r, i) => (i === idx ? { ...r, price: Number(e.target.value) } : r)))
+                            }
+                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-center font-bold"
+                          />
+                        </td>
+                        <td className="p-2 text-end font-black text-blue-700">
+                          {formatMoney(Number(row.qty || 0) * Number(row.price || 0))}
+                        </td>
+                        <td className="p-2 text-center">
+                          {formItems.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setFormItems((p) => p.filter((_, i) => i !== idx))}
+                              className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex justify-end items-center gap-2 font-black text-sm">
+                <span className="text-slate-500">{t('المجموع:', 'Total:')}</span>
+                <span className="text-emerald-700">{formatMoney(formTotal)}</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setShowAddModal(false)} className="px-5 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">
+                {t('إغلاق', 'Close')}
+              </button>
+              <button type="submit" className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">
+                {t('حفظ', 'Save')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quick Add Customer Modal */}
+      {showQuickCustomer && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4">
+          <form onSubmit={handleQuickAddCustomer} className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-xs">
+            <h4 className="font-black text-sm text-slate-900">{t('إضافة عميل سريع', 'Quick Add Customer')}</h4>
+            <input required value={qcName} onChange={(e) => setQcName(e.target.value)} placeholder={t('اسم العميل *', 'Name *')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+            <input value={qcPhone} onChange={(e) => setQcPhone(e.target.value)} placeholder={t('رقم الموبايل', 'Phone')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setShowQuickCustomer(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold cursor-pointer">{t('حفظ', 'Save')}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <InvoiceReceiptModal invoice={receiptInvoice} onClose={() => setReceiptInvoice(null)} />
+    </div>
+  );
+}

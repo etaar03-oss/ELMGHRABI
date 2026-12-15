@@ -25,6 +25,8 @@ import { RolesPermissionsPage } from './pages/RolesPermissionsPage';
 import { CreateInvoicePage } from './pages/CreateInvoicePage';
 import { InstallmentsPage } from './pages/InstallmentsPage';
 import { AddonModulesPage } from './pages/AddonModulesPage';
+import { BookingsPage } from './pages/BookingsPage';
+import { DigitalMenuPage } from './pages/DigitalMenuPage';
 
 const OPS_TABS = new Set([
   'quotations',
@@ -172,6 +174,10 @@ function AppRouter() {
         return <CreateInvoicePage onSelectTab={setActiveTab} />;
       case 'installments':
         return <InstallmentsPage />;
+      case 'bookings':
+        return <BookingsPage />;
+      case 'emenu':
+        return <DigitalMenuPage />;
       case 'purchases':
         return <PurchasesPage />;
       case 'contacts':

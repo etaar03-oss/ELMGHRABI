@@ -32,6 +32,8 @@ import {
   Megaphone,
   ConciergeBell,
   CalendarClock,
+  CalendarCheck2,
+  QrCode,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -249,6 +251,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
         section: t('موديولات مضافة', 'Add-on Modules'),
         items: [
           ...MARKETPLACE_MODULES.filter((mod) => {
+            if (mod.id === 'emenu') return false;
             const isEnabled = (settings.subscription?.enabledModules || []).includes(mod.id);
             if (!isEnabled) return false;
             if (isSuperAdmin) return true;
@@ -261,6 +264,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: mod.id === 'installments' ? CalendarClock : Store,
             label: mod.nameAr,
           })),
+          { id: 'bookings', icon: CalendarCheck2, label: t('حجوزات', 'Bookings') },
+          { id: 'emenu', icon: QrCode, label: t('المنيو الإلكتروني', 'Digital Menu') },
           { id: 'types-of-service', icon: ConciergeBell, label: t('خدمات إضافية', 'Types of Service') },
         ],
       },
