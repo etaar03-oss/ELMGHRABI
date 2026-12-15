@@ -14,7 +14,7 @@ import {
   writeBatch,
   getDoc,
 } from 'firebase/firestore';
-import { auth, db, isFirebaseConfigured, firebaseProjectId } from '../firebase';
+import { auth, db, secondaryAuth, isFirebaseConfigured, firebaseProjectId } from '../firebase';
 import {
   SUPER_ADMIN_EMAILS,
   CURRENCIES,
@@ -96,20 +96,22 @@ const SEED_TUTORIAL_VIDEOS = [
 export function AppProvider({ children }) {
   const [lang, setLang] = useState(() => loadLocal('lang', 'ar'));
   const [user, setUser] = useState(null);
+  const [activeBusinessId, setActiveBusinessId] = useState(null);
   const [authMode, setAuthMode] = useState('none'); // 'none' | 'firebase' | 'demo'
   const [authLoading, setAuthLoading] = useState(true);
   const [toast, setToast] = useState(null);
 
-  const [settings, setSettings] = useState(() => loadLocal('settings', DEFAULT_SETTINGS));
-  const [products, setProducts] = useState(() => loadLocal('products', SEED_PRODUCTS));
-  const [contacts, setContacts] = useState(() => loadLocal('contacts', SEED_CONTACTS));
-  const [invoices, setInvoices] = useState(() => loadLocal('invoices', SEED_INVOICES));
-  const [purchases, setPurchases] = useState(() => loadLocal('purchases', SEED_PURCHASES));
-  const [expenses, setExpenses] = useState(() => loadLocal('expenses', SEED_EXPENSES));
-  const [checks, setChecks] = useState(() => loadLocal('checks', SEED_CHECKS));
-  const [roles, setRoles] = useState(() => loadLocal('roles', SEED_ROLES));
-  const [installments, setInstallments] = useState(() => loadLocal('installments', SEED_INSTALLMENTS));
-  const [addonData, setAddonData] = useState(() => loadLocal('addonData', {}));
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [products, setProducts] = useState([]);
+  const [contacts, setContacts] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [purchases, setPurchases] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [checks, setChecks] = useState([]);
+  const [roles, setRoles] = useState(SEED_ROLES);
+  const [staffMembers, setStaffMembers] = useState([]);
+  const [installments, setInstallments] = useState([]);
+  const [addonData, setAddonData] = useState({});
 
   // Platform / Super Admin SaaS state
   const [plans, setPlans] = useState(() => loadLocal('plans', PRICING_PLANS));
@@ -153,21 +155,63 @@ export function AppProvider({ children }) {
       return;
     }
 
-    const unsub = onAuthStateChanged(auth, (fbUser) => {
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
+        let resolvedBizId = fbUser.uid;
+        let staffRoleName = 'مدير المنشأة';
+        let staffName = fbUser.displayName || fbUser.email?.split('@')[0] || 'المغربي';
+        if (db) {
+          try {
+            const dirSnap = await getDoc(doc(db, 'userDirectory', fbUser.uid));
+            if (dirSnap.exists()) {
+              const dir = dirSnap.data();
+              if (dir.businessId) resolvedBizId = dir.businessId;
+              if (dir.roleName) staffRoleName = dir.roleName;
+              if (dir.name) staffName = dir.name;
+            }
+          } catch {
+            // fallback to own uid
+          }
+        }
+        // Clear any stale state before subscribing to this tenant's isolated Firestore docs
+        setProducts([]);
+        setContacts([]);
+        setInvoices([]);
+        setPurchases([]);
+        setExpenses([]);
+        setChecks([]);
+        setInstallments([]);
+        setStaffMembers([]);
+        setAddonData({});
+
+        setActiveBusinessId(resolvedBizId);
         setUser({
           uid: fbUser.uid,
+          businessId: resolvedBizId,
           email: fbUser.email,
-          displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'المغربي',
+          roleName: staffRoleName,
+          displayName: staffName,
         });
         setAuthMode('firebase');
       } else {
         const savedDemo = loadLocal('demo_session', null);
         if (savedDemo) {
           setUser(savedDemo);
+          setActiveBusinessId(savedDemo.uid);
+          setSettings(loadLocal('settings', DEFAULT_SETTINGS));
+          setProducts(loadLocal('products', SEED_PRODUCTS));
+          setContacts(loadLocal('contacts', SEED_CONTACTS));
+          setInvoices(loadLocal('invoices', SEED_INVOICES));
+          setPurchases(loadLocal('purchases', SEED_PURCHASES));
+          setExpenses(loadLocal('expenses', SEED_EXPENSES));
+          setChecks(loadLocal('checks', SEED_CHECKS));
+          setRoles(loadLocal('roles', SEED_ROLES));
+          setInstallments(loadLocal('installments', SEED_INSTALLMENTS));
+          setAddonData(loadLocal('addonData', {}));
           setAuthMode('demo');
         } else {
           setUser(null);
+          setActiveBusinessId(null);
           setAuthMode('none');
         }
       }
@@ -177,11 +221,11 @@ export function AppProvider({ children }) {
     return () => unsub();
   }, []);
 
-  // Real-time Firestore listeners for logged-in user
+  // Real-time Firestore listeners STRICTLY scoped to businesses/{activeBusinessId}
   useEffect(() => {
-    if (authMode !== 'firebase' || !user?.uid || !db) return;
+    if (authMode !== 'firebase' || !activeBusinessId || !db) return;
 
-    const uid = user.uid;
+    const uid = activeBusinessId;
     const unsubs = [];
 
     unsubs.push(
@@ -219,22 +263,13 @@ export function AppProvider({ children }) {
     bindCollection('purchases', setPurchases);
     bindCollection('expenses', setExpenses);
     bindCollection('checks', setChecks);
+    bindCollection('staff', setStaffMembers);
+    bindCollection('installments', setInstallments);
     unsubs.push(
       onSnapshot(
         doc(db, 'businesses', uid, 'addons_data', 'state'),
         (snap) => {
-          if (snap.exists()) setAddonData(snap.data() || {});
-        },
-        () => {}
-      )
-    );
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'businesses', uid, 'installments'),
-        (snap) => {
-          if (!snap.empty) {
-            setInstallments(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-          }
+          setAddonData(snap.exists() ? snap.data() || {} : {});
         },
         () => {}
       )
@@ -294,7 +329,7 @@ export function AppProvider({ children }) {
     }
 
     return () => unsubs.forEach((u) => u());
-  }, [authMode, user?.uid, isSuperAdmin]);
+  }, [authMode, activeBusinessId, isSuperAdmin]);
 
   // Persist to localStorage in demo mode
   useEffect(() => {
@@ -333,6 +368,33 @@ export function AppProvider({ children }) {
     globalAnnouncement,
     tutorialVideos,
   ]);
+
+  // Initialize a brand-new company with ZERO fake/demo business data (100% clean workspace!)
+  const initializeCleanBusinessForUser = useCallback(async (uid, customSettings) => {
+    if (!db) return;
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'businesses', uid),
+      { ...DEFAULT_SETTINGS, ...customSettings, ownerUid: uid, createdAt: new Date().toISOString() },
+      { merge: true }
+    );
+    batch.set(
+      doc(db, 'userDirectory', uid),
+      {
+        uid,
+        businessId: uid,
+        email: customSettings.email || '',
+        name: customSettings.ownerName || customSettings.businessName || 'مدير المنشأة',
+        roleId: 'role-admin',
+        roleName: 'مدير عام (Admin)',
+        isOwner: true,
+        active: true,
+      },
+      { merge: true }
+    );
+    SEED_ROLES.forEach((r) => batch.set(doc(db, 'businesses', uid, 'roles', r.id), r));
+    await batch.commit();
+  }, []);
 
   const seedFirebaseForUser = useCallback(async (uid, customSettings) => {
     if (!db) return;
@@ -444,17 +506,28 @@ export function AppProvider({ children }) {
       localStorage.removeItem(LOCAL_PREFIX + 'demo_session');
       const existing = await getDoc(doc(db, 'businesses', cred.user.uid));
       if (!existing.exists()) {
-        await seedFirebaseForUser(cred.user.uid, newSettings);
+        // Brand-new company starts 100% CLEAN & EMPTY — zero fake data!
+        await initializeCleanBusinessForUser(cred.user.uid, newSettings);
       }
-      showToast(lang === 'ar' ? 'تم إنشاء حساب منشأتك وقاعدة بياناتك بنجاح!' : 'Business account created!');
+      showToast(lang === 'ar' ? 'تم إنشاء حساب منشأتك المستقل وفارغاً وجاهزاً لبياناتك!' : 'Clean isolated business account created!');
       return cred.user;
     }
 
     const demoUser = {
       uid: 'local-' + Date.now(),
+      businessId: 'local-' + Date.now(),
       email: form.email,
       displayName: form.ownerName || form.businessName,
     };
+    setProducts([]);
+    setContacts([]);
+    setInvoices([]);
+    setPurchases([]);
+    setExpenses([]);
+    setChecks([]);
+    setInstallments([]);
+    setStaffMembers([]);
+    setAddonData({});
     setSettings(newSettings);
     saveLocal('settings', newSettings);
     saveLocal('demo_session', demoUser);
@@ -467,10 +540,21 @@ export function AppProvider({ children }) {
   const enterDemoMode = () => {
     const demoUser = {
       uid: 'demo-elmghrabi',
+      businessId: 'demo-elmghrabi',
       email: 'admin@elmghrabi.com',
       displayName: 'المغربي (المدير العام)',
     };
     saveLocal('demo_session', demoUser);
+    setActiveBusinessId('demo-elmghrabi');
+    setSettings(loadLocal('settings', DEFAULT_SETTINGS));
+    setProducts(loadLocal('products', SEED_PRODUCTS));
+    setContacts(loadLocal('contacts', SEED_CONTACTS));
+    setInvoices(loadLocal('invoices', SEED_INVOICES));
+    setPurchases(loadLocal('purchases', SEED_PURCHASES));
+    setExpenses(loadLocal('expenses', SEED_EXPENSES));
+    setChecks(loadLocal('checks', SEED_CHECKS));
+    setRoles(loadLocal('roles', SEED_ROLES));
+    setInstallments(loadLocal('installments', SEED_INSTALLMENTS));
     setUser(demoUser);
     setAuthMode('demo');
     showToast(lang === 'ar' ? 'أهلاً بك في نظام ELMGHRABI — بصلاحيات المدير العام' : 'Welcome to ELMGHRABI Super Admin Demo');
@@ -482,6 +566,15 @@ export function AppProvider({ children }) {
       await signOut(auth);
     }
     setUser(null);
+    setActiveBusinessId(null);
+    setProducts([]);
+    setContacts([]);
+    setInvoices([]);
+    setPurchases([]);
+    setExpenses([]);
+    setChecks([]);
+    setInstallments([]);
+    setStaffMembers([]);
     setAuthMode('none');
     showToast(lang === 'ar' ? 'تم تسجيل الخروج بنجاح' : 'Logged out');
   };
@@ -489,8 +582,9 @@ export function AppProvider({ children }) {
   const upsertItem = async (colName, setter, item) => {
     const id = item.id || `${colName.slice(0, 3)}-${Date.now()}`;
     const payload = { ...item, id };
-    if (authMode === 'firebase' && db && user?.uid) {
-      await setDoc(doc(db, 'businesses', user.uid, colName, id), payload, { merge: true });
+    const bizId = activeBusinessId || user?.uid;
+    if (authMode === 'firebase' && db && bizId) {
+      await setDoc(doc(db, 'businesses', bizId, colName, id), payload, { merge: true });
     } else {
       setter((prev) => {
         const exists = prev.some((p) => p.id === id);
@@ -501,8 +595,9 @@ export function AppProvider({ children }) {
   };
 
   const deleteItem = async (colName, setter, id) => {
-    if (authMode === 'firebase' && db && user?.uid) {
-      await deleteDoc(doc(db, 'businesses', user.uid, colName, id));
+    const bizId = activeBusinessId || user?.uid;
+    if (authMode === 'firebase' && db && bizId) {
+      await deleteDoc(doc(db, 'businesses', bizId, colName, id));
     } else {
       setter((prev) => prev.filter((p) => p.id !== id));
     }
@@ -510,12 +605,72 @@ export function AppProvider({ children }) {
 
   const updateSettings = async (nextSettings) => {
     const merged = { ...settings, ...nextSettings };
-    if (authMode === 'firebase' && db && user?.uid) {
-      await setDoc(doc(db, 'businesses', user.uid), merged, { merge: true });
+    const bizId = activeBusinessId || user?.uid;
+    if (authMode === 'firebase' && db && bizId) {
+      await setDoc(doc(db, 'businesses', bizId), merged, { merge: true });
     } else {
       setSettings(merged);
     }
     showToast(lang === 'ar' ? 'تم حفظ الإعدادات بنجاح' : 'Settings saved');
+  };
+
+  // Create a REAL Firebase Auth employee account strictly isolated to this company's businessId
+  const createStaffAccount = async ({ username, name, email, password, roleId, roleName }) => {
+    const maxUsers = Number(settings.subscription?.maxUsers || 3);
+    if (!isSuperAdmin && staffMembers.length + 1 >= maxUsers) {
+      throw new Error(
+        lang === 'ar'
+          ? `وصلت للحد الأقصى للمستخدمين في باقتك الحالية (${maxUsers} مستخدمين). قم بترقية الباقة لإضافة المزيد.`
+          : `Reached plan user limit (${maxUsers} users).`
+      );
+    }
+
+    const bizId = activeBusinessId || user?.uid;
+    if (authMode === 'firebase' && db && secondaryAuth && bizId) {
+      const cred = await createUserWithEmailAndPassword(secondaryAuth, email.trim(), password);
+      const empUid = cred.user.uid;
+      const staffDoc = {
+        id: empUid,
+        uid: empUid,
+        businessId: bizId,
+        username: username || email.split('@')[0],
+        name,
+        email: email.trim(),
+        roleId: roleId || 'role-cashier',
+        roleName: roleName || 'كاشير (Cashier)',
+        active: true,
+        createdAt: new Date().toISOString(),
+      };
+      await setDoc(doc(db, 'userDirectory', empUid), staffDoc);
+      await setDoc(doc(db, 'businesses', bizId, 'staff', empUid), staffDoc);
+      await signOut(secondaryAuth);
+      showToast(lang === 'ar' ? `تم إنشاء حساب الموظف (${name}) معزولاً لنشاطك فقط!` : 'Isolated staff account created!');
+      return staffDoc;
+    }
+
+    const localStaff = {
+      id: `stf-${Date.now()}`,
+      username: username || email.split('@')[0],
+      name,
+      email: email.trim(),
+      roleId: roleId || 'role-cashier',
+      roleName: roleName || 'كاشير (Cashier)',
+      active: true,
+    };
+    setStaffMembers((prev) => [localStaff, ...prev]);
+    showToast(lang === 'ar' ? `تم إضافة الموظف (${name}) بنجاح` : 'Staff member added');
+    return localStaff;
+  };
+
+  const removeStaffAccount = async (staffId) => {
+    const bizId = activeBusinessId || user?.uid;
+    if (authMode === 'firebase' && db && bizId) {
+      await deleteDoc(doc(db, 'businesses', bizId, 'staff', staffId));
+      await deleteDoc(doc(db, 'userDirectory', staffId));
+    } else {
+      setStaffMembers((prev) => prev.filter((s) => s.id !== staffId));
+    }
+    showToast(lang === 'ar' ? 'تم حذف حساب الموظف' : 'Staff account removed', 'info');
   };
 
   const saveProduct = async (product) => {
@@ -654,8 +809,9 @@ export function AppProvider({ children }) {
   const updateAddonData = async (moduleKey, nextValue) => {
     const merged = { ...addonData, [moduleKey]: nextValue };
     setAddonData(merged);
-    if (authMode === 'firebase' && db && user?.uid) {
-      await setDoc(doc(db, 'businesses', user.uid, 'addons_data', 'state'), { [moduleKey]: nextValue }, { merge: true });
+    const bizId = activeBusinessId || user?.uid;
+    if (authMode === 'firebase' && db && bizId) {
+      await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), { [moduleKey]: nextValue }, { merge: true });
     } else {
       saveLocal('addonData', merged);
     }
@@ -837,6 +993,7 @@ export function AppProvider({ children }) {
         expenses,
         checks,
         roles,
+        staffMembers,
         installments,
         addonData,
         plans,
@@ -864,6 +1021,8 @@ export function AppProvider({ children }) {
         removeCheck,
         saveRole,
         removeRole,
+        createStaffAccount,
+        removeStaffAccount,
         saveInstallmentPlan,
         collectInstallmentRow,
         removeInstallmentPlan,

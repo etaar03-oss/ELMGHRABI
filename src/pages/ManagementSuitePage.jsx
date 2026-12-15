@@ -25,9 +25,13 @@ export function ManagementSuitePage({ mode }) {
     expenses,
     checks,
     contacts,
+    roles,
+    staffMembers,
     settings,
     saveCheck,
     removeCheck,
+    createStaffAccount,
+    removeStaffAccount,
     formatMoney,
     showToast,
     t,
@@ -53,13 +57,10 @@ export function ManagementSuitePage({ mode }) {
   const netProfit = grossProfit - totalExpenses;
 
   // 1. Users / Agents / Roles states
-  const [usersList, setUsersList] = useState([
-    { id: 1, username: 'admin', name: 'مصطفى المغربي', role: 'مدير عام', email: 'admin@elmghrabi.com' },
-    { id: 2, username: 'cashier1', name: 'أحمد سامي', role: 'كاشير', email: 'cashier1@elmghrabi.com' },
-    { id: 3, username: 'accountant', name: 'سارة محمد', role: 'محاسب', email: 'acc@elmghrabi.com' },
-  ]);
   const [userModal, setUserModal] = useState(false);
-  const [userForm, setUserForm] = useState({ username: '', name: '', role: 'كاشير', email: '' });
+  const [userForm, setUserForm] = useState({ username: '', name: '', roleId: 'role-cashier', email: '', password: '' });
+  const [userErr, setUserErr] = useState('');
+  const [userSaving, setUserSaving] = useState(false);
 
   const [agents, setAgents] = useState([
     { id: 1, name: 'محمود حسن', email: 'mahmoud@elmghrabi.com', phone: '01012345678', address: 'القاهرة', pct: 3.5 },
@@ -121,46 +122,68 @@ export function ManagementSuitePage({ mode }) {
   const [taxTab, setTaxTab] = useState('sales');
 
   // =========================================================================
-  // 1. /users — الموظفين
+  // 1. /users — الموظفين (Real Isolated Tenant Employee Accounts on Firebase)
   // =========================================================================
   if (mode === 'users') {
+    const maxUsers = Number(settings.subscription?.maxUsers || 3);
+    const usedUsers = staffMembers.length + 1; // +1 for company owner
     return (
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
-            <Users className="w-5 h-5 text-blue-600" />
-            {t('الموظفين (إدارة المستخدمين)', 'Staff & Users Management')}
-          </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+              <Users className="w-5 h-5 text-blue-600" />
+              {t('الموظفين (حسابات نشاطك المعزولة)', 'Staff & Employee Accounts')}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {t(
+                `المستخدمون الحاليون: ${usedUsers} من أصل ${maxUsers} في باقتك — كل موظف يرى بيانات منشأتك فقط ولا يرى أي نشاط آخر.`,
+                `Users: ${usedUsers} / ${maxUsers} in your plan — each employee only sees your company's data.`
+              )}
+            </p>
+          </div>
           <button
-            onClick={() => setUserModal(true)}
+            onClick={() => {
+              setUserErr('');
+              setUserModal(true);
+            }}
             className="px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
           >
-            + {t('إضافة موظف', 'Add User')}
+            + {t('إضافة موظف جديد', 'Add Employee')}
           </button>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-500">
               <tr>
-                <th className="px-4 py-3 text-start">{t('اسم المستخدم للدخول', 'Username')}</th>
+                <th className="px-4 py-3 text-start">{t('اسم المستخدم', 'Username')}</th>
                 <th className="px-4 py-3 text-start">{t('الإسم', 'Name')}</th>
                 <th className="px-4 py-3 text-center">{t('الصلاحية', 'Role')}</th>
-                <th className="px-4 py-3 text-start">{t('الايميل', 'Email')}</th>
+                <th className="px-4 py-3 text-start">{t('البريد الإلكتروني للدخول', 'Login Email')}</th>
                 <th className="px-4 py-3 text-center">{t('خيار', 'Action')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {usersList.map((u) => (
+              <tr className="bg-emerald-50/40">
+                <td className="px-4 py-3 font-mono font-bold text-emerald-700">owner</td>
+                <td className="px-4 py-3 font-extrabold text-slate-900">{settings.ownerName || settings.businessName}</td>
+                <td className="px-4 py-3 text-center">
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-black">{t('مالك المنشأة', 'Owner')}</span>
+                </td>
+                <td className="px-4 py-3 text-slate-600">{settings.email}</td>
+                <td className="px-4 py-3 text-center text-[11px] font-bold text-slate-400">—</td>
+              </tr>
+              {staffMembers.map((u) => (
                 <tr key={u.id} className="hover:bg-slate-50/70">
                   <td className="px-4 py-3 font-mono font-bold text-blue-600">{u.username}</td>
                   <td className="px-4 py-3 font-extrabold text-slate-900">{u.name}</td>
                   <td className="px-4 py-3 text-center">
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">{u.role}</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold">{u.roleName || u.role}</span>
                   </td>
                   <td className="px-4 py-3 text-slate-500">{u.email}</td>
                   <td className="px-4 py-3 text-center">
                     <button
-                      onClick={() => setUsersList((p) => p.filter((x) => x.id !== u.id))}
+                      onClick={() => removeStaffAccount(u.id)}
                       className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -175,26 +198,51 @@ export function ManagementSuitePage({ mode }) {
           <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
             <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-3">
               <div className="flex justify-between items-center">
-                <h3 className="font-black text-base">{t('إضافة موظف جديد', 'Add User')}</h3>
+                <h3 className="font-black text-base">{t('إنشاء حساب موظف لمنشأتك', 'Create Isolated Employee Account')}</h3>
                 <button onClick={() => setUserModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
               </div>
+              {userErr && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">{userErr}</div>
+              )}
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  setUsersList((p) => [...p, { id: Date.now(), ...userForm }]);
-                  setUserForm({ username: '', name: '', role: 'كاشير', email: '' });
-                  setUserModal(false);
-                  showToast(t('تم إضافة الموظف بنجاح', 'User added'));
+                  setUserErr('');
+                  if ((userForm.password || '').length < 6) {
+                    setUserErr(t('كلمة المرور يجب أن تكون 6 أحرف على الأقل', 'Password min 6 chars'));
+                    return;
+                  }
+                  setUserSaving(true);
+                  try {
+                    const roleObj = (roles || []).find((r) => r.id === userForm.roleId);
+                    await createStaffAccount({
+                      username: userForm.username,
+                      name: userForm.name,
+                      email: userForm.email,
+                      password: userForm.password,
+                      roleId: userForm.roleId,
+                      roleName: roleObj?.name || 'كاشير (Cashier)',
+                    });
+                    setUserForm({ username: '', name: '', roleId: 'role-cashier', email: '', password: '' });
+                    setUserModal(false);
+                  } catch (err) {
+                    setUserErr(err?.message || t('تعذر إنشاء حساب الموظف', 'Failed to create employee'));
+                  } finally {
+                    setUserSaving(false);
+                  }
                 }}
                 className="space-y-3"
               >
                 <input required placeholder={t('اسم المستخدم (إنجليزي بدون مسافات)', 'Username')} value={userForm.username} onChange={(e) => setUserForm({ ...userForm, username: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                <input required placeholder={t('الاسم الكامل', 'Full Name')} value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                <input type="email" required placeholder={t('البريد الإلكتروني', 'Email')} value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-                  {rolesList.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
+                <input required placeholder={t('الاسم الكامل للموظف *', 'Full Name *')} value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <input type="email" required placeholder={t('البريد الإلكتروني للدخول *', 'Login Email *')} value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <input type="password" required placeholder={t('كلمة المرور (6 أحرف على الأقل) *', 'Password (min 6 chars) *')} value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <select value={userForm.roleId} onChange={(e) => setUserForm({ ...userForm, roleId: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+                  {(roles || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                 </select>
-                <button type="submit" className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">{t('حفظ الموظف', 'Save')}</button>
+                <button type="submit" disabled={userSaving} className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer disabled:opacity-50">
+                  {userSaving ? t('جاري إنشاء الحساب...', 'Creating...') : t('إنشاء حساب الموظف الآن', 'Create Employee Account')}
+                </button>
               </form>
             </div>
           </div>

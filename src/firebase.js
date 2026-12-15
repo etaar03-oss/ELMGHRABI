@@ -36,18 +36,23 @@ export const firebaseProjectId = activeConfig?.projectId || '';
 let app = null;
 let auth = null;
 let db = null;
+let secondaryAuth = null;
 
 if (isFirebaseConfigured) {
   try {
-    app = getApps().length ? getApps()[0] : initializeApp(activeConfig);
+    app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(activeConfig);
     auth = getAuth(app);
     db = getFirestore(app);
+    const secApp =
+      getApps().find((a) => a.name === 'staff-creator') ||
+      initializeApp(activeConfig, 'staff-creator');
+    secondaryAuth = getAuth(secApp);
   } catch (err) {
     console.error('Firebase initialization failed:', err);
   }
 }
 
-export { app, auth, db };
+export { app, auth, db, secondaryAuth };
 
 export function saveRuntimeFirebaseConfig(configObj) {
   localStorage.setItem('elmghrabi_firebase_config', JSON.stringify(configObj));

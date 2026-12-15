@@ -10,7 +10,29 @@ service cloud.firestore {
       );
     }
 
-    // Platform config (plans, pricing, global announcements)
+    function isTenantMember(businessId) {
+      return request.auth != null && (
+        request.auth.uid == businessId ||
+        (
+          exists(/databases/$(database)/documents/userDirectory/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/userDirectory/$(request.auth.uid)).data.businessId == businessId
+        )
+      );
+    }
+
+    // Maps each Firebase Auth user (Owner or Employee) strictly to their single businessId
+    match /userDirectory/{uid} {
+      allow read: if isSuperAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow create, update, delete: if isSuperAdmin() || (
+        request.auth != null && (
+          request.auth.uid == uid ||
+          request.resource.data.businessId == request.auth.uid ||
+          resource.data.businessId == request.auth.uid
+        )
+      );
+    }
+
+    // Platform config (plans, pricing, tutorials, global announcements)
     match /platform/{docId} {
       allow read: if true;
       allow write: if isSuperAdmin();
@@ -22,12 +44,12 @@ service cloud.firestore {
       allow read, update, delete: if isSuperAdmin() || (request.auth != null && resource.data.tenantId == request.auth.uid);
     }
 
-    // Isolated business tenants (owner + Super Admin)
-    match /businesses/{userId} {
-      allow read, write: if isSuperAdmin() || (request.auth != null && request.auth.uid == userId);
+    // Strictly isolated business tenants: ONLY Owner + their Employees + Super Admin
+    match /businesses/{businessId} {
+      allow read, write: if isSuperAdmin() || isTenantMember(businessId);
 
       match /{subcollection}/{docId} {
-        allow read, write: if isSuperAdmin() || (request.auth != null && request.auth.uid == userId);
+        allow read, write: if isSuperAdmin() || isTenantMember(businessId);
       }
     }
   }
