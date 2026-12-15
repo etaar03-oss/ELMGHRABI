@@ -16,7 +16,7 @@ import { CURRENCIES, SECTORS_DATA, PRICING_PLANS, FAQ_ITEMS } from '../data/seed
 import { useApp } from '../context/AppContext';
 
 export function LandingPage({ onNavigate }) {
-  const { lang, setLang, t, enterDemoMode } = useApp();
+  const { lang, setLang, t } = useApp();
   const [sectorCat, setSectorCat] = useState('all');
   const [billingAnnual, setBillingAnnual] = useState(true);
   const [pricingCurrency, setPricingCurrency] = useState('EGP');
@@ -93,20 +93,17 @@ export function LandingPage({ onNavigate }) {
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <button
-            onClick={() => {
-              enterDemoMode();
-              onNavigate('dashboard');
-            }}
+            onClick={() => onNavigate('register')}
             className="px-7 py-3.5 rounded-2xl gradient-brand text-white font-extrabold text-sm sm:text-base shadow-xl shadow-blue-500/25 hover:opacity-95 transition flex items-center gap-2 cursor-pointer"
           >
             <Zap className="w-5 h-5" />
-            {t('جرب النظام فوراً في ثوانٍ', 'Try Live Demo Instantly')}
+            {t('أنشئ حساب منشأتك مجاناً', 'Create Business Account Free')}
           </button>
           <button
-            onClick={() => onNavigate('register')}
+            onClick={() => onNavigate('login')}
             className="px-7 py-3.5 rounded-2xl bg-white border border-slate-200 text-slate-800 font-extrabold text-sm sm:text-base shadow-sm hover:border-blue-400 transition cursor-pointer"
           >
-            {t('أنشئ حساب منشأتك مجاناً', 'Create Business Account')}
+            {t('تسجيل الدخول لحسابك', 'Sign In to Your Account')}
           </button>
         </div>
 

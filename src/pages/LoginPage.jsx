@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, User, Zap } from 'lucide-react';
+import { Eye, EyeOff, Lock, User } from 'lucide-react';
 import { AuthShell } from '../components/AuthShell';
 import { useApp } from '../context/AppContext';
 
 export function LoginPage({ onNavigate }) {
-  const { t, loginWithEmail, enterDemoMode } = useApp();
+  const { t, loginWithEmail } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -28,11 +28,6 @@ export function LoginPage({ onNavigate }) {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleDemo = () => {
-    enterDemoMode();
-    onNavigate('dashboard');
   };
 
   return (
@@ -122,18 +117,6 @@ export function LoginPage({ onNavigate }) {
           {loading ? t('جاري تسجيل الدخول...', 'Signing in...') : t('تسجيل الدخول', 'Sign In')}
         </button>
       </form>
-
-      {/* Instant Live Demo CTA */}
-      <div className="mt-3.5">
-        <button
-          type="button"
-          onClick={handleDemo}
-          className="w-full py-2.5 px-4 rounded-xl border border-emerald-500/35 bg-emerald-50/70 hover:bg-emerald-50 text-emerald-700 font-extrabold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
-        >
-          <Zap className="w-4 h-4" />
-          {t('دخول تجريبي فوري لاستعراض النظام', 'Instant Live Demo')}
-        </button>
-      </div>
 
       <div className="mt-5 pt-4 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-600 font-semibold">
         {t('ليس لديك حساب بعد؟', "Don't have an account?")}{' '}
