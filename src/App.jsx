@@ -4,6 +4,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { LandingPage } from './pages/LandingPage';
 import { AppShell } from './components/AppShell';
+import { HomePortalPage } from './pages/HomePortalPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { PosPage } from './pages/PosPage';
 import { ProductsPage } from './pages/ProductsPage';
@@ -14,16 +15,19 @@ import { ExpensesPage } from './pages/ExpensesPage';
 import { ChecksPage } from './pages/ChecksPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SubscriptionPage } from './pages/SubscriptionPage';
+import { MarketplacePage } from './pages/MarketplacePage';
+import { SuperAdminPage } from './pages/SuperAdminPage';
 
 function AppRouter() {
-  const { user, authLoading } = useApp();
-  // Default entry matches https://cashcl.com/index -> Login screen
+  const { user, authLoading, isSuperAdmin } = useApp();
   const [publicPage, setPublicPage] = useState('login'); // 'login' | 'register' | 'landing'
-  const [activeTab, setActiveTab] = useState('dashboard');
+  // Default logged-in screen matches https://cashcl.com/index (Quick Access Portal)
+  const [activeTab, setActiveTab] = useState('index');
 
   const handleNavigate = (page, anchor) => {
-    if (page === 'dashboard') {
-      setActiveTab('dashboard');
+    if (page === 'dashboard' || page === 'index') {
+      setActiveTab('index');
       return;
     }
     setPublicPage(page);
@@ -40,7 +44,7 @@ function AppRouter() {
     return (
       <div className="min-h-screen bg-ice-radial flex items-center justify-center">
         <div className="text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl gradient-brand mx-auto animate-pulse" />
+          <div className="w-12 h-12 rounded-2xl gradient-brand-rtl mx-auto animate-pulse" />
           <div className="font-extrabold text-slate-700 text-sm">ELMGHRABI Cloud...</div>
         </div>
       </div>
@@ -55,6 +59,10 @@ function AppRouter() {
 
   const renderTab = () => {
     switch (activeTab) {
+      case 'index':
+        return <HomePortalPage onSelectTab={setActiveTab} />;
+      case 'dashboard':
+        return <DashboardPage onSelectTab={setActiveTab} />;
       case 'pos':
         return <PosPage />;
       case 'products':
@@ -73,18 +81,19 @@ function AppRouter() {
         return <ReportsPage />;
       case 'settings':
         return <SettingsPage />;
-      case 'dashboard':
+      case 'subscription':
+        return <SubscriptionPage />;
+      case 'apps':
+        return <MarketplacePage />;
+      case 'superadmin':
+        return isSuperAdmin ? <SuperAdminPage /> : <HomePortalPage onSelectTab={setActiveTab} />;
       default:
-        return <DashboardPage onSelectTab={setActiveTab} />;
+        return <HomePortalPage onSelectTab={setActiveTab} />;
     }
   };
 
   return (
-    <AppShell
-      activeTab={activeTab}
-      onSelectTab={setActiveTab}
-      onNavigate={handleNavigate}
-    >
+    <AppShell activeTab={activeTab} onSelectTab={setActiveTab} onNavigate={handleNavigate}>
       {renderTab()}
     </AppShell>
   );

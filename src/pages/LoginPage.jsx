@@ -17,8 +17,8 @@ import { useApp } from '../context/AppContext';
 
 export function LoginPage({ onNavigate }) {
   const { lang, setLang, t, loginWithEmail, enterDemoMode, isFirebaseConfigured } = useApp();
-  const [email, setEmail] = useState('admin@elmghrabi.com');
-  const [password, setPassword] = useState('123456');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -123,11 +123,11 @@ export function LoginPage({ onNavigate }) {
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5" />
                   <input
-                    type="email"
+                    type="text"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@elmghrabi.com"
+                    placeholder={t('admin أو البريد الإلكتروني', 'admin or email')}
                     className="w-full ps-10 pe-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm transition"
                   />
                 </div>

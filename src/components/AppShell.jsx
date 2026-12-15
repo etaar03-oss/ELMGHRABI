@@ -1,23 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
-  LayoutDashboard,
+  Home,
+  LayoutGrid,
+  TrendingUp,
   ShoppingCart,
-  Package,
-  FileText,
-  Truck,
+  Banknote,
+  BookUser,
+  Tags,
   Users,
   Wallet,
-  CreditCard,
   BarChart3,
   Settings,
+  CreditCard,
+  Store,
+  ShieldCheck,
+  Search,
+  ChevronLeft,
+  ChevronDown,
+  PanelRightClose,
+  PanelRightOpen,
+  Calculator,
+  Plus,
+  PlayCircle,
+  MessageSquare,
+  Bell,
+  UserCircle2,
   LogOut,
   Menu,
   X,
   Globe,
-  Cloud,
-  HardDrive,
+  Megaphone,
 } from 'lucide-react';
-import { BrandLogo } from './BrandLogo';
 import { useApp } from '../context/AppContext';
 
 export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
@@ -26,208 +39,680 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     setLang,
     t,
     user,
-    authMode,
-    firebaseProjectId,
+    isSuperAdmin,
     settings,
+    invoices,
+    expenses,
+    subscriptionRequests,
+    globalAnnouncement,
+    formatMoney,
     logout,
     toast,
   } = useApp();
-  const [mobileOpen, setMobileOpen] = useState(false);
 
-  const navItems = [
-    { id: 'dashboard', icon: LayoutDashboard, label: t('لوحة التحكم', 'Dashboard') },
-    { id: 'pos', icon: ShoppingCart, label: t('نقطة البيع (POS)', 'Point of Sale') },
-    { id: 'products', icon: Package, label: t('المنتجات والمخزون', 'Inventory') },
-    { id: 'sales', icon: FileText, label: t('المبيعات والفواتير', 'Sales & Invoices') },
-    { id: 'purchases', icon: Truck, label: t('المشتريات', 'Purchases') },
-    { id: 'contacts', icon: Users, label: t('العملاء والموردين', 'Contacts') },
-    { id: 'expenses', icon: Wallet, label: t('المصروفات والخزينة', 'Expenses') },
-    { id: 'checks', icon: CreditCard, label: t('الشيكات والأقساط', 'Checks') },
-    { id: 'reports', icon: BarChart3, label: t('التقارير المالية', 'Reports') },
-    { id: 'settings', icon: Settings, label: t('الإعدادات و Firebase', 'Settings') },
-  ];
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [menuSearch, setMenuSearch] = useState('');
+  const [openGroups, setOpenGroups] = useState({ sales: false, purchases: false });
+
+  // Top bar popovers
+  const [showCalc, setShowCalc] = useState(false);
+  const [calcExpr, setCalcExpr] = useState('');
+  const [showQuickCreate, setShowQuickCreate] = useState(false);
+  const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showProfitModal, setShowProfitModal] = useState(false);
+
+  const pendingReqCount = subscriptionRequests.filter((r) => r.status === 'pending').length;
+
+  const todayStr = new Date().toLocaleDateString('en-GB').replace(/\//g, '-');
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const todaySales = invoices
+    .filter((i) => i.date === todayIso)
+    .reduce((s, i) => s + Number(i.total || 0), 0);
+  const todayExpenses = expenses
+    .filter((e) => e.date === todayIso)
+    .reduce((s, e) => s + Number(e.amount || 0), 0);
+
+  const toggleGroup = (id) =>
+    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+
+  // Exact Cash Cloud RTL Sidebar Sections & Collapsible Sub-items
+  const sidebarSections = useMemo(
+    () => [
+      {
+        section: null,
+        items: [
+          { id: 'index', icon: Home, label: t('الرئيسية', 'Home') },
+          { id: 'dashboard', icon: LayoutGrid, label: t('لوحة المتابعة', 'Dashboard') },
+        ],
+      },
+      {
+        section: t('التشغيل', 'Operations'),
+        items: [
+          {
+            id: 'group-sales',
+            icon: TrendingUp,
+            label: t('المبيعات', 'Sales'),
+            children: [
+              { id: 'pos', label: t('الكاشير (POS)', 'POS Cashier') },
+              { id: 'sales', label: t('كل المبيعات', 'All Sales') },
+              { id: 'reports', label: t('تقرير المبيعات مفصل', 'Sales Report') },
+            ],
+          },
+          {
+            id: 'group-purchases',
+            icon: ShoppingCart,
+            label: t('المشتريات', 'Purchases'),
+            children: [
+              { id: 'purchases', label: t('كل المشتريات', 'All Purchases') },
+              { id: 'reports', label: t('تقرير المشتريات', 'Purchases Report') },
+            ],
+          },
+          {
+            id: 'group-expenses',
+            icon: Banknote,
+            label: t('المصاريف', 'Expenses'),
+            children: [
+              { id: 'expenses', label: t('قائمة المصاريف', 'Expenses List') },
+              { id: 'reports', label: t('تقرير المصاريف', 'Expenses Report') },
+            ],
+          },
+          {
+            id: 'group-contacts',
+            icon: BookUser,
+            label: t('الموردين والعملاء', 'Contacts'),
+            children: [
+              { id: 'contacts', label: t('العملاء والموردين', 'Customers & Suppliers') },
+            ],
+          },
+        ],
+      },
+      {
+        section: t('المخزون', 'Inventory'),
+        items: [
+          {
+            id: 'group-products',
+            icon: Tags,
+            label: t('الأصناف', 'Products'),
+            children: [
+              { id: 'products', label: t('كل الأصناف والمخزون', 'All Products') },
+              { id: 'reports', label: t('تقرير المخزون', 'Stock Report') },
+            ],
+          },
+        ],
+      },
+      {
+        section: t('الإدارة', 'Management'),
+        items: [
+          {
+            id: 'group-accounts',
+            icon: Wallet,
+            label: t('إدارة الحسابات', 'Accounting'),
+            children: [
+              { id: 'reports', label: t('الدخل (الربح / الخسارة)', 'Profit & Loss') },
+              { id: 'checks', label: t('الشيكات والأقساط', 'Checks') },
+              { id: 'expenses', label: t('التدفق النقدي والخزينة', 'Cash Flow') },
+            ],
+          },
+          {
+            id: 'group-reports',
+            icon: BarChart3,
+            label: t('تقارير إضافية', 'Reports'),
+            children: [
+              { id: 'reports', label: t('تقرير وملخص الضريبة', 'Tax Summary') },
+              { id: 'dashboard', label: t('تحليل الأداء', 'Analytics') },
+            ],
+          },
+        ],
+      },
+      {
+        section: t('النظام', 'System'),
+        items: [
+          { id: 'settings', icon: Settings, label: t('الإعدادات', 'Settings') },
+          { id: 'subscription', icon: CreditCard, label: t('الاشتراك', 'Subscription') },
+          { id: 'apps', icon: Store, label: t('سوق الإضافات', 'Marketplace') },
+        ],
+      },
+      ...(isSuperAdmin
+        ? [
+            {
+              section: t('إدارة المنصة (المدير العام)', 'Super Admin'),
+              items: [
+                {
+                  id: 'superadmin',
+                  icon: ShieldCheck,
+                  label: t('لوحة المدير العام', 'Super Admin Panel'),
+                  badge: pendingReqCount > 0 ? pendingReqCount : null,
+                },
+              ],
+            },
+          ]
+        : []),
+    ],
+    [t, isSuperAdmin, pendingReqCount]
+  );
+
+  const handleCalcPress = (key) => {
+    if (key === 'AC') return setCalcExpr('');
+    if (key === 'CE') return setCalcExpr((p) => p.slice(0, -1));
+    if (key === '=') {
+      try {
+        const sanitized = calcExpr.replace(/[^0-9+\-*/.%()]/g, '');
+        // eslint-disable-next-line no-new-func
+        const res = Function(`"use strict"; return (${sanitized || 0})`)();
+        setCalcExpr(String(Number.isFinite(res) ? Math.round(res * 1000) / 1000 : 'Error'));
+      } catch {
+        setCalcExpr('Error');
+      }
+      return;
+    }
+    setCalcExpr((p) => (p === 'Error' ? key : p + key));
+  };
 
   const handleLogout = async () => {
+    setShowUserMenu(false);
     await logout();
     onNavigate('login');
   };
 
-  const renderNavList = (closeDrawer = false) => (
-    <nav className="space-y-1 px-3 py-4 flex-1 overflow-y-auto">
-      {navItems.map((item) => {
-        const active = activeTab === item.id;
-        return (
-          <button
-            key={item.id}
-            onClick={() => {
-              onSelectTab(item.id);
-              if (closeDrawer) setMobileOpen(false);
-            }}
-            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
-              active
-                ? 'gradient-brand text-white shadow-md shadow-blue-500/20'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-          >
-            <item.icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
-            <span className="truncate">{item.label}</span>
+  const renderSidebarBody = (isMobile = false) => (
+    <div className="flex flex-col h-full bg-white">
+      {/* Emerald Brand Strip matching Cash Cloud screenshot */}
+      <div className="h-14 px-4 bg-[#05b874] text-white flex items-center justify-between shrink-0">
+        <button
+          onClick={() => {
+            onSelectTab('index');
+            if (isMobile) setMobileOpen(false);
+          }}
+          className="flex items-center gap-2.5 font-black text-base tracking-tight cursor-pointer truncate"
+        >
+          <span className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
+            <LayoutGrid className="w-4 h-4 text-white" />
+          </span>
+          {(!sidebarCollapsed || isMobile) && (
+            <span className="truncate">{settings.businessName || 'ELMGHRABI'}</span>
+          )}
+        </button>
+        {isMobile && (
+          <button onClick={() => setMobileOpen(false)} className="p-1 rounded-lg hover:bg-white/15">
+            <X className="w-5 h-5" />
           </button>
-        );
-      })}
-    </nav>
+        )}
+      </div>
+
+      {/* Sidebar Search Input */}
+      {(!sidebarCollapsed || isMobile) && (
+        <div className="p-3 border-b border-slate-100">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+            <input
+              value={menuSearch}
+              onChange={(e) => setMenuSearch(e.target.value)}
+              placeholder={t('بحث في القائمة...', 'Search menu...')}
+              className="w-full ps-8 pe-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs outline-none focus:border-emerald-500 focus:bg-white transition"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Navigation Tree */}
+      <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3">
+        {sidebarSections.map((group, gIdx) => {
+          const q = menuSearch.trim().toLowerCase();
+          const visibleItems = group.items.filter((item) => {
+            if (!q) return true;
+            if (item.label.toLowerCase().includes(q)) return true;
+            if (item.children?.some((c) => c.label.toLowerCase().includes(q))) return true;
+            return false;
+          });
+          if (visibleItems.length === 0) return null;
+
+          return (
+            <div key={gIdx} className="space-y-1">
+              {group.section && (!sidebarCollapsed || isMobile) && (
+                <div className="px-2.5 pt-2 pb-1 flex items-center gap-2">
+                  <span className="text-[11px] font-extrabold text-emerald-600 whitespace-nowrap">
+                    {group.section}
+                  </span>
+                  <span className="h-px flex-1 bg-slate-100" />
+                </div>
+              )}
+
+              {visibleItems.map((item) => {
+                const hasChildren = Boolean(item.children?.length);
+                const isGroupOpen = openGroups[item.id] || Boolean(q);
+                const isActive =
+                  activeTab === item.id ||
+                  (hasChildren && item.children.some((c) => c.id === activeTab));
+
+                return (
+                  <div key={item.id}>
+                    <button
+                      onClick={() => {
+                        if (hasChildren) {
+                          if (sidebarCollapsed && !isMobile) {
+                            onSelectTab(item.children[0].id);
+                          } else {
+                            toggleGroup(item.id);
+                          }
+                        } else {
+                          onSelectTab(item.id);
+                          if (isMobile) setMobileOpen(false);
+                        }
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-bold transition cursor-pointer ${
+                        activeTab === item.id
+                          ? 'gradient-brand-rtl text-white shadow-md shadow-blue-500/20'
+                          : isActive
+                          ? 'bg-blue-50/80 text-blue-700'
+                          : 'text-slate-700 hover:bg-slate-100/80'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <item.icon
+                          className={`w-4 h-4 shrink-0 ${
+                            activeTab === item.id ? 'text-white' : 'text-slate-500'
+                          }`}
+                        />
+                        {(!sidebarCollapsed || isMobile) && (
+                          <span className="truncate">{item.label}</span>
+                        )}
+                      </span>
+                      {(!sidebarCollapsed || isMobile) && (
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {item.badge && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
+                              {item.badge}
+                            </span>
+                          )}
+                          {hasChildren &&
+                            (isGroupOpen ? (
+                              <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                            ) : (
+                              <ChevronLeft className="w-3.5 h-3.5 opacity-60" />
+                            ))}
+                        </span>
+                      )}
+                    </button>
+
+                    {hasChildren && isGroupOpen && (!sidebarCollapsed || isMobile) && (
+                      <div className="mt-1 ms-4 ps-3 border-s border-slate-200/80 space-y-0.5">
+                        {item.children.map((child, cIdx) => {
+                          const childActive = activeTab === child.id;
+                          return (
+                            <button
+                              key={`${child.id}-${cIdx}`}
+                              onClick={() => {
+                                onSelectTab(child.id);
+                                if (isMobile) setMobileOpen(false);
+                              }}
+                              className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                                childActive
+                                  ? 'bg-blue-50 text-blue-700'
+                                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  childActive ? 'bg-blue-600' : 'bg-emerald-500'
+                                }`}
+                              />
+                              <span className="truncate">{child.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </nav>
+    </div>
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col w-64 bg-white border-e border-slate-200 sticky top-0 h-screen no-print">
-        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-100">
-          <button onClick={() => onSelectTab('dashboard')} className="cursor-pointer">
-            <BrandLogo size={36} />
-          </button>
-        </div>
-        {renderNavList(false)}
-        <div className="p-3 border-t border-slate-100 space-y-2">
-          <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-100">
-            <div className="text-xs font-extrabold text-slate-800 truncate">
-              {settings.businessName}
-            </div>
-            <div className="text-[11px] text-slate-500 truncate">{user?.email}</div>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 transition cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            {t('تسجيل الخروج', 'Sign Out')}
-          </button>
-        </div>
+    <div className="min-h-screen bg-[#f4f7fa] flex">
+      {/* Desktop Fixed Right RTL Sidebar */}
+      <aside
+        className={`hidden lg:block sticky top-0 h-screen border-e border-slate-200/90 shadow-xs transition-all duration-200 shrink-0 no-print z-40 ${
+          sidebarCollapsed ? 'w-16' : 'w-60'
+        }`}
+      >
+        {renderSidebarBody(false)}
       </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex no-print">
           <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
-          <div className="relative w-72 max-w-[85vw] bg-white h-full flex flex-col shadow-2xl z-10">
-            <div className="h-16 px-4 flex items-center justify-between border-b border-slate-100">
-              <BrandLogo size={34} />
-              <button onClick={() => setMobileOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            {renderNavList(true)}
-            <div className="p-3 border-t border-slate-100">
-              <button
-                onClick={handleLogout}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold text-rose-600 bg-rose-50"
-              >
-                <LogOut className="w-4 h-4" />
-                {t('تسجيل الخروج', 'Sign Out')}
-              </button>
-            </div>
+          <div className="relative w-64 max-w-[82vw] h-full shadow-2xl z-10">
+            {renderSidebarBody(true)}
           </div>
         </div>
       )}
 
-      {/* Main Content Column */}
-      <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
-        {/* Top Bar */}
-        <header className="h-16 bg-white/90 backdrop-blur border-b border-slate-200 sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between gap-3 no-print">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* Main Column */}
+      <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
+        {/* Exact Cash Cloud Emerald-to-Blue Gradient Top Header Bar */}
+        <header className="h-14 gradient-brand-rtl text-white sticky top-0 z-30 px-3 sm:px-5 flex items-center justify-between gap-2 shadow-sm no-print">
+          {/* Right Controls (RTL start) */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-xl border border-slate-200 hover:bg-slate-50"
+              className="lg:hidden p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              title="Menu"
             >
-              <Menu className="w-5 h-5 text-slate-700" />
+              <Menu className="w-5 h-5" />
             </button>
-            <div className="truncate">
-              <h1 className="text-base sm:text-lg font-black text-slate-900 truncate">
-                {navItems.find((n) => n.id === activeTab)?.label || 'ELMGHRABI'}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {/* Firebase / Local Status Pill */}
             <button
-              onClick={() => onSelectTab('settings')}
-              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${
-                authMode === 'firebase'
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-amber-50 text-amber-700 border-amber-200'
-              }`}
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className="hidden lg:inline-flex p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              title={t('طي / توسيع القائمة', 'Toggle Sidebar')}
             >
-              {authMode === 'firebase' ? (
-                <>
-                  <Cloud className="w-3.5 h-3.5" />
-                  <span>Firebase: {firebaseProjectId}</span>
-                </>
+              {sidebarCollapsed ? (
+                <PanelRightOpen className="w-4 h-4" />
               ) : (
-                <>
-                  <HardDrive className="w-3.5 h-3.5" />
-                  <span>{t('وضع محلي / تجريبي', 'Local / Demo Mode')}</span>
-                </>
+                <PanelRightClose className="w-4 h-4" />
               )}
             </button>
 
-            {activeTab !== 'pos' && (
+            {/* Calculator Button */}
+            <div className="relative">
               <button
-                onClick={() => onSelectTab('pos')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl gradient-brand text-white text-xs font-extrabold shadow-sm hover:opacity-95 cursor-pointer"
+                onClick={() => {
+                  setShowCalc(!showCalc);
+                  setShowQuickCreate(false);
+                }}
+                className="p-1.5 rounded-lg hover:bg-white/15 transition cursor-pointer"
+                title={t('آلة حاسبة', 'Calculator')}
               >
-                <ShoppingCart className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t('الكاشير POS', 'Open POS')}</span>
+                <Calculator className="w-4 h-4" />
               </button>
-            )}
+              {showCalc && (
+                <div className="absolute top-11 start-0 w-60 bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-3 z-50">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-slate-600 mb-2">
+                    <span>{t('آلة حاسبة', 'Calculator')}</span>
+                    <button onClick={() => setShowCalc(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div
+                    dir="ltr"
+                    className="w-full px-3 py-2 mb-2 rounded-xl bg-slate-100 text-end font-mono font-bold text-base truncate"
+                  >
+                    {calcExpr || '0'}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 text-xs font-extrabold" dir="ltr">
+                    {['AC', 'CE', '%', '/', '7', '8', '9', '*', '4', '5', '6', '-', '1', '2', '3', '+', '0', '.', '='].map(
+                      (k) => (
+                        <button
+                          key={k}
+                          onClick={() => handleCalcPress(k)}
+                          className={`py-2 rounded-lg cursor-pointer ${
+                            k === '='
+                              ? 'col-span-2 gradient-brand text-white'
+                              : ['AC', 'CE'].includes(k)
+                              ? 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                              : ['/', '*', '-', '+', '%'].includes(k)
+                              ? 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                              : 'bg-slate-50 hover:bg-slate-100 text-slate-800'
+                          }`}
+                        >
+                          {k}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Quick Create Dropdown (+ انشاء) */}
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setShowQuickCreate(!showQuickCreate);
+                  setShowCalc(false);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{t('انشاء', 'Create')}</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {showQuickCreate && (
+                <div className="absolute top-11 start-0 w-52 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs font-bold">
+                  {[
+                    { tab: 'pos', label: t('اضافة مبيعات / كاشير', 'New POS Sale') },
+                    { tab: 'products', label: t('اضافة صنف جديد', 'Add Product') },
+                    { tab: 'purchases', label: t('اضافة مشتريات', 'Add Purchase') },
+                    { tab: 'expenses', label: t('اضافة مصروف', 'Add Expense') },
+                    { tab: 'contacts', label: t('إضافة عميل / مورد', 'Add Contact') },
+                    { tab: 'checks', label: t('إضافة شيك', 'Add Check') },
+                  ].map((item) => (
+                    <button
+                      key={item.tab}
+                      onClick={() => {
+                        onSelectTab(item.tab);
+                        setShowQuickCreate(false);
+                      }}
+                      className="w-full text-start px-3 py-2 rounded-xl hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer"
+                    >
+                      + {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* POS Shortcut (الكاشير) */}
+            <button
+              onClick={() => onSelectTab('pos')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-extrabold cursor-pointer"
+            >
+              <LayoutGrid className="w-4 h-4" />
+              <span className="hidden sm:inline">{t('الكاشير', 'POS')}</span>
+            </button>
 
             <button
-              onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              onClick={() => onSelectTab('subscription')}
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-bold cursor-pointer"
             >
-              <Globe className="w-3.5 h-3.5 text-blue-600" />
+              <PlayCircle className="w-4 h-4" />
+              <span>{t('الباقات والاشتراك', 'Plans')}</span>
+            </button>
+
+            {isSuperAdmin && (
+              <button
+                onClick={() => onSelectTab('superadmin')}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 text-slate-900 hover:bg-amber-300 text-xs font-black shadow-xs cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{t('لوحة المدير العام', 'Super Admin')}</span>
+                {pendingReqCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
+                    {pendingReqCount}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+
+          {/* Left Controls (RTL end) */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Today's Profit */}
+            <button
+              onClick={() => setShowProfitModal(true)}
+              className="hidden md:inline-flex p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+              title={t('ربح اليوم', "Today's Profit")}
+            >
+              <Banknote className="w-4 h-4" />
+            </button>
+
+            {/* Date Pill */}
+            <span className="hidden lg:inline-block px-2.5 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold">
+              {todayStr}
+            </span>
+
+            {/* Language Toggle */}
+            <button
+              onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+            >
+              <Globe className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
             </button>
+
+            {/* Support */}
+            <a
+              href="https://wa.me/201000000000"
+              target="_blank"
+              rel="noreferrer"
+              className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/15 text-xs font-bold"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>{t('الدعم الفني', 'Support')}</span>
+            </a>
+
+            {/* Bell */}
+            <button
+              onClick={() => onSelectTab(isSuperAdmin ? 'superadmin' : 'subscription')}
+              className="relative p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              {pendingReqCount > 0 && isSuperAdmin && (
+                <span className="w-2 h-2 rounded-full bg-rose-400 absolute top-1 end-1" />
+              )}
+            </button>
+
+            {/* User Profile Menu */}
+            <div className="relative">
+              <button
+                onClick={() => setShowUserMenu(!showUserMenu)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer"
+              >
+                <UserCircle2 className="w-4 h-4" />
+                <span className="max-w-[90px] truncate">{user?.displayName || 'المغربي'}</span>
+              </button>
+              {showUserMenu && (
+                <div className="absolute top-11 end-0 w-56 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs">
+                  <div className="px-3 py-2 border-b border-slate-100 mb-1">
+                    <div className="font-black text-slate-900 truncate">{user?.displayName}</div>
+                    <div className="text-[11px] text-slate-500 truncate">{user?.email}</div>
+                  </div>
+                  {isSuperAdmin && (
+                    <button
+                      onClick={() => {
+                        onSelectTab('superadmin');
+                        setShowUserMenu(false);
+                      }}
+                      className="w-full text-start px-3 py-2 rounded-xl font-bold text-amber-700 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      {t('لوحة المدير العام (الاشتراكات)', 'Super Admin Dashboard')}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      onSelectTab('settings');
+                      setShowUserMenu(false);
+                    }}
+                    className="w-full text-start px-3 py-2 rounded-xl font-bold hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Settings className="w-4 h-4 text-slate-400" />
+                    {t('الإعدادات والبيانات الشخصية', 'Profile & Settings')}
+                  </button>
+                  <button
+                    onClick={handleLogout}
+                    className="w-full text-start px-3 py-2 rounded-xl font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    {t('تسجيل الخروج', 'Sign Out')}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
-        {/* Page Body */}
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
+        {/* Global Super Admin Announcement Banner (if set) */}
+        {globalAnnouncement && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs font-extrabold text-amber-900 flex items-center justify-center gap-2 no-print">
+            <Megaphone className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{globalAnnouncement}</span>
+          </div>
+        )}
+
+        {/* Main Content Area */}
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">{children}</main>
       </div>
 
-      {/* Mobile Bottom Navigation (Cash Cloud cc-bottom-nav style) */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 h-16 px-2 flex items-center justify-around z-40 no-print">
+      {/* Mobile Floating Pill Bottom Navigation (exact Cash Cloud cc-bottom-nav) */}
+      <nav className="lg:hidden fixed bottom-3 inset-x-3 bg-white/95 backdrop-blur border border-slate-200 rounded-full h-14 px-3 flex items-center justify-around shadow-xl z-40 no-print">
         {[
-          { id: 'dashboard', icon: LayoutDashboard, label: t('الرئيسية', 'Home') },
+          { id: 'index', icon: Home, label: t('الرئيسية', 'Home') },
+          { id: 'products', icon: Tags, label: t('صنف', 'Stock') },
           { id: 'pos', icon: ShoppingCart, label: t('الكاشير', 'POS') },
-          { id: 'products', icon: Package, label: t('المخزون', 'Stock') },
-          { id: 'sales', icon: FileText, label: t('الفواتير', 'Sales') },
-          { id: 'reports', icon: BarChart3, label: t('التقارير', 'Reports') },
+          { id: 'purchases', icon: Banknote, label: t('شراء', 'Buy') },
+          { id: 'dashboard', icon: LayoutGrid, label: t('المتابعة', 'Stats') },
         ].map((item) => {
           const active = activeTab === item.id;
           return (
             <button
               key={item.id}
               onClick={() => onSelectTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl text-[11px] font-bold ${
+              className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 text-[10px] font-extrabold relative cursor-pointer ${
                 active ? 'text-blue-600' : 'text-slate-500'
               }`}
             >
-              <item.icon className="w-5 h-5" />
+              <item.icon className="w-4 h-4" />
               <span>{item.label}</span>
+              {active && <span className="w-6 h-0.5 rounded-full bg-blue-600 absolute -bottom-1" />}
             </button>
           );
         })}
       </nav>
 
+      {/* Today's Profit Modal */}
+      {showProfitModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-black text-base text-slate-900">{t('ملخص ربح اليوم', "Today's Profit Summary")}</h3>
+              <button onClick={() => setShowProfitModal(false)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">{t('مبيعات اليوم:', "Today's Sales:")}</span>
+                <span className="font-black text-blue-600">{formatMoney(todaySales)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{t('مصروفات اليوم:', "Today's Expenses:")}</span>
+                <span className="font-black text-rose-600">{formatMoney(todayExpenses)}</span>
+              </div>
+              <div className="flex justify-between pt-2 border-t border-slate-100 text-base">
+                <span className="font-extrabold">{t('صافي اليوم:', 'Today Net:')}</span>
+                <span className="font-black text-emerald-600">{formatMoney(todaySales - todayExpenses)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Global Toast */}
       {toast && (
         <div className="fixed bottom-20 lg:bottom-6 start-1/2 -translate-x-1/2 z-50 no-print">
           <div
-            className={`px-5 py-3 rounded-2xl shadow-xl text-sm font-bold text-white flex items-center gap-2 ${
-              toast.type === 'info' ? 'bg-slate-800' : 'gradient-brand'
+            className={`px-5 py-3 rounded-2xl shadow-xl text-sm font-bold text-white ${
+              toast.type === 'info' ? 'bg-slate-800' : 'gradient-brand-rtl'
             }`}
           >
-            <span>{toast.message}</span>
+            {toast.message}
           </div>
         </div>
       )}

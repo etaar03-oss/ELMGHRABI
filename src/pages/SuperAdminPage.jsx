@@ -1,0 +1,468 @@
+import React, { useState } from 'react';
+import {
+  ShieldCheck,
+  Building2,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  DollarSign,
+  Sliders,
+  Megaphone,
+  Search,
+  RefreshCw,
+  Ban,
+  Save,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+
+export function SuperAdminPage() {
+  const {
+    allTenants,
+    subscriptionRequests,
+    plans,
+    globalAnnouncement,
+    adminUpdateTenantSubscription,
+    adminApproveRequest,
+    adminRejectRequest,
+    adminSavePlans,
+    adminSaveAnnouncement,
+    t,
+  } = useApp();
+
+  const [activeSubTab, setActiveSubTab] = useState('tenants'); // 'tenants' | 'requests' | 'plans' | 'broadcast'
+  const [search, setSearch] = useState('');
+  const [editingPlans, setEditingPlans] = useState(() => plans.map((p) => ({ ...p })));
+  const [announceText, setAnnounceText] = useState(globalAnnouncement || '');
+
+  const activeCount = allTenants.filter((x) => x.subscription?.status === 'active').length;
+  const trialCount = allTenants.filter((x) => x.subscription?.status === 'trial').length;
+  const pendingReqs = subscriptionRequests.filter((r) => r.status === 'pending');
+
+  const estimatedMrrUsd = allTenants.reduce((sum, tenant) => {
+    if (tenant.subscription?.status !== 'active') return sum;
+    const plan = plans.find((p) => p.id === tenant.subscription?.planId);
+    return sum + Number(plan?.monthlyUsd || 29);
+  }, 0);
+
+  const filteredTenants = allTenants.filter((ten) => {
+    const q = search.trim().toLowerCase();
+    return (
+      !q ||
+      (ten.businessName || '').toLowerCase().includes(q) ||
+      (ten.ownerName || '').toLowerCase().includes(q) ||
+      (ten.email || '').toLowerCase().includes(q)
+    );
+  });
+
+  const handleExtendDays = (tenant, days) => {
+    const currentEnd = tenant.subscription?.endDate
+      ? new Date(tenant.subscription.endDate)
+      : new Date();
+    const base = currentEnd > new Date() ? currentEnd : new Date();
+    const nextEnd = new Date(base.getTime() + days * 86400000).toISOString().slice(0, 10);
+    adminUpdateTenantSubscription(tenant.id, { status: 'active', endDate: nextEnd });
+  };
+
+  const handleChangePlan = (tenant, planId) => {
+    const plan = plans.find((p) => p.id === planId);
+    if (!plan) return;
+    adminUpdateTenantSubscription(tenant.id, {
+      planId: plan.id,
+      planName: plan.nameAr,
+      maxBranches: plan.maxBranches,
+      maxUsers: plan.maxUsers,
+      maxPos: plan.maxPos,
+      status: 'active',
+    });
+  };
+
+  const handlePlanField = (idx, field, value) => {
+    setEditingPlans((prev) =>
+      prev.map((p, i) => (i === idx ? { ...p, [field]: Number(value) } : p))
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Super Admin Hero Header */}
+      <div className="rounded-2xl bg-gradient-to-l from-slate-900 via-blue-950 to-emerald-950 p-6 text-white flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-lg">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black mb-2">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            SUPER ADMIN CONTROL CENTER
+          </div>
+          <h1 className="text-2xl font-black">
+            {t('لوحة تحكم المدير العام — إدارة منصة ELMGHRABI', 'Super Admin Dashboard — ELMGHRABI SaaS')}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-300 mt-1">
+            {t(
+              'تحكم كامل بجميع المنشآت المسجلة، الاشتراكات، التفعيل والتجديد، الباقات والأسعار، والإشعارات العامة على Firebase.',
+              'Full control over all tenants, subscriptions, activations, plans, pricing, and platform announcements.'
+            )}
+          </p>
+        </div>
+      </div>
+
+      {/* SaaS KPIs */}
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div>
+            <div className="text-xs font-bold text-slate-500">{t('إجمالي المنشآت المسجلة', 'Total Businesses')}</div>
+            <div className="text-2xl font-black text-slate-900 mt-1">{allTenants.length}</div>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <Building2 className="w-5 h-5" />
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div>
+            <div className="text-xs font-bold text-slate-500">{t('اشتراكات نشطة / تجريبية', 'Active / Trial')}</div>
+            <div className="text-2xl font-black text-emerald-600 mt-1">
+              {activeCount} <span className="text-sm text-amber-500 font-bold">/ {trialCount}</span>
+            </div>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div>
+            <div className="text-xs font-bold text-slate-500">{t('طلبات اشتراك معلقة', 'Pending Requests')}</div>
+            <div className="text-2xl font-black text-rose-600 mt-1">{pendingReqs.length}</div>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
+            <Clock className="w-5 h-5" />
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div>
+            <div className="text-xs font-bold text-slate-500">{t('الإيراد الشهري المتوقع', 'Estimated MRR')}</div>
+            <div className="text-2xl font-black text-blue-600 mt-1">${estimatedMrrUsd}</div>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
+            <DollarSign className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: 'tenants', icon: Building2, label: t('إدارة المنشآت والاشتراكات', 'Tenants & Subscriptions') },
+          {
+            id: 'requests',
+            icon: Clock,
+            label: `${t('طلبات الترقية والتفعيل', 'Upgrade Requests')} (${pendingReqs.length})`,
+          },
+          { id: 'plans', icon: Sliders, label: t('التحكم في الباقات والأسعار', 'Plans & Pricing') },
+          { id: 'broadcast', icon: Megaphone, label: t('إشعار عام للمنصة', 'Global Announcement') },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveSubTab(tab.id)}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              activeSubTab === tab.id
+                ? 'gradient-brand-rtl text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-400'
+            }`}
+          >
+            <tab.icon className="w-4 h-4" />
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: Tenants Management */}
+      {activeSubTab === 'tenants' && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-black text-sm text-slate-900">
+              {t('قائمة المنشآت المسجلة والتحكم بالاشتراك', 'Registered Businesses & Subscription Control')}
+            </h3>
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('بحث باسم المنشأة أو المالك أو البريد...', 'Search business, owner, email...')}
+                className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 text-start">{t('المنشأة والمالك', 'Business & Owner')}</th>
+                  <th className="px-4 py-3 text-start">{t('الباقة الحالية', 'Plan')}</th>
+                  <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
+                  <th className="px-4 py-3 text-center">{t('تاريخ الانتهاء', 'Expires')}</th>
+                  <th className="px-4 py-3 text-center">{t('التحكم السريع', 'Quick Actions')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredTenants.map((ten) => {
+                  const sub = ten.subscription || {};
+                  return (
+                    <tr key={ten.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3">
+                        <div className="font-black text-slate-900">{ten.businessName || 'منشأة جديدة'}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {ten.ownerName} • {ten.email}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={sub.planId || 'basic'}
+                          onChange={(e) => handleChangePlan(ten, e.target.value)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold text-xs outline-none focus:border-blue-500"
+                        >
+                          {plans.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.nameAr}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                            sub.status === 'active'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : sub.status === 'trial'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {sub.status === 'active'
+                            ? t('نشط', 'Active')
+                            : sub.status === 'trial'
+                            ? t('تجريبي', 'Trial')
+                            : t('موقوف', 'Suspended')}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center font-mono font-bold text-slate-700">
+                        {sub.endDate || '—'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                          <button
+                            onClick={() => handleExtendDays(ten, 30)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold cursor-pointer"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            +30 {t('يوم', 'd')}
+                          </button>
+                          <button
+                            onClick={() => handleExtendDays(ten, 365)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold cursor-pointer"
+                          >
+                            +1 {t('سنة', 'yr')}
+                          </button>
+                          {sub.status !== 'suspended' ? (
+                            <button
+                              onClick={() =>
+                                adminUpdateTenantSubscription(ten.id, { status: 'suspended' })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold cursor-pointer"
+                            >
+                              <Ban className="w-3 h-3" />
+                              {t('إيقاف', 'Suspend')}
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() =>
+                                adminUpdateTenantSubscription(ten.id, { status: 'active' })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
+                            >
+                              {t('تفعيل', 'Activate')}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: Upgrade Requests */}
+      {activeSubTab === 'requests' && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 text-start">{t('المنشأة', 'Business')}</th>
+                  <th className="px-4 py-3 text-start">{t('الباقة المطلوبة', 'Requested Plan')}</th>
+                  <th className="px-4 py-3 text-start">{t('مرجع الدفع', 'Payment Note')}</th>
+                  <th className="px-4 py-3 text-center">{t('المبلغ', 'Amount')}</th>
+                  <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
+                  <th className="px-4 py-3 text-center">{t('القرار', 'Action')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {subscriptionRequests.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-slate-400 font-bold">
+                      {t('لا توجد طلبات اشتراك حالياً', 'No subscription requests yet')}
+                    </td>
+                  </tr>
+                ) : (
+                  subscriptionRequests.map((req) => (
+                    <tr key={req.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3">
+                        <div className="font-black text-slate-900">{req.businessName}</div>
+                        <div className="text-[11px] text-slate-500">{req.email} • {req.date}</div>
+                      </td>
+                      <td className="px-4 py-3 font-bold text-blue-700">
+                        {req.requestedPlanName} ({req.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">{req.paymentNote}</td>
+                      <td className="px-4 py-3 text-center font-black">${req.amountUsd}</td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                            req.status === 'approved'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : req.status === 'rejected'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {req.status === 'approved'
+                            ? t('تمت الموافقة', 'Approved')
+                            : req.status === 'rejected'
+                            ? t('مرفوض', 'Rejected')
+                            : t('معلق', 'Pending')}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {req.status === 'pending' && (
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() => adminApproveRequest(req)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-bold cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {t('موافقة وتفعيل', 'Approve')}
+                            </button>
+                            <button
+                              onClick={() => adminRejectRequest(req)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold cursor-pointer"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              {t('رفض', 'Reject')}
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: Plans & Pricing Control */}
+      {activeSubTab === 'plans' && (
+        <div className="space-y-4">
+          <div className="grid md:grid-cols-3 gap-4">
+            {editingPlans.map((plan, idx) => (
+              <div key={plan.id} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+                <h3 className="font-black text-base text-slate-900 border-b border-slate-100 pb-2">
+                  {plan.nameAr}
+                </h3>
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-500 mb-1">{t('شهري ($)', 'Monthly ($)')}</label>
+                    <input
+                      type="number"
+                      value={plan.monthlyUsd}
+                      onChange={(e) => handlePlanField(idx, 'monthlyUsd', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-500 mb-1">{t('سنوي ($)', 'Annual ($)')}</label>
+                    <input
+                      type="number"
+                      value={plan.annualUsd}
+                      onChange={(e) => handlePlanField(idx, 'annualUsd', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-500 mb-1">{t('عدد الفروع', 'Branches')}</label>
+                    <input
+                      type="number"
+                      value={plan.maxBranches}
+                      onChange={(e) => handlePlanField(idx, 'maxBranches', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-500 mb-1">{t('المستخدمين', 'Users')}</label>
+                    <input
+                      type="number"
+                      value={plan.maxUsers}
+                      onChange={(e) => handlePlanField(idx, 'maxUsers', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <button
+            onClick={() => adminSavePlans(editingPlans)}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl gradient-brand-rtl text-white font-extrabold text-sm shadow-md cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            {t('حفظ وتطبيق الباقات الجديدة على كل المنصة', 'Save & Apply Plans Platform-Wide')}
+          </button>
+        </div>
+      )}
+
+      {/* TAB 4: Global Announcement Broadcast */}
+      {activeSubTab === 'broadcast' && (
+        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs max-w-2xl space-y-4">
+          <h3 className="font-black text-base text-slate-900">
+            {t('نشر شريط إشعارات عام لجميع المشتركين', 'Broadcast Global Banner to All Businesses')}
+          </h3>
+          <textarea
+            rows={3}
+            value={announceText}
+            onChange={(e) => setAnnounceText(e.target.value)}
+            placeholder={t('اكتب إعلاناً أو عرضاً يظهر أعلى لوحة التحكم لكل العملاء (اتركه فارغاً للإخفاء)...', 'Type announcement banner (leave empty to clear)...')}
+            className="w-full p-3.5 rounded-xl border border-slate-200 text-sm outline-none focus:border-blue-500"
+          />
+          <div className="flex gap-2">
+            <button
+              onClick={() => adminSaveAnnouncement(announceText.trim())}
+              className="px-5 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+            >
+              {t('نشر الإشعار الآن', 'Publish Announcement')}
+            </button>
+            <button
+              onClick={() => {
+                setAnnounceText('');
+                adminSaveAnnouncement('');
+              }}
+              className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              {t('إخفاء الإشعار', 'Clear Banner')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

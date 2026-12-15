@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured, firebaseProjectId } from '../firebase';
 import {
+  SUPER_ADMIN_EMAILS,
   CURRENCIES,
   DEFAULT_SETTINGS,
   SEED_PRODUCTS,
@@ -24,11 +25,13 @@ import {
   SEED_PURCHASES,
   SEED_EXPENSES,
   SEED_CHECKS,
+  PRICING_PLANS,
+  SEED_TENANTS,
+  SEED_SUBSCRIPTION_REQUESTS,
 } from '../data/seedData';
 
 const AppContext = createContext(null);
-
-const LOCAL_PREFIX = 'elmghrabi_cloud_v1_';
+const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
 
 function loadLocal(key, fallback) {
   try {
@@ -62,6 +65,20 @@ export function AppProvider({ children }) {
   const [expenses, setExpenses] = useState(() => loadLocal('expenses', SEED_EXPENSES));
   const [checks, setChecks] = useState(() => loadLocal('checks', SEED_CHECKS));
 
+  // Platform / Super Admin SaaS state
+  const [plans, setPlans] = useState(() => loadLocal('plans', PRICING_PLANS));
+  const [allTenants, setAllTenants] = useState(() => loadLocal('allTenants', SEED_TENANTS));
+  const [subscriptionRequests, setSubscriptionRequests] = useState(() =>
+    loadLocal('subscriptionRequests', SEED_SUBSCRIPTION_REQUESTS)
+  );
+  const [globalAnnouncement, setGlobalAnnouncement] = useState(() =>
+    loadLocal('globalAnnouncement', '')
+  );
+
+  const isSuperAdmin = Boolean(
+    user?.email && SUPER_ADMIN_EMAILS.includes(user.email.toLowerCase())
+  );
+
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() });
     setTimeout(() => {
@@ -75,7 +92,7 @@ export function AppProvider({ children }) {
     saveLocal('lang', lang);
   }, [lang]);
 
-  // Listen to Firebase Auth if configured
+  // Listen to Firebase Auth
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       const savedDemo = loadLocal('demo_session', null);
@@ -92,7 +109,7 @@ export function AppProvider({ children }) {
         setUser({
           uid: fbUser.uid,
           email: fbUser.email,
-          displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'ELMGHRABI',
+          displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'المغربي',
         });
         setAuthMode('firebase');
       } else {
@@ -111,29 +128,39 @@ export function AppProvider({ children }) {
     return () => unsub();
   }, []);
 
-  // Real-time Firestore listeners when logged in via Firebase
+  // Real-time Firestore listeners for logged-in user
   useEffect(() => {
     if (authMode !== 'firebase' || !user?.uid || !db) return;
 
     const uid = user.uid;
     const unsubs = [];
 
-    const businessRef = doc(db, 'businesses', uid);
     unsubs.push(
-      onSnapshot(businessRef, (snap) => {
-        if (snap.exists()) {
-          setSettings({ ...DEFAULT_SETTINGS, ...snap.data() });
-        }
-      })
+      onSnapshot(
+        doc(db, 'businesses', uid),
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data();
+            setSettings({
+              ...DEFAULT_SETTINGS,
+              ...data,
+              subscription: { ...DEFAULT_SETTINGS.subscription, ...(data.subscription || {}) },
+            });
+          }
+        },
+        () => {}
+      )
     );
 
     const bindCollection = (colName, setter) => {
-      const colRef = collection(db, 'businesses', uid, colName);
       unsubs.push(
-        onSnapshot(colRef, (snap) => {
-          const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          setter(rows);
-        })
+        onSnapshot(
+          collection(db, 'businesses', uid, colName),
+          (snap) => {
+            setter(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+          },
+          () => {}
+        )
       );
     };
 
@@ -144,8 +171,47 @@ export function AppProvider({ children }) {
     bindCollection('expenses', setExpenses);
     bindCollection('checks', setChecks);
 
+    // Listen to global platform config (plans + announcement)
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'platform', 'config'),
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data();
+            if (Array.isArray(data.plans) && data.plans.length > 0) setPlans(data.plans);
+            if (typeof data.announcement === 'string') setGlobalAnnouncement(data.announcement);
+          }
+        },
+        () => {}
+      )
+    );
+
+    // Super Admin listeners: all businesses & subscription requests
+    if (isSuperAdmin) {
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'businesses'),
+          (snap) => {
+            if (!snap.empty) {
+              setAllTenants(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            }
+          },
+          () => {}
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'subscriptionRequests'),
+          (snap) => {
+            setSubscriptionRequests(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+          },
+          () => {}
+        )
+      );
+    }
+
     return () => unsubs.forEach((u) => u());
-  }, [authMode, user?.uid]);
+  }, [authMode, user?.uid, isSuperAdmin]);
 
   // Persist to localStorage in demo mode
   useEffect(() => {
@@ -157,13 +223,34 @@ export function AppProvider({ children }) {
       saveLocal('purchases', purchases);
       saveLocal('expenses', expenses);
       saveLocal('checks', checks);
+      saveLocal('plans', plans);
+      saveLocal('allTenants', allTenants);
+      saveLocal('subscriptionRequests', subscriptionRequests);
+      saveLocal('globalAnnouncement', globalAnnouncement);
     }
-  }, [authMode, settings, products, contacts, invoices, purchases, expenses, checks]);
+  }, [
+    authMode,
+    settings,
+    products,
+    contacts,
+    invoices,
+    purchases,
+    expenses,
+    checks,
+    plans,
+    allTenants,
+    subscriptionRequests,
+    globalAnnouncement,
+  ]);
 
   const seedFirebaseForUser = useCallback(async (uid, customSettings) => {
     if (!db) return;
     const batch = writeBatch(db);
-    batch.set(doc(db, 'businesses', uid), { ...DEFAULT_SETTINGS, ...customSettings }, { merge: true });
+    batch.set(
+      doc(db, 'businesses', uid),
+      { ...DEFAULT_SETTINGS, ...customSettings, createdAt: new Date().toISOString() },
+      { merge: true }
+    );
     SEED_PRODUCTS.forEach((item) => batch.set(doc(db, 'businesses', uid, 'products', item.id), item));
     SEED_CONTACTS.forEach((item) => batch.set(doc(db, 'businesses', uid, 'contacts', item.id), item));
     SEED_INVOICES.forEach((item) => batch.set(doc(db, 'businesses', uid, 'invoices', item.id), item));
@@ -173,31 +260,58 @@ export function AppProvider({ children }) {
     await batch.commit();
   }, []);
 
-  const loginWithEmail = async (email, password) => {
+  const loginWithEmail = async (identifier, password) => {
+    const cleanId = String(identifier || '').trim().toLowerCase();
+    const isAdminShortcut = cleanId === 'admin' || cleanId === 'admin@elmghrabi.com';
+    const email = cleanId === 'admin' ? 'admin@elmghrabi.com' : cleanId;
+
     if (isFirebaseConfigured && auth) {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
-      localStorage.removeItem(LOCAL_PREFIX + 'demo_session');
-      showToast(lang === 'ar' ? 'تم تسجيل الدخول بنجاح إلى Firebase' : 'Signed in via Firebase');
-      return cred.user;
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        localStorage.removeItem(LOCAL_PREFIX + 'demo_session');
+        showToast(lang === 'ar' ? 'تم تسجيل الدخول بنجاح إلى Firebase' : 'Signed in via Firebase');
+        return cred.user;
+      } catch (err) {
+        // Auto-provision the owner's requested Super Admin account (admin / 123450) on first login
+        if (isAdminShortcut && password === '123450') {
+          try {
+            const created = await createUserWithEmailAndPassword(auth, 'admin@elmghrabi.com', '123450');
+            localStorage.removeItem(LOCAL_PREFIX + 'demo_session');
+            await seedFirebaseForUser(created.user.uid, {
+              ...DEFAULT_SETTINGS,
+              email: 'admin@elmghrabi.com',
+              ownerName: 'المدير العام — المغربي',
+              isSuperAdmin: true,
+            });
+            showToast(lang === 'ar' ? 'تم تفعيل حساب المدير العام (admin) على Firebase بنجاح!' : 'Super Admin initialized on Firebase!');
+            return created.user;
+          } catch (createErr) {
+            throw err;
+          }
+        }
+        throw err;
+      }
     }
-    // Fallback local login if Firebase not configured yet
+
+    if (isAdminShortcut && password !== '123450') {
+      throw new Error('invalid-credential');
+    }
+
     const demoUser = {
-      uid: 'local-user',
+      uid: isAdminShortcut ? 'admin-elmghrabi' : 'local-user',
       email,
-      displayName: email.split('@')[0] || 'ELMGHRABI',
+      displayName: isAdminShortcut ? 'المدير العام (admin)' : email.split('@')[0] || 'المغربي',
     };
     saveLocal('demo_session', demoUser);
     setUser(demoUser);
     setAuthMode('demo');
-    showToast(
-      lang === 'ar'
-        ? 'تم الدخول بالوضع المحلي (قم بربط Firebase من الإعدادات للمزامنة السحابية)'
-        : 'Signed in locally (connect Firebase in Settings for cloud sync)'
-    );
+    showToast(lang === 'ar' ? 'تم الدخول بنجاح' : 'Signed in');
     return demoUser;
   };
 
   const registerBusiness = async (form) => {
+    const startDate = new Date().toISOString().slice(0, 10);
+    const trialEnd = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
     const newSettings = {
       ...DEFAULT_SETTINGS,
       businessName: form.businessName || DEFAULT_SETTINGS.businessName,
@@ -206,6 +320,18 @@ export function AppProvider({ children }) {
       phone: form.phone,
       country: form.country,
       currency: form.currency || 'EGP',
+      subscription: {
+        planId: 'basic',
+        planName: 'فترة تجريبية مجانية (14 يوم)',
+        status: 'trial',
+        billingCycle: 'monthly',
+        startDate,
+        endDate: trialEnd,
+        maxBranches: 1,
+        maxUsers: 3,
+        maxPos: 1,
+        enabledModules: ['pos', 'inventory', 'e-invoice'],
+      },
     };
 
     if (isFirebaseConfigured && auth && db) {
@@ -229,20 +355,20 @@ export function AppProvider({ children }) {
     saveLocal('demo_session', demoUser);
     setUser(demoUser);
     setAuthMode('demo');
-    showToast(lang === 'ar' ? 'تم إنشاء المنشأة بالوضع المحلي بنجاح!' : 'Local business created!');
+    showToast(lang === 'ar' ? 'تم إنشاء المنشأة بنجاح!' : 'Business created!');
     return demoUser;
   };
 
   const enterDemoMode = () => {
     const demoUser = {
       uid: 'demo-elmghrabi',
-      email: 'demo@elmghrabi.com',
-      displayName: 'مصطفى المغربي (تجريبي)',
+      email: 'admin@elmghrabi.com',
+      displayName: 'المغربي (المدير العام)',
     };
     saveLocal('demo_session', demoUser);
     setUser(demoUser);
     setAuthMode('demo');
-    showToast(lang === 'ar' ? 'مرحباً بك في النسخة التجريبية من ELMGHRABI' : 'Welcome to ELMGHRABI Demo');
+    showToast(lang === 'ar' ? 'أهلاً بك في نظام ELMGHRABI — بصلاحيات المدير العام' : 'Welcome to ELMGHRABI Super Admin Demo');
   };
 
   const logout = async () => {
@@ -255,7 +381,6 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم تسجيل الخروج بنجاح' : 'Logged out');
   };
 
-  // Generic Firestore / Local upsert & delete helpers
   const upsertItem = async (colName, setter, item) => {
     const id = item.id || `${colName.slice(0, 3)}-${Date.now()}`;
     const payload = { ...item, id };
@@ -285,18 +410,18 @@ export function AppProvider({ children }) {
     } else {
       setSettings(merged);
     }
-    showToast(lang === 'ar' ? 'تم حفظ إعدادات المنشأة' : 'Settings saved');
+    showToast(lang === 'ar' ? 'تم حفظ الإعدادات بنجاح' : 'Settings saved');
   };
 
   const saveProduct = async (product) => {
     const saved = await upsertItem('products', setProducts, product);
-    showToast(lang === 'ar' ? 'تم حفظ المنتج بنجاح' : 'Product saved');
+    showToast(lang === 'ar' ? 'تم حفظ الصنف بنجاح' : 'Product saved');
     return saved;
   };
 
   const removeProduct = async (id) => {
     await deleteItem('products', setProducts, id);
-    showToast(lang === 'ar' ? 'تم حذف المنتج' : 'Product deleted', 'info');
+    showToast(lang === 'ar' ? 'تم حذف الصنف' : 'Product deleted', 'info');
   };
 
   const saveContact = async (contact) => {
@@ -320,7 +445,6 @@ export function AppProvider({ children }) {
     };
     await upsertItem('invoices', setInvoices, payload);
 
-    // Deduct sold quantities from inventory
     for (const line of payload.items || []) {
       const prod = products.find((p) => p.id === line.productId);
       if (prod && prod.stock < 999) {
@@ -337,7 +461,7 @@ export function AppProvider({ children }) {
 
   const updateInvoiceStatus = async (invoice, paidAmount, status) => {
     await upsertItem('invoices', setInvoices, { ...invoice, paidAmount, status });
-    showToast(lang === 'ar' ? 'تم تحديث حالة الفاتورة' : 'Invoice updated');
+    showToast(lang === 'ar' ? 'تم تسجيل سند القبض وتحديث الفاتورة' : 'Invoice payment recorded');
   };
 
   const createPurchase = async (purchaseData) => {
@@ -346,11 +470,11 @@ export function AppProvider({ children }) {
       ...purchaseData,
       id: `pur-${Date.now()}`,
       reference: ref,
+      paidAmount: purchaseData.status === 'paid' ? purchaseData.total : 0,
       date: purchaseData.date || new Date().toISOString().slice(0, 10),
     };
     await upsertItem('purchases', setPurchases, payload);
 
-    // Auto-increment stock
     const prod = products.find((p) => p.id === payload.productId);
     if (prod) {
       await upsertItem('products', setProducts, {
@@ -360,7 +484,7 @@ export function AppProvider({ children }) {
       });
     }
 
-    showToast(lang === 'ar' ? `تم تسجيل فاتورة المشتريات وتحديث المخزون` : 'Purchase recorded & stock updated');
+    showToast(lang === 'ar' ? 'تم تسجيل فاتورة المشتريات وتحديث المخزون' : 'Purchase recorded & stock updated');
     return payload;
   };
 
@@ -389,6 +513,113 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم حذف الشيك' : 'Check deleted', 'info');
   };
 
+  // Marketplace & Subscription actions
+  const toggleModule = async (moduleId) => {
+    const current = settings.subscription?.enabledModules || [];
+    const next = current.includes(moduleId)
+      ? current.filter((m) => m !== moduleId)
+      : [...current, moduleId];
+    await updateSettings({
+      subscription: { ...(settings.subscription || DEFAULT_SETTINGS.subscription), enabledModules: next },
+    });
+  };
+
+  const requestSubscriptionUpgrade = async (plan, billingCycle, paymentNote) => {
+    const req = {
+      id: `req-${Date.now()}`,
+      tenantId: user?.uid || 'tenant-1',
+      businessName: settings.businessName,
+      email: user?.email || settings.email,
+      requestedPlanId: plan.id,
+      requestedPlanName: plan.nameAr,
+      billingCycle,
+      amountUsd: billingCycle === 'annual' ? plan.annualUsd : plan.monthlyUsd,
+      paymentNote: paymentNote || 'طلب ترقية من داخل النظام',
+      date: new Date().toISOString().slice(0, 10),
+      status: 'pending',
+    };
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'subscriptionRequests', req.id), req);
+    } else {
+      setSubscriptionRequests((prev) => [req, ...prev]);
+    }
+    showToast(lang === 'ar' ? 'تم إرسال طلب الاشتراك بنجاح للمدير العام!' : 'Subscription request submitted!');
+  };
+
+  // Super Admin actions
+  const adminUpdateTenantSubscription = async (tenantId, subPatch) => {
+    const target = allTenants.find((x) => x.id === tenantId);
+    const nextSub = { ...(target?.subscription || DEFAULT_SETTINGS.subscription), ...subPatch };
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'businesses', tenantId), { subscription: nextSub }, { merge: true });
+    } else {
+      setAllTenants((prev) =>
+        prev.map((item) => (item.id === tenantId ? { ...item, subscription: nextSub } : item))
+      );
+      if (tenantId === user?.uid || tenantId === 'tenant-1') {
+        setSettings((prev) => ({ ...prev, subscription: nextSub }));
+      }
+    }
+    showToast(lang === 'ar' ? 'تم تحديث اشتراك المنشأة بنجاح' : 'Tenant subscription updated');
+  };
+
+  const adminApproveRequest = async (req) => {
+    const matchedPlan = plans.find((p) => p.id === req.requestedPlanId) || plans[1];
+    const days = req.billingCycle === 'annual' ? 365 : 30;
+    const startDate = new Date().toISOString().slice(0, 10);
+    const endDate = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+
+    await adminUpdateTenantSubscription(req.tenantId, {
+      planId: matchedPlan.id,
+      planName: matchedPlan.nameAr,
+      status: 'active',
+      billingCycle: req.billingCycle,
+      startDate,
+      endDate,
+      maxBranches: matchedPlan.maxBranches,
+      maxUsers: matchedPlan.maxUsers,
+      maxPos: matchedPlan.maxPos,
+    });
+
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'subscriptionRequests', req.id), { status: 'approved' }, { merge: true });
+    } else {
+      setSubscriptionRequests((prev) =>
+        prev.map((r) => (r.id === req.id ? { ...r, status: 'approved' } : r))
+      );
+    }
+    showToast(lang === 'ar' ? `تمت الموافقة وتفعيل اشتراك ${req.businessName}` : 'Request approved & activated');
+  };
+
+  const adminRejectRequest = async (req) => {
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'subscriptionRequests', req.id), { status: 'rejected' }, { merge: true });
+    } else {
+      setSubscriptionRequests((prev) =>
+        prev.map((r) => (r.id === req.id ? { ...r, status: 'rejected' } : r))
+      );
+    }
+    showToast(lang === 'ar' ? 'تم رفض الطلب' : 'Request rejected', 'info');
+  };
+
+  const adminSavePlans = async (updatedPlans) => {
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'platform', 'config'), { plans: updatedPlans }, { merge: true });
+    } else {
+      setPlans(updatedPlans);
+    }
+    showToast(lang === 'ar' ? 'تم تحديث باقات وأسعار المنصة بنجاح' : 'Platform plans saved');
+  };
+
+  const adminSaveAnnouncement = async (announcement) => {
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'platform', 'config'), { announcement }, { merge: true });
+    } else {
+      setGlobalAnnouncement(announcement);
+    }
+    showToast(lang === 'ar' ? 'تم نشر الإشعار العام لجميع المنشآت' : 'Announcement published');
+  };
+
   const loadSampleData = async () => {
     if (authMode === 'firebase' && db && user?.uid) {
       await seedFirebaseForUser(user.uid, settings);
@@ -403,8 +634,7 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم تحميل البيانات التجريبية بنجاح' : 'Sample data loaded');
   };
 
-  const currencyInfo =
-    CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
+  const currencyInfo = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
 
   const formatMoney = useCallback(
     (amount) => {
@@ -426,6 +656,7 @@ export function AppProvider({ children }) {
         setLang,
         t,
         user,
+        isSuperAdmin,
         authMode,
         authLoading,
         isFirebaseConfigured,
@@ -439,6 +670,10 @@ export function AppProvider({ children }) {
         purchases,
         expenses,
         checks,
+        plans,
+        allTenants,
+        subscriptionRequests,
+        globalAnnouncement,
         currencyInfo,
         formatMoney,
         loginWithEmail,
@@ -457,6 +692,13 @@ export function AppProvider({ children }) {
         removeExpense,
         saveCheck,
         removeCheck,
+        toggleModule,
+        requestSubscriptionUpgrade,
+        adminUpdateTenantSubscription,
+        adminApproveRequest,
+        adminRejectRequest,
+        adminSavePlans,
+        adminSaveAnnouncement,
         loadSampleData,
       }}
     >
