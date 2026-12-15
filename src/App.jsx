@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -92,10 +92,111 @@ const EXTENDED_TABS = new Set([
   'sales-rep-report',
 ]);
 
+const PAGE_TITLES = {
+  // Public pages
+  login: ['تسجيل الدخول', 'Sign In'],
+  register: ['إنشاء حساب جديد', 'Register'],
+  forgot: ['استعادة كلمة السر', 'Reset Password'],
+  landing: ['النظام المحاسبي السحابي ونقاط البيع', 'Cloud ERP & POS'],
+  // Core pages
+  index: ['الرئيسية', 'Home'],
+  dashboard: ['لوحة المتابعة', 'Dashboard'],
+  pos: ['الكاشير (POS)', 'POS Cashier'],
+  'pos-register': ['سجل الكاشير', 'POS Register'],
+  'sales-create': ['إضافة مبيعات', 'Add Sale'],
+  sales: ['كل المبيعات', 'All Sales'],
+  quotations: ['عروض الأسعار', 'Quotations'],
+  'sell-return': ['مرتجع المبيعات', 'Sales Return'],
+  shipments: ['الشحن والتوصيل', 'Shipments'],
+  discounts: ['خصومات ترويجية', 'Discounts'],
+  installments: ['إدارة الأقساط', 'Installments'],
+  bookings: ['الحجوزات', 'Bookings'],
+  emenu: ['المنيو الإلكتروني', 'Digital Menu'],
+  purchases: ['المشتريات', 'Purchases'],
+  'purchase-requisition': ['طلب شراء', 'Purchase Requisition'],
+  'purchase-order': ['طلبية الشراء', 'Purchase Order'],
+  'purchase-return': ['مرتجع المشتريات', 'Purchase Return'],
+  expenses: ['المصاريف', 'Expenses'],
+  'expense-categories': ['فئات المصاريف', 'Expense Categories'],
+  contacts: ['الموردين والعملاء', 'Contacts'],
+  'customer-groups': ['مجموعات العملاء', 'Customer Groups'],
+  products: ['الأصناف والمخزون', 'Products'],
+  'stock-transfers': ['نقل مخزني', 'Stock Transfers'],
+  'stock-adjustments': ['المخزون التالف والجرد', 'Stock Adjustments'],
+  'barcode-labels': ['طباعة الملصقات', 'Print Barcode Labels'],
+  units: ['وحدات الأصناف', 'Units'],
+  categories: ['مجموعات الأصناف', 'Categories'],
+  'price-update': ['تحديث الأسعار', 'Update Prices'],
+  'price-groups': ['مجموعات الأسعار', 'Price Groups'],
+  brands: ['ماركات الأصناف', 'Brands'],
+  // Management
+  users: ['الموظفين', 'Employees'],
+  'sales-commission-agents': ['مندوبي المبيعات', 'Sales Agents'],
+  roles: ['الأدوار والصلاحيات', 'Roles & Permissions'],
+  'accounts-chart': ['دليل الحسابات', 'Chart of Accounts'],
+  'profit-loss': ['قائمة الدخل (الربح والخسارة)', 'Profit & Loss'],
+  'trading-report': ['تقرير المتاجرة', 'Trading Report'],
+  'trial-balance': ['ميزان المراجعة', 'Trial Balance'],
+  'cash-flow': ['التدفق النقدي', 'Cash Flow'],
+  'balance-sheet': ['المركز المالي', 'Balance Sheet'],
+  vouchers: ['السندات', 'Vouchers'],
+  'account-movements': ['حركة الحسابات', 'Account Movements'],
+  cheques: ['الشيكات', 'Cheques'],
+  checks: ['الشيكات', 'Cheques'],
+  'equity-partners': ['الشركاء', 'Partners'],
+  partners: ['الشركاء', 'Partners'],
+  // Reports & Imports
+  reports: ['التقارير المالية والمبيعات', 'Reports'],
+  'stock-report': ['تقرير المخزون', 'Stock Report'],
+  'trending-products': ['الأصناف الشائعة', 'Trending Products'],
+  'payments-report': ['تقرير المدفوعات والمقبوضات', 'Payments Report'],
+  'contacts-report': ['تقرير الموردين والعملاء', 'Contacts Report'],
+  'sales-rep-report': ['تقرير مندوبي المبيعات', 'Sales Rep Report'],
+  'tax-report': ['تقرير وملخص الضريبة', 'Tax Summary Report'],
+  'activity-log': ['سجل نشاطات الموظفين', 'Activity Log'],
+  'import-sales': ['استيراد المبيعات', 'Import Sales'],
+  'import-products': ['استيراد الأصناف', 'Import Products'],
+  'import-contacts': ['استيراد العملاء والموردين', 'Import Contacts'],
+  'import-opening-stock': ['استيراد كميات افتتاحية', 'Import Opening Stock'],
+  // System
+  settings: ['الإعدادات الرئيسية', 'Main Settings'],
+  branches: ['الفروع والمخازن', 'Branches & Warehouses'],
+  'invoice-schemes': ['شكل الفاتورة', 'Invoice Schemes'],
+  barcodes: ['إعدادات الباركود', 'Barcode Settings'],
+  printers: ['طابعات الإيصالات', 'Receipt Printers'],
+  'tax-rates': ['معدلات الضرائب', 'Tax Rates'],
+  'notification-templates': ['نماذج الإشعارات', 'Notification Templates'],
+  subscription: ['الاشتراك والباقات', 'Subscription'],
+  apps: ['سوق الإضافات', 'Marketplace'],
+  'types-of-service': ['خدمات إضافية', 'Types of Service'],
+  superadmin: ['لوحة المدير العام', 'Super Admin'],
+  // Add-on modules
+  'addon-ecommerce': ['متجر كلاود الإلكتروني', 'Cloud E-Commerce'],
+  'addon-multi-currency': ['العملات المتعددة', 'Multi-Currency'],
+  'addon-emenu': ['المنيو الإلكتروني', 'Digital Menu'],
+  'addon-bookings': ['الحجوزات', 'Bookings'],
+  'addon-hr': ['الموارد البشرية والرواتب', 'HR & Payroll'],
+  'addon-crm': ['إدارة علاقات العملاء (CRM)', 'CRM'],
+  'addon-manufacturing': ['التصنيع والإنتاج', 'Manufacturing'],
+  'addon-repair': ['الصيانة والورش', 'Repair & Maintenance'],
+  'addon-assets': ['إدارة الأصول الثابتة', 'Fixed Assets'],
+  'addon-whatsapp': ['ربط واتساب التلقائي', 'WhatsApp Automation'],
+  'addon-zatca': ['الفاتورة الإلكترونية (ZATCA)', 'E-Invoicing'],
+  'addon-woocommerce': ['ربط متجر ووكومرس', 'WooCommerce Sync'],
+};
+
 function AppRouter() {
-  const { user, authLoading, isSuperAdmin } = useApp();
+  const { user, authLoading, isSuperAdmin, lang, settings } = useApp();
   const [publicPage, setPublicPage] = useState('login');
   const [activeTab, setActiveTab] = useState('index');
+
+  useEffect(() => {
+    const key = !user ? publicPage : activeTab;
+    const entry = PAGE_TITLES[key];
+    const pageLabel = entry ? (lang === 'ar' ? entry[0] : entry[1]) : key;
+    const brandLabel = user && settings?.businessName ? settings.businessName : 'ELMGHRABI';
+    document.title = `${pageLabel} - ${brandLabel}`;
+  }, [user, publicPage, activeTab, lang, settings?.businessName]);
 
   const handleNavigate = (page, anchor) => {
     if (page === 'dashboard' || page === 'index') {
