@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
   FilePlus2,
-  Search,
   Trash2,
   Printer,
   Save,
@@ -25,6 +24,13 @@ import {
   ShoppingCart,
   FileText,
   ScanBarcode,
+  SlidersHorizontal,
+  StickyNote,
+  DollarSign,
+  RotateCcw,
+  MessageCircle,
+  FileCheck2,
+  ChevronsUpDown,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
@@ -58,13 +64,44 @@ export function CreateInvoicePage({ onSelectTab }) {
     return d.toISOString().slice(0, 16);
   };
 
-  // --- Card 1: Header & Customer Metadata (Exact Cash Cloud /sells/create) ---
+  // --- Dynamic Collapsible Sections State (Open only when needed!) ---
+  const [openSections, setOpenSections] = useState({
+    extraHeader: false,
+    discountTax: false,
+    shipping: false,
+    additionalExpenses: false,
+    notesAttach: false,
+    payment: true, // Payment open by default for fast checkout, toggleable anytime
+    installment: false,
+    recurring: false,
+  });
+
+  const toggleSection = (key) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const allExpanded = Object.values(openSections).every(Boolean);
+  const toggleAllSections = () => {
+    const next = !allExpanded;
+    setOpenSections({
+      extraHeader: next,
+      discountTax: next,
+      shipping: next,
+      additionalExpenses: next,
+      notesAttach: next,
+      payment: next,
+      installment: next,
+      recurring: next,
+    });
+  };
+
+  // --- Header & Customer Metadata ---
   const [branchName, setBranchName] = useState(branches[0] || 'الفرع الرئيسي (BL0001)');
   const [customerId, setCustomerId] = useState('walk-in');
   const [payTermNumber, setPayTermNumber] = useState('');
-  const [payTermType, setPayTermType] = useState('days'); // 'days' | 'months'
+  const [payTermType, setPayTermType] = useState('days');
   const [saleDateTime, setSaleDateTime] = useState(nowLocal);
-  const [status, setStatus] = useState('final'); // 'final' | 'draft' | 'quotation' | 'proforma'
+  const [status, setStatus] = useState('final');
   const [invoiceScheme, setInvoiceScheme] = useState('default');
   const [invoiceNoManual, setInvoiceNoManual] = useState('');
   const [priceGroup, setPriceGroup] = useState('default');
@@ -78,25 +115,24 @@ export function CreateInvoicePage({ onSelectTab }) {
   const [recurIntervalType, setRecurIntervalType] = useState('months');
   const [recurRepetitions, setRecurRepetitions] = useState('');
 
-  // --- Card 2: Product Search & Line Items ---
+  // --- Product Search & Line Items ---
   const [search, setSearch] = useState('');
   const [items, setItems] = useState([]);
 
-  // --- Card 3: Order Discount, Order Tax, Sell & Staff Notes ---
-  const [discountType, setDiscountType] = useState('percentage'); // 'percentage' | 'fixed'
+  // --- Discount, Order Tax, Notes ---
+  const [discountType, setDiscountType] = useState('percentage');
   const [discountVal, setDiscountVal] = useState(0);
   const [orderTaxRate, setOrderTaxRate] = useState(Number(settings?.vatRate || 0));
   const [sellNote, setSellNote] = useState('');
   const [staffNote, setStaffNote] = useState('');
 
-  // --- Card 4: Shipping Details & Additional Expenses ---
+  // --- Shipping Details & Additional Expenses ---
   const [shippingDetails, setShippingDetails] = useState('');
   const [shippingAddress, setShippingAddress] = useState('');
   const [shippingCharges, setShippingCharges] = useState(0);
   const [shippingStatus, setShippingStatus] = useState('');
   const [deliveredTo, setDeliveredTo] = useState('');
   const [shippingDocName, setShippingDocName] = useState('');
-  const [showAdditionalExpenses, setShowAdditionalExpenses] = useState(false);
   const [additionalExpenses, setAdditionalExpenses] = useState([
     { name: '', amount: 0 },
     { name: '', amount: 0 },
@@ -104,24 +140,22 @@ export function CreateInvoicePage({ onSelectTab }) {
     { name: '', amount: 0 },
   ]);
 
-  // --- Card 5: Add Payment & Installments ---
+  // --- Payment & Installments ---
   const [paidAmount, setPaidAmount] = useState('');
   const [paidOn, setPaidOn] = useState(nowLocal);
   const [paymentMethod, setPaymentMethod] = useState('نقدي');
   const [paymentAccount, setPaymentAccount] = useState('الخزينة الرئيسية (الكاش)');
   const [paymentNote, setPaymentNote] = useState('');
-  // Conditional payment fields
   const [cardNumber, setCardNumber] = useState('');
   const [cardHolder, setCardHolder] = useState('');
   const [cardType, setCardType] = useState('Visa');
   const [chequeNumber, setChequeNumber] = useState('');
   const [bankRefNumber, setBankRefNumber] = useState('');
-  // Optional Installment Conversion
   const [enableInstallment, setEnableInstallment] = useState(false);
   const [installmentMonths, setInstallmentMonths] = useState(6);
   const [installmentInterest, setInstallmentInterest] = useState(10);
 
-  // --- Quick Add Modals (Customer & Product) ---
+  // --- Quick Add Modals ---
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
   const [qcName, setQcName] = useState('');
   const [qcPhone, setQcPhone] = useState('');
@@ -143,7 +177,6 @@ export function CreateInvoicePage({ onSelectTab }) {
     [customers, customerId]
   );
 
-  // Price group multiplier helper
   const getPriceForGroup = (basePrice) => {
     const p = Number(basePrice || 0);
     if (priceGroup === 'wholesale') return Math.round(p * 0.9 * 100) / 100;
@@ -184,9 +217,10 @@ export function CreateInvoicePage({ onSelectTab }) {
           qty: 1,
           price: unitPrice,
           lineDiscount: 0,
-          lineDiscountType: 'fixed', // 'fixed' | 'percentage'
+          lineDiscountType: 'fixed',
           lineTaxRate: 0,
           lineNote: '',
+          showNote: false,
         },
       ];
     });
@@ -201,11 +235,8 @@ export function CreateInvoicePage({ onSelectTab }) {
           (p.sku || '').toLowerCase() === search.trim().toLowerCase() ||
           (p.barcode || '').toLowerCase() === search.trim().toLowerCase()
       );
-      if (exact) {
-        addProductRow(exact);
-      } else if (searchResults.length > 0) {
-        addProductRow(searchResults[0]);
-      }
+      if (exact) addProductRow(exact);
+      else if (searchResults.length > 0) addProductRow(searchResults[0]);
     }
   };
 
@@ -228,7 +259,7 @@ export function CreateInvoicePage({ onSelectTab }) {
     return { disc, taxAmt, incTaxUnit: Math.round(incTaxUnit * 100) / 100, subtotal };
   };
 
-  // Totals Calculations
+  // Totals
   const totalQty = items.reduce((s, r) => s + Number(r.qty || 0), 0);
   const itemsSubtotal = Math.round(items.reduce((s, r) => s + calcRow(r).subtotal, 0) * 100) / 100;
 
@@ -248,7 +279,8 @@ export function CreateInvoicePage({ onSelectTab }) {
   const totalPayable =
     Math.round((taxableAmount + orderTaxAmount + shippingNum + additionalExpensesTotal) * 100) / 100;
 
-  const isCreditOnly = paymentMethod === 'آجل' || status === 'draft' || status === 'quotation' || status === 'proforma';
+  const isCreditOnly =
+    paymentMethod === 'آجل' || status === 'draft' || status === 'quotation' || status === 'proforma';
   const effectivePaid = isCreditOnly
     ? 0
     : paidAmount === ''
@@ -260,7 +292,29 @@ export function CreateInvoicePage({ onSelectTab }) {
   const changeReturn = Math.max(0, Math.round((effectivePaid - totalPayable) * 100) / 100);
   const balanceDue = Math.max(0, Math.round((totalPayable - effectivePaid) * 100) / 100);
 
-  // Quick Add Customer Handler
+  const resetForm = () => {
+    setItems([]);
+    setInvoiceNoManual('');
+    setDiscountVal(0);
+    setShippingCharges(0);
+    setShippingDetails('');
+    setDeliveredTo('');
+    setAdditionalExpenses([
+      { name: '', amount: 0 },
+      { name: '', amount: 0 },
+      { name: '', amount: 0 },
+      { name: '', amount: 0 },
+    ]);
+    setPaidAmount('');
+    setPaymentNote('');
+    setSellNote('');
+    setStaffNote('');
+    setEnableInstallment(false);
+    setIsRecurring(false);
+    showToast(t('تم تفريغ الفاتورة للبدء من جديد', 'Form cleared'), 'info');
+  };
+
+  // Quick Add Customer
   const handleQuickAddCustomer = async (e) => {
     e.preventDefault();
     if (!qcName.trim()) {
@@ -284,7 +338,7 @@ export function CreateInvoicePage({ onSelectTab }) {
     setShowQuickCustomer(false);
   };
 
-  // Quick Add Product Handler
+  // Quick Add Product
   const handleQuickAddProduct = async (e) => {
     e.preventDefault();
     if (!qpName.trim() || !qpPrice) {
@@ -301,9 +355,7 @@ export function CreateInvoicePage({ onSelectTab }) {
       unit: 'قطعة',
       warehouse: 'المخزن الرئيسي',
     });
-    if (created) {
-      addProductRow(created);
-    }
+    if (created) addProductRow(created);
     setQpName('');
     setQpSku('');
     setQpPrice('');
@@ -312,16 +364,16 @@ export function CreateInvoicePage({ onSelectTab }) {
     setShowQuickProduct(false);
   };
 
-  // Submit Invoice
+  // Submit Handler (save | save_print | draft | quotation | whatsapp)
   const handleSubmit = async (mode = 'save') => {
-    // mode: 'save' | 'save_print' | 'draft'
     if (items.length === 0) {
-      showToast(t('يرجى إضافة منتج واحد على الأقل إلى جدول الفاتورة', 'Please add at least one product'), 'info');
+      showToast(t('يرجى إضافة منتج واحد على الأقل إلى الفاتورة', 'Please add at least one product'), 'info');
       return;
     }
     setSaving(true);
     try {
-      const finalStatusChoice = mode === 'draft' ? 'draft' : status;
+      const finalStatusChoice =
+        mode === 'draft' ? 'draft' : mode === 'quotation' ? 'quotation' : status;
       const customerName = selectedCustomer ? selectedCustomer.name : t('عميل نقدي', 'Walk-In Customer');
       const paidFinal =
         finalStatusChoice === 'draft' || finalStatusChoice === 'quotation' || finalStatusChoice === 'proforma'
@@ -402,7 +454,6 @@ export function CreateInvoicePage({ onSelectTab }) {
         status: invStatus,
       });
 
-      // Optional auto-installment plan creation
       if (enableInstallment && balanceDue > 0 && finalStatusChoice === 'final') {
         const financed = Math.round(balanceDue * (1 + Number(installmentInterest || 0) / 100));
         const months = Math.max(1, Number(installmentMonths) || 6);
@@ -435,13 +486,18 @@ export function CreateInvoicePage({ onSelectTab }) {
         });
       }
 
-      // Reset form
+      if (mode === 'whatsapp') {
+        const phoneClean = (selectedCustomer?.phone || '201124158545').replace(/[^0-9]/g, '');
+        const msg = encodeURIComponent(
+          `فاتورة مبيعات رقم ${created.invoiceNumber}\nالنشاط: ${settings?.businessName || 'ELMGHRABI'}\nالعميل: ${customerName}\nالإجمالي: ${formatMoney(totalPayable)}\nالمدفوع: ${formatMoney(paidFinal)}\nالمتبقي: ${formatMoney(balanceDue)}`
+        );
+        window.open(`https://wa.me/${phoneClean}?text=${msg}`, '_blank', 'noopener,noreferrer');
+      }
+
       setItems([]);
       setInvoiceNoManual('');
       setDiscountVal(0);
       setShippingCharges(0);
-      setShippingDetails('');
-      setDeliveredTo('');
       setAdditionalExpenses([
         { name: '', amount: 0 },
         { name: '', amount: 0 },
@@ -456,7 +512,7 @@ export function CreateInvoicePage({ onSelectTab }) {
 
       if (mode === 'save_print') {
         setReceiptInvoice(created);
-      } else {
+      } else if (mode !== 'whatsapp') {
         onSelectTab('sales');
       }
     } finally {
@@ -464,10 +520,75 @@ export function CreateInvoicePage({ onSelectTab }) {
     }
   };
 
+  // Dynamic Section Toggle Pills Config
+  const sectionButtons = [
+    {
+      key: 'discountTax',
+      label: t('الخصم والضريبة', 'Discount & Tax'),
+      icon: Percent,
+      active: orderDiscountAmount > 0 || orderTaxAmount > 0,
+      badge:
+        orderDiscountAmount > 0 || orderTaxAmount > 0
+          ? `${orderDiscountAmount > 0 ? `-${formatMoney(orderDiscountAmount)}` : ''} ${orderTaxAmount > 0 ? `+${formatMoney(orderTaxAmount)}` : ''}`.trim()
+          : null,
+      color: 'amber',
+    },
+    {
+      key: 'shipping',
+      label: t('الشحن والتوصيل', 'Shipping'),
+      icon: Truck,
+      active: shippingNum > 0 || Boolean(shippingStatus) || Boolean(shippingDetails),
+      badge: shippingNum > 0 ? `+${formatMoney(shippingNum)}` : null,
+      color: 'indigo',
+    },
+    {
+      key: 'additionalExpenses',
+      label: t('مصاريف إضافية', 'Extra Expenses'),
+      icon: DollarSign,
+      active: additionalExpensesTotal > 0,
+      badge: additionalExpensesTotal > 0 ? `+${formatMoney(additionalExpensesTotal)}` : null,
+      color: 'purple',
+    },
+    {
+      key: 'notesAttach',
+      label: t('الملاحظات والمرفقات', 'Notes & Files'),
+      icon: StickyNote,
+      active: Boolean(sellNote || staffNote || attachDocName),
+      badge: attachDocName ? '📎' : null,
+      color: 'slate',
+    },
+    {
+      key: 'payment',
+      label: t('إضافة دفعة / التحصيل', 'Add Payment'),
+      icon: CreditCard,
+      active: effectivePaid > 0,
+      badge: formatMoney(effectivePaid),
+      color: 'emerald',
+    },
+    {
+      key: 'installment',
+      label: t('تقسيط الفاتورة', 'Installments'),
+      icon: CalendarClock,
+      active: enableInstallment,
+      badge: enableInstallment ? `${installmentMonths} ${t('شهور', 'mo')}` : null,
+      color: 'blue',
+    },
+    {
+      key: 'recurring',
+      label: t('اشتراك متكرر', 'Recurring'),
+      icon: Repeat,
+      active: isRecurring,
+      badge: isRecurring ? `${recurInterval}` : null,
+      color: 'teal',
+    },
+  ];
+
   return (
     <div className="space-y-4 pb-10">
-      {/* Top Page Header (Exact Cash Cloud /sells/create Header with Branch Selector) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-5 py-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
+      {/* =====================================================================
+          TOP HEADER BAR (Exact Cash Cloud Title + Location + Quick Nav)
+         ===================================================================== */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-5 py-3 rounded-2xl border border-slate-200/80 shadow-xs">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
             <span className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -476,7 +597,7 @@ export function CreateInvoicePage({ onSelectTab }) {
             {t('إضافة مبيعات', 'Add Sale')}
           </h1>
 
-          {/* Branch Selector right next to title like Cash Cloud */}
+          {/* Location Selector */}
           <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 gap-1.5">
             <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
             <select
@@ -493,14 +614,22 @@ export function CreateInvoicePage({ onSelectTab }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleAllSections}
+            className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+          >
+            <ChevronsUpDown className="w-3.5 h-3.5" />
+            {allExpanded ? t('طي كل الأقسام', 'Collapse All') : t('فتح كل الأقسام', 'Expand All')}
+          </button>
           <button
             type="button"
             onClick={() => onSelectTab('pos')}
             className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
           >
             <ShoppingCart className="w-3.5 h-3.5" />
-            {t('نقطة البيع (POS)', 'POS Screen')}
+            {t('نقطة البيع (POS)', 'POS')}
           </button>
           <button
             type="button"
@@ -514,13 +643,13 @@ export function CreateInvoicePage({ onSelectTab }) {
       </div>
 
       {/* =====================================================================
-          CARD 1: Customer, Pay Term, Sale Date, Status, Invoice Scheme, Attach
+          1. COMPACT INVOICE HEADER (Primary Fields Always Visible + Dynamic Extra Options)
          ===================================================================== */}
-      <div className="bg-white rounded-2xl p-5 border-t-3 border-t-emerald-500 border border-slate-200/80 shadow-xs space-y-4 text-xs">
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Customer with + Quick Add */}
-          <div className="sm:col-span-2 lg:col-span-1">
-            <label className="block font-extrabold text-slate-700 mb-1.5">
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border-t-3 border-t-emerald-500 border border-slate-200/80 shadow-xs space-y-3 text-xs">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* Customer + Quick Add */}
+          <div>
+            <label className="block font-extrabold text-slate-700 mb-1">
               {t('العميل:*', 'Customer:*')}
             </label>
             <div className="flex">
@@ -537,7 +666,7 @@ export function CreateInvoicePage({ onSelectTab }) {
                 }}
                 className="w-full px-2.5 py-2 border border-slate-200 font-bold text-slate-800 outline-none focus:border-emerald-500"
               >
-                <option value="walk-in">{t('عميل نقدي (Walk-In Customer)', 'Walk-In Customer')}</option>
+                <option value="walk-in">{t('عميل نقدي (Walk-In)', 'Walk-In Customer')}</option>
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} {c.phone ? `(${c.phone})` : ''}
@@ -553,55 +682,17 @@ export function CreateInvoicePage({ onSelectTab }) {
                 <UserPlus className="w-4 h-4" />
               </button>
             </div>
-            {/* Customer Billing/Shipping Address Preview like Cash Cloud */}
-            <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-[11px] text-slate-600 space-y-0.5">
-              <div>
-                <span className="font-extrabold text-slate-700">{t('عنوان الفوترة: ', 'Billing Address: ')}</span>
-                <span>{selectedCustomer?.address || t('عميل نقدي افتراضي', 'Walk-In Customer')}</span>
+            {selectedCustomer && (
+              <div className="mt-1 text-[11px] text-slate-500 flex flex-wrap gap-2">
+                {selectedCustomer.phone && <span className="font-mono">📞 {selectedCustomer.phone}</span>}
+                {selectedCustomer.address && <span>📍 {selectedCustomer.address}</span>}
               </div>
-              {selectedCustomer?.phone && (
-                <div>
-                  <span className="font-extrabold text-slate-700">{t('الهاتف: ', 'Phone: ')}</span>
-                  <span className="font-mono">{selectedCustomer.phone}</span>
-                </div>
-              )}
-              {selectedCustomer && Number(selectedCustomer.balance || 0) !== 0 && (
-                <div className="text-emerald-700 font-extrabold">
-                  {t('الرصيد الحالي: ', 'Balance: ')} {formatMoney(selectedCustomer.balance)}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Pay Term (Number + Days/Months) */}
-          <div>
-            <label className="flex items-center gap-1 font-extrabold text-slate-700 mb-1.5">
-              <span>{t('مدة الدفع:', 'Pay term:')}</span>
-              <Info className="w-3.5 h-3.5 text-sky-500" title={t('فترة السماح للدفع الآجل', 'Credit payment term')} />
-            </label>
-            <div className="flex">
-              <input
-                type="number"
-                min="0"
-                value={payTermNumber}
-                onChange={(e) => setPayTermNumber(e.target.value)}
-                placeholder={t('مدة الدفع', 'Pay term')}
-                className="w-1/2 px-2.5 py-2 border border-slate-200 rounded-s-xl outline-none focus:border-emerald-500 font-bold"
-              />
-              <select
-                value={payTermType}
-                onChange={(e) => setPayTermType(e.target.value)}
-                className="w-1/2 px-2 py-2 border border-s-0 border-slate-200 rounded-e-xl bg-slate-50 font-bold text-slate-700 outline-none"
-              >
-                <option value="days">{t('أيام', 'Days')}</option>
-                <option value="months">{t('أشهر', 'Months')}</option>
-              </select>
-            </div>
+            )}
           </div>
 
           {/* Sale Date & Time */}
           <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
+            <label className="block font-extrabold text-slate-700 mb-1">
               {t('تاريخ البيع:*', 'Sale Date:*')}
             </label>
             <input
@@ -614,7 +705,7 @@ export function CreateInvoicePage({ onSelectTab }) {
 
           {/* Status */}
           <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
+            <label className="block font-extrabold text-slate-700 mb-1">
               {t('الحالة:*', 'Status:*')}
             </label>
             <select
@@ -628,159 +719,117 @@ export function CreateInvoicePage({ onSelectTab }) {
               <option value="proforma">{t('فاتورة مبدئية (Proforma)', 'Proforma')}</option>
             </select>
           </div>
-        </div>
 
-        {/* Row 2: Invoice Scheme, Invoice No, Price Group, Attach Document */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
+          {/* Pay Term + Toggle Extra Header Button */}
           <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('نظام ترقيم الفاتورة:', 'Invoice Scheme:')}
-            </label>
-            <select
-              value={invoiceScheme}
-              onChange={(e) => setInvoiceScheme(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-emerald-500"
-            >
-              <option value="default">{t('افتراضي (INV-XXXX)', 'Default (INV-XXXX)')}</option>
-              <option value="tax">{t('فاتورة ضريبية (TAX-XXXX)', 'Tax Invoice (TAX-XXXX)')}</option>
-              <option value="wholesale">{t('مبيعات جملة (WH-XXXX)', 'Wholesale (WH-XXXX)')}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('رقم الفاتورة:', 'Invoice No.:')}
-            </label>
-            <input
-              type="text"
-              value={invoiceNoManual}
-              onChange={(e) => setInvoiceNoManual(e.target.value)}
-              placeholder={t('اتركه فارغاً للتوليد التلقائي', 'Keep blank to auto generate')}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono outline-none focus:border-emerald-500"
-            />
-          </div>
-
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('مجموعة أسعار البيع:', 'Selling Price Group:')}
-            </label>
-            <select
-              value={priceGroup}
-              onChange={(e) => setPriceGroup(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-emerald-500"
-            >
-              <option value="default">{t('سعر البيع الافتراضي', 'Default Selling Price')}</option>
-              <option value="wholesale">{t('سعر الجملة (-10%)', 'Wholesale (-10%)')}</option>
-              <option value="vip">{t('عملاء VIP (-5%)', 'VIP (-5%)')}</option>
-              <option value="distributor">{t('الموزعين (-15%)', 'Distributor (-15%)')}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('إرفاق وثيقة:', 'Attach Document:')}
-            </label>
-            <label className="w-full px-3 py-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 flex items-center justify-between gap-2 cursor-pointer">
-              <span className="truncate text-slate-600 font-bold">
-                {attachDocName || t('اختر ملف (PDF / صورة)...', 'Choose file (PDF / Image)...')}
-              </span>
-              <Paperclip className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div className="flex items-center justify-between mb-1">
+              <label className="flex items-center gap-1 font-extrabold text-slate-700">
+                <span>{t('مدة الدفع:', 'Pay term:')}</span>
+                <Info className="w-3 h-3 text-sky-500" />
+              </label>
+              <button
+                type="button"
+                onClick={() => toggleSection('extraHeader')}
+                className="text-[11px] font-extrabold text-emerald-600 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                {openSections.extraHeader ? t('إخفاء الخيارات', 'Hide options') : t('خيارات إضافية', 'More options')}
+              </button>
+            </div>
+            <div className="flex">
               <input
-                type="file"
-                className="hidden"
-                onChange={(e) => setAttachDocName(e.target.files?.[0]?.name || '')}
+                type="number"
+                min="0"
+                value={payTermNumber}
+                onChange={(e) => setPayTermNumber(e.target.value)}
+                placeholder={t('المدة', 'Term')}
+                className="w-1/2 px-2.5 py-2 border border-slate-200 rounded-s-xl outline-none focus:border-emerald-500 font-bold"
               />
-            </label>
-            <p className="text-[10px] text-slate-400 mt-1">{t('أقصى حجم للملف: 5MB', 'Max File size: 5MB')}</p>
+              <select
+                value={payTermType}
+                onChange={(e) => setPayTermType(e.target.value)}
+                className="w-1/2 px-2 py-2 border border-s-0 border-slate-200 rounded-e-xl bg-slate-50 font-bold text-slate-700 outline-none"
+              >
+                <option value="days">{t('أيام', 'Days')}</option>
+                <option value="months">{t('أشهر', 'Months')}</option>
+              </select>
+            </div>
           </div>
         </div>
 
-        {/* Row 3: Commission Agent, Invoice Layout, Recurring Subscription Checkbox */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-slate-100 items-end">
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('مندوب المبيعات / وكيل العمولة:', 'Sales Commission Agent:')}
-            </label>
-            <select
-              value={commissionAgent}
-              onChange={(e) => setCommissionAgent(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-emerald-500"
-            >
-              <option value="">{t('— بدون مندوب —', '— None —')}</option>
-              {(staffMembers || []).map((st) => (
-                <option key={st.id} value={st.name || st.email}>
-                  {st.name || st.email}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('تصميم / تخطيط الفاتورة:', 'Invoice Layout:')}
-            </label>
-            <select
-              value={invoiceLayout}
-              onChange={(e) => setInvoiceLayout(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-emerald-500"
-            >
-              <option value="Slim Thermal 80mm">{t('حراري 80mm (افتراضي)', 'Thermal 80mm (Default)')}</option>
-              <option value="Slim Thermal 58mm">{t('حراري 58mm', 'Thermal 58mm')}</option>
-              <option value="Classic A4 Tax Invoice">{t('فاتورة ضريبية A4', 'Classic A4 Tax Invoice')}</option>
-              <option value="ZATCA Phase 2 QR">{t('فاتورة إلكترونية QR', 'ZATCA / E-Invoice QR')}</option>
-            </select>
-          </div>
-
-          <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pb-1">
-            <label className="flex items-center gap-2 font-extrabold text-slate-700 cursor-pointer select-none">
+        {/* Dynamic Collapsible Extra Header Fields */}
+        {openSections.extraHeader && (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3 border-t border-slate-100 animate-fadeIn">
+            <div>
+              <label className="block font-extrabold text-slate-600 mb-1">{t('نظام الترقيم:', 'Scheme:')}</label>
+              <select
+                value={invoiceScheme}
+                onChange={(e) => setInvoiceScheme(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="default">{t('افتراضي (INV)', 'Default')}</option>
+                <option value="tax">{t('ضريبية (TAX)', 'Tax')}</option>
+                <option value="wholesale">{t('جملة (WH)', 'Wholesale')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-600 mb-1">{t('رقم الفاتورة:', 'Invoice No.:')}</label>
               <input
-                type="checkbox"
-                checked={isRecurring}
-                onChange={(e) => setIsRecurring(e.target.checked)}
-                className="w-4 h-4 rounded accent-emerald-600"
+                value={invoiceNoManual}
+                onChange={(e) => setInvoiceNoManual(e.target.value)}
+                placeholder={t('تلقائي إذا ترك فارغاً', 'Auto if blank')}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-mono"
               />
-              <Repeat className="w-4 h-4 text-emerald-600" />
-              <span>{t('اشتراك متكرر (فاتورة دورية)؟', 'Subscribe? (Recurring Invoice)')}</span>
-            </label>
-
-            {isRecurring && (
-              <div className="flex items-center gap-2">
-                <span className="text-slate-500 font-bold">{t('كل:', 'Every:')}</span>
-                <input
-                  type="number"
-                  min="1"
-                  value={recurInterval}
-                  onChange={(e) => setRecurInterval(e.target.value)}
-                  className="w-16 px-2 py-1.5 rounded-lg border border-emerald-300 font-bold text-center"
-                />
-                <select
-                  value={recurIntervalType}
-                  onChange={(e) => setRecurIntervalType(e.target.value)}
-                  className="px-2 py-1.5 rounded-lg border border-emerald-300 font-bold"
-                >
-                  <option value="days">{t('أيام', 'Days')}</option>
-                  <option value="months">{t('أشهر', 'Months')}</option>
-                  <option value="years">{t('سنوات', 'Years')}</option>
-                </select>
-                <input
-                  type="number"
-                  min="1"
-                  value={recurRepetitions}
-                  onChange={(e) => setRecurRepetitions(e.target.value)}
-                  placeholder={t('عدد التكرارات', 'Repetitions')}
-                  className="w-24 px-2 py-1.5 rounded-lg border border-emerald-300 font-bold"
-                />
-              </div>
-            )}
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-600 mb-1">{t('مجموعة الأسعار:', 'Price Group:')}</label>
+              <select
+                value={priceGroup}
+                onChange={(e) => setPriceGroup(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="default">{t('سعر البيع الافتراضي', 'Default Price')}</option>
+                <option value="wholesale">{t('سعر الجملة (-10%)', 'Wholesale (-10%)')}</option>
+                <option value="vip">{t('عملاء VIP (-5%)', 'VIP (-5%)')}</option>
+                <option value="distributor">{t('الموزعين (-15%)', 'Distributor (-15%)')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-600 mb-1">{t('مندوب المبيعات:', 'Commission Agent:')}</label>
+              <select
+                value={commissionAgent}
+                onChange={(e) => setCommissionAgent(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="">{t('— بدون مندوب —', '— None —')}</option>
+                {(staffMembers || []).map((st) => (
+                  <option key={st.id} value={st.name || st.email}>
+                    {st.name || st.email}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-600 mb-1">{t('تخطيط الفاتورة:', 'Layout:')}</label>
+              <select
+                value={invoiceLayout}
+                onChange={(e) => setInvoiceLayout(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="Slim Thermal 80mm">{t('حراري 80mm', 'Thermal 80mm')}</option>
+                <option value="Slim Thermal 58mm">{t('حراري 58mm', 'Thermal 58mm')}</option>
+                <option value="Classic A4 Tax Invoice">{t('كلاسيك A4 ضريبي', 'Classic A4')}</option>
+                <option value="ZATCA Phase 2 QR">{t('إلكترونية QR', 'E-Invoice QR')}</option>
+              </select>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* =====================================================================
-          CARD 2: Product Search Bar (+ Quick Add) & 10-Column Line-Items Table
+          2. PRODUCT SEARCH & 10-COLUMN LINE ITEMS TABLE (Main Center Focus)
          ===================================================================== */}
-      <div className="bg-white rounded-2xl p-5 border-t-3 border-t-blue-500 border border-slate-200/80 shadow-xs space-y-4">
-        {/* Centered Search Bar with Barcode Icon & + Quick Add Product */}
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border-t-3 border-t-blue-500 border border-slate-200/80 shadow-xs space-y-3.5">
         <div className="max-w-2xl mx-auto">
           <div className="relative flex">
             <span className="px-3.5 flex items-center justify-center bg-slate-100 border border-e-0 border-slate-300 rounded-s-xl text-slate-600">
@@ -819,7 +868,7 @@ export function CreateInvoicePage({ onSelectTab }) {
                       <span className="font-extrabold text-slate-800">{p.name}</span>
                       <span className="text-slate-400 font-mono ms-2">({p.sku || 'SKU'})</span>
                       <span className="ms-2 px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
-                        {t('المتاح:', 'Stock:')} {p.stock ?? 0}
+                        {t('متاح:', 'Stock:')} {p.stock ?? 0}
                       </span>
                     </div>
                     <span className="font-black text-blue-600">{formatMoney(getPriceForGroup(p.salePrice))}</span>
@@ -829,9 +878,8 @@ export function CreateInvoicePage({ onSelectTab }) {
             )}
           </div>
 
-          {/* Quick-add pills for existing products */}
           {products.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-1.5 mt-2.5">
+            <div className="flex flex-wrap justify-center gap-1.5 mt-2">
               {products.slice(0, 7).map((p) => (
                 <button
                   key={p.id}
@@ -846,21 +894,20 @@ export function CreateInvoicePage({ onSelectTab }) {
           )}
         </div>
 
-        {/* Exact Cash Cloud 10-Column Sales Line-Items Table */}
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-xs">
             <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
               <tr>
-                <th className="px-2.5 py-3 text-center w-9">#</th>
-                <th className="px-2.5 py-3 text-start min-w-[200px]">{t('المنتج', 'Product')}</th>
-                <th className="px-2.5 py-3 text-start min-w-[110px]">{t('المخزن', 'Warehouse')}</th>
-                <th className="px-2.5 py-3 text-center min-w-[120px]">{t('الكمية', 'Quantity')}</th>
-                <th className="px-2.5 py-3 text-center min-w-[100px]">{t('سعر الوحدة', 'Unit Price')}</th>
-                <th className="px-2.5 py-3 text-center min-w-[115px]">{t('الخصم', 'Discount')}</th>
-                <th className="px-2.5 py-3 text-center min-w-[95px]">{t('الضريبة', 'Tax')}</th>
-                <th className="px-2.5 py-3 text-end min-w-[110px]">{t('السعر شامل الضريبة', 'Price inc. tax')}</th>
-                <th className="px-2.5 py-3 text-end min-w-[110px]">{t('المجموع', 'Subtotal')}</th>
-                <th className="px-2.5 py-3 text-center w-10">
+                <th className="px-2 py-2.5 text-center w-8">#</th>
+                <th className="px-2.5 py-2.5 text-start min-w-[190px]">{t('المنتج', 'Product')}</th>
+                <th className="px-2 py-2.5 text-start min-w-[100px]">{t('المخزن', 'Warehouse')}</th>
+                <th className="px-2 py-2.5 text-center min-w-[115px]">{t('الكمية', 'Qty')}</th>
+                <th className="px-2 py-2.5 text-center min-w-[95px]">{t('سعر الوحدة', 'Unit Price')}</th>
+                <th className="px-2 py-2.5 text-center min-w-[110px]">{t('الخصم', 'Discount')}</th>
+                <th className="px-2 py-2.5 text-center min-w-[90px]">{t('الضريبة', 'Tax')}</th>
+                <th className="px-2 py-2.5 text-end min-w-[100px]">{t('شامل الضريبة', 'Inc. Tax')}</th>
+                <th className="px-2.5 py-2.5 text-end min-w-[100px]">{t('المجموع', 'Subtotal')}</th>
+                <th className="px-2 py-2.5 text-center w-9">
                   <Trash2 className="w-3.5 h-3.5 mx-auto text-slate-400" />
                 </th>
               </tr>
@@ -868,10 +915,10 @@ export function CreateInvoicePage({ onSelectTab }) {
             <tbody className="divide-y divide-slate-100">
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-10 text-center text-slate-400 font-bold">
+                  <td colSpan={10} className="p-8 text-center text-slate-400 font-bold">
                     {t(
-                      'لا توجد أصناف بعد — ابحث بالاسم أو الباركود أعلاه أو اضغط (+ منتج جديد) لإضافة صنف للفاتورة',
-                      'No items yet — search by name or barcode above or click (+ New) to add a product'
+                      'ابحث عن منتج بالاسم أو الباركود أعلاه أو اضغط (+ منتج جديد) لإضافته إلى الفاتورة',
+                      'Search product by name/barcode above or click (+ New) to add to invoice'
                     )}
                   </td>
                 </tr>
@@ -879,23 +926,35 @@ export function CreateInvoicePage({ onSelectTab }) {
                 items.map((row, idx) => {
                   const computed = calcRow(row);
                   return (
-                    <tr key={`${row.productId}-${idx}`} className="hover:bg-slate-50/70 align-top">
-                      <td className="px-2.5 py-3 text-center font-mono text-slate-400 font-bold">{idx + 1}</td>
-                      <td className="px-2.5 py-2.5 space-y-1">
-                        <div className="font-extrabold text-slate-900">
-                          {row.name}{' '}
-                          {row.sku && <span className="text-[10px] text-slate-400 font-mono">({row.sku})</span>}
+                    <tr key={`${row.productId}-${idx}`} className="hover:bg-slate-50/70">
+                      <td className="px-2 py-2.5 text-center font-mono text-slate-400 font-bold">{idx + 1}</td>
+                      <td className="px-2.5 py-2 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-slate-900">
+                            {row.name}{' '}
+                            {row.sku && <span className="text-[10px] text-slate-400 font-mono">({row.sku})</span>}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateRow(idx, { showNote: !row.showNote })}
+                            title={t('إضافة وصف / سيريال', 'Add note / serial')}
+                            className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer shrink-0"
+                          >
+                            {row.showNote ? t('إخفاء', 'Hide') : t('+ وصف', '+ Note')}
+                          </button>
                         </div>
-                        <input
-                          type="text"
-                          value={row.lineNote}
-                          onChange={(e) => updateRow(idx, { lineNote: e.target.value })}
-                          placeholder={t('إضافة وصف / سيريال / IMEI...', 'Add description / IMEI / Serial...')}
-                          className="w-full px-2 py-1 rounded-lg border border-slate-200 text-[11px] text-slate-600 bg-slate-50 focus:bg-white outline-none"
-                        />
+                        {row.showNote && (
+                          <input
+                            type="text"
+                            value={row.lineNote}
+                            onChange={(e) => updateRow(idx, { lineNote: e.target.value })}
+                            placeholder={t('وصف / سيريال / IMEI...', 'Description / IMEI / Serial...')}
+                            className="w-full px-2 py-1 rounded-lg border border-slate-200 text-[11px] bg-slate-50 focus:bg-white outline-none"
+                          />
+                        )}
                       </td>
-                      <td className="px-2.5 py-3 text-slate-600 font-bold">{row.warehouse}</td>
-                      <td className="px-2.5 py-2.5">
+                      <td className="px-2 py-2.5 text-slate-600 font-bold">{row.warehouse}</td>
+                      <td className="px-2 py-2">
                         <div className="flex items-center justify-center">
                           <button
                             type="button"
@@ -910,7 +969,7 @@ export function CreateInvoicePage({ onSelectTab }) {
                             step="any"
                             value={row.qty}
                             onChange={(e) => updateRow(idx, { qty: Math.max(0.1, Number(e.target.value)) })}
-                            className="w-14 py-1 border-y border-slate-200 text-center font-extrabold outline-none"
+                            className="w-12 py-1 border-y border-slate-200 text-center font-extrabold outline-none"
                           />
                           <button
                             type="button"
@@ -920,21 +979,18 @@ export function CreateInvoicePage({ onSelectTab }) {
                             <Plus className="w-3 h-3" />
                           </button>
                         </div>
-                        <div className="text-[10px] text-center text-slate-400 mt-1">
-                          {row.unit} • {t('متاح:', 'Avail:')} {row.availableStock}
-                        </div>
                       </td>
-                      <td className="px-2.5 py-2.5 text-center">
+                      <td className="px-2 py-2 text-center">
                         <input
                           type="number"
                           min="0"
                           step="any"
                           value={row.price}
                           onChange={(e) => updateRow(idx, { price: Number(e.target.value) })}
-                          className="w-24 px-2 py-1.5 rounded-lg border border-slate-200 text-center font-extrabold outline-none focus:border-blue-500"
+                          className="w-22 px-2 py-1.5 rounded-lg border border-slate-200 text-center font-extrabold outline-none focus:border-blue-500"
                         />
                       </td>
-                      <td className="px-2.5 py-2.5 text-center">
+                      <td className="px-2 py-2 text-center">
                         <div className="flex items-center justify-center">
                           <input
                             type="number"
@@ -942,7 +998,7 @@ export function CreateInvoicePage({ onSelectTab }) {
                             step="any"
                             value={row.lineDiscount}
                             onChange={(e) => updateRow(idx, { lineDiscount: Number(e.target.value) })}
-                            className="w-16 px-1.5 py-1.5 rounded-s-lg border border-slate-200 text-center font-bold outline-none"
+                            className="w-14 px-1.5 py-1.5 rounded-s-lg border border-slate-200 text-center font-bold outline-none"
                           />
                           <button
                             type="button"
@@ -953,29 +1009,29 @@ export function CreateInvoicePage({ onSelectTab }) {
                             }
                             className="px-2 py-1.5 rounded-e-lg border border-s-0 border-slate-200 bg-slate-100 hover:bg-slate-200 font-black text-[11px] cursor-pointer"
                           >
-                            {row.lineDiscountType === 'percentage' ? '%' : t('قيمة', '$')}
+                            {row.lineDiscountType === 'percentage' ? '%' : '$'}
                           </button>
                         </div>
                       </td>
-                      <td className="px-2.5 py-2.5 text-center">
+                      <td className="px-2 py-2 text-center">
                         <select
                           value={row.lineTaxRate}
                           onChange={(e) => updateRow(idx, { lineTaxRate: Number(e.target.value) })}
-                          className="w-22 px-1.5 py-1.5 rounded-lg border border-slate-200 font-bold text-[11px] outline-none"
+                          className="w-20 px-1 py-1.5 rounded-lg border border-slate-200 font-bold text-[11px] outline-none"
                         >
-                          <option value={0}>{t('بدون (0%)', 'None (0%)')}</option>
+                          <option value={0}>0%</option>
                           <option value={5}>5%</option>
-                          <option value={14}>VAT 14%</option>
-                          <option value={15}>VAT 15%</option>
+                          <option value={14}>14%</option>
+                          <option value={15}>15%</option>
                         </select>
                       </td>
-                      <td className="px-2.5 py-3 text-end font-bold text-slate-700">
+                      <td className="px-2 py-2.5 text-end font-bold text-slate-700">
                         {formatMoney(computed.incTaxUnit)}
                       </td>
-                      <td className="px-2.5 py-3 text-end font-black text-blue-700">
+                      <td className="px-2.5 py-2.5 text-end font-black text-blue-700">
                         {formatMoney(computed.subtotal)}
                       </td>
-                      <td className="px-2.5 py-3 text-center">
+                      <td className="px-2 py-2.5 text-center">
                         <button
                           type="button"
                           onClick={() => setItems((p) => p.filter((_, i) => i !== idx))}
@@ -992,254 +1048,207 @@ export function CreateInvoicePage({ onSelectTab }) {
           </table>
         </div>
 
-        {/* Table Footer Bar (Exact Cash Cloud: Items Count + Net Total Amount) */}
-        <div className="flex flex-wrap items-center justify-end gap-6 pt-2 border-t border-slate-100 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-slate-500">{t('الأصناف:', 'Items:')}</span>
-            <span className="px-2.5 py-1 rounded-lg bg-slate-100 font-black text-slate-900">
-              {items.length} ({t('الكمية:', 'Qty:')} {totalQty})
+        {/* Compact Table Footer Summary */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="px-3 py-1 rounded-lg bg-slate-100 font-extrabold text-slate-700">
+              {t('الأصناف:', 'Items:')} {items.length} | {t('الكمية:', 'Qty:')} {totalQty}
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="font-bold text-slate-500">{t('المجموع:', 'Total:')}</span>
+            <span className="font-bold text-slate-500">{t('مجموع الأصناف:', 'Items Subtotal:')}</span>
             <span className="text-base font-black text-blue-700">{formatMoney(itemsSubtotal)}</span>
           </div>
         </div>
       </div>
 
       {/* =====================================================================
-          CARD 3: Discount, Order Tax & Sell Note (Exact Cash Cloud Box 3)
+          3. DYNAMIC SECTION TOGGLE BUTTONS BAR (Open Only What You Need!)
          ===================================================================== */}
-      <div className="bg-white rounded-2xl p-5 border-t-3 border-t-amber-500 border border-slate-200/80 shadow-xs space-y-4 text-xs">
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('نوع الخصم:*', 'Discount Type:*')}
-            </label>
-            <select
-              value={discountType}
-              onChange={(e) => setDiscountType(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-800 outline-none focus:border-amber-500"
-            >
-              <option value="percentage">{t('نسبة مئوية (%)', 'Percentage (%)')}</option>
-              <option value="fixed">{t('مبلغ ثابت', 'Fixed')}</option>
-            </select>
-          </div>
+      <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs space-y-2">
+        <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-500 px-1">
+          <span>{t('الأقسام الإضافية (اضغط لفتح أو إغلاق أي قسم ديناميكياً حسب الحاجة):', 'Dynamic Sections (Click to open/close any section on demand):')}</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {sectionButtons.map((sec) => {
+            const Icon = sec.icon;
+            const isOpen = openSections[sec.key];
+            return (
+              <button
+                key={sec.key}
+                type="button"
+                onClick={() => toggleSection(sec.key)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 border transition cursor-pointer ${
+                  isOpen
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                    : sec.active
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{sec.label}</span>
+                {sec.badge && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+                      isOpen ? 'bg-white/20 text-white' : 'bg-white text-emerald-700'
+                    }`}
+                  >
+                    {sec.badge}
+                  </span>
+                )}
+                {isOpen ? <ChevronUp className="w-3.5 h-3.5 opacity-80" /> : <ChevronDown className="w-3.5 h-3.5 opacity-60" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('مقدار الخصم:*', 'Discount Amount:*')}
-            </label>
-            <div className="flex">
-              <span className="px-2.5 flex items-center justify-center bg-slate-100 border border-e-0 border-slate-200 rounded-s-xl text-slate-500">
-                <Percent className="w-3.5 h-3.5" />
-              </span>
+      {/* =====================================================================
+          DYNAMIC SECTION: Discount & Order Tax
+         ===================================================================== */}
+      {openSections.discountTax && (
+        <div className="bg-white rounded-2xl p-5 border-t-3 border-t-amber-500 border border-slate-200/80 shadow-xs space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+              <Percent className="w-4 h-4 text-amber-600" />
+              {t('الخصم العام وضريبة الطلب', 'Order Discount & Tax')}
+            </h3>
+            <button type="button" onClick={() => toggleSection('discountTax')} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('نوع الخصم:', 'Discount Type:')}</label>
+              <select
+                value={discountType}
+                onChange={(e) => setDiscountType(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="percentage">{t('نسبة مئوية (%)', 'Percentage (%)')}</option>
+                <option value="fixed">{t('مبلغ ثابت', 'Fixed')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('مقدار الخصم:', 'Discount Amount:')}</label>
               <input
                 type="number"
                 min="0"
                 step="any"
                 value={discountVal}
                 onChange={(e) => setDiscountVal(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-200 rounded-e-xl font-extrabold outline-none focus:border-amber-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-extrabold"
               />
             </div>
-          </div>
-
-          <div className="p-2.5 rounded-xl bg-rose-50/70 border border-rose-100 flex items-center justify-between">
-            <span className="font-bold text-rose-700">{t('الخصم (-):', 'Discount (-):')}</span>
-            <span className="font-black text-rose-700 text-sm">-{formatMoney(orderDiscountAmount)}</span>
-          </div>
-
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('ضريبة الطلب:*', 'Order Tax:*')}
-            </label>
-            <div className="flex items-center gap-2">
-              <select
-                value={orderTaxRate}
-                onChange={(e) => setOrderTaxRate(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-800 outline-none focus:border-amber-500"
-              >
-                <option value={0}>{t('لا يوجد (0%)', 'None (0%)')}</option>
-                <option value={5}>{t('ضريبة 5%', 'VAT 5%')}</option>
-                <option value={14}>{t('ضريبة القيمة المضافة 14%', 'VAT 14%')}</option>
-                <option value={15}>{t('ضريبة القيمة المضافة 15%', 'VAT 15%')}</option>
-              </select>
-              <span className="px-2.5 py-2 rounded-xl bg-slate-100 font-black text-slate-700 whitespace-nowrap">
-                +{formatMoney(orderTaxAmount)}
-              </span>
+            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-between">
+              <span className="font-bold text-rose-700">{t('قيمة الخصم:', 'Discount:')}</span>
+              <span className="font-black text-rose-700">-{formatMoney(orderDiscountAmount)}</span>
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('ضريبة الطلب:', 'Order Tax:')}</label>
+              <div className="flex items-center gap-2">
+                <select
+                  value={orderTaxRate}
+                  onChange={(e) => setOrderTaxRate(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value={0}>{t('بدون (0%)', 'None (0%)')}</option>
+                  <option value={5}>5%</option>
+                  <option value={14}>VAT 14%</option>
+                  <option value={15}>VAT 15%</option>
+                </select>
+                <span className="px-2.5 py-2 rounded-xl bg-slate-100 font-black whitespace-nowrap">
+                  +{formatMoney(orderTaxAmount)}
+                </span>
+              </div>
             </div>
           </div>
         </div>
-
-        <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('ملاحظة البيع (تظهر في الفاتورة للعميل):', 'Sell Note:')}
-            </label>
-            <textarea
-              rows={2}
-              value={sellNote}
-              onChange={(e) => setSellNote(e.target.value)}
-              placeholder={t('أضف أي ملاحظات للعميل أو شروط الضمان والاسترجاع...', 'Add customer note or terms...')}
-              className="w-full p-2.5 rounded-xl border border-slate-200 outline-none focus:border-amber-500"
-            />
-          </div>
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('ملاحظة الموظفين (داخلية لا تظهر للعميل):', 'Staff Note (Internal):')}
-            </label>
-            <textarea
-              rows={2}
-              value={staffNote}
-              onChange={(e) => setStaffNote(e.target.value)}
-              placeholder={t('ملاحظات داخلية للمحاسب أو المخزن...', 'Internal staff note...')}
-              className="w-full p-2.5 rounded-xl border border-slate-200 outline-none focus:border-amber-500"
-            />
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* =====================================================================
-          CARD 4: Shipping Details & Collapsible Additional Expenses + Total Payable
+          DYNAMIC SECTION: Shipping Details
          ===================================================================== */}
-      <div className="bg-white rounded-2xl p-5 border-t-3 border-t-indigo-500 border border-slate-200/80 shadow-xs space-y-4 text-xs">
-        <div className="flex items-center justify-between">
-          <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
-            <Truck className="w-4 h-4 text-indigo-600" />
-            {t('تفاصيل الشحن والتوصيل والمصاريف الإضافية', 'Shipping Details & Additional Expenses')}
-          </h3>
-        </div>
-
-        <div className="grid sm:grid-cols-3 gap-4">
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('تفاصيل الشحن:', 'Shipping Details:')}
-            </label>
-            <textarea
-              rows={2}
-              value={shippingDetails}
-              onChange={(e) => setShippingDetails(e.target.value)}
-              placeholder={t('شركة الشحن / رقم البوليصة...', 'Shipping details...')}
-              className="w-full p-2.5 rounded-xl border border-slate-200 outline-none focus:border-indigo-500"
-            />
+      {openSections.shipping && (
+        <div className="bg-white rounded-2xl p-5 border-t-3 border-t-indigo-500 border border-slate-200/80 shadow-xs space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+              <Truck className="w-4 h-4 text-indigo-600" />
+              {t('تفاصيل الشحن والتوصيل', 'Shipping Details')}
+            </h3>
+            <button type="button" onClick={() => toggleSection('shipping')} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
           </div>
-
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('عنوان الشحن:', 'Shipping Address:')}
-            </label>
-            <textarea
-              rows={2}
-              value={shippingAddress}
-              onChange={(e) => setShippingAddress(e.target.value)}
-              placeholder={t('العنوان التفصيلي للتوصيل...', 'Shipping address...')}
-              className="w-full p-2.5 rounded-xl border border-slate-200 outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('مصاريف الشحن (+):', 'Shipping Charges (+):')}
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={shippingCharges}
-              onChange={(e) => setShippingCharges(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-extrabold outline-none focus:border-indigo-500"
-            />
-          </div>
-        </div>
-
-        <div className="grid sm:grid-cols-3 gap-4">
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('حالة الشحن:', 'Shipping Status:')}
-            </label>
-            <select
-              value={shippingStatus}
-              onChange={(e) => setShippingStatus(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-700 outline-none focus:border-indigo-500"
-            >
-              <option value="">{t('— يرجى الاختيار —', '— Please Select —')}</option>
-              <option value="ordered">{t('تم الطلب (Ordered)', 'Ordered')}</option>
-              <option value="packed">{t('مغلفة (Packed)', 'Packed')}</option>
-              <option value="shipped">{t('تم الشحن (Shipped)', 'Shipped')}</option>
-              <option value="delivered">{t('تم التوصيل (Delivered)', 'Delivered')}</option>
-              <option value="cancelled">{t('ملغاة (Cancelled)', 'Cancelled')}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('تم التوصيل إلى:', 'Delivered To:')}
-            </label>
-            <input
-              type="text"
-              value={deliveredTo}
-              onChange={(e) => setDeliveredTo(e.target.value)}
-              placeholder={t('اسم المستلم...', 'Recipient name...')}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('مستندات الشحن:', 'Shipping Documents:')}
-            </label>
-            <label className="w-full px-3 py-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 flex items-center justify-between gap-2 cursor-pointer">
-              <span className="truncate text-slate-600 font-bold">
-                {shippingDocName || t('إرفاق بوليصة الشحن...', 'Attach shipping doc...')}
-              </span>
-              <Paperclip className="w-4 h-4 text-indigo-600 shrink-0" />
-              <input
-                type="file"
-                className="hidden"
-                onChange={(e) => setShippingDocName(e.target.files?.[0]?.name || '')}
-              />
-            </label>
-          </div>
-        </div>
-
-        {/* Collapsible "+ إضافة مصاريف إضافية" (Exact Cash Cloud 4-row Additional Expenses) */}
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setShowAdditionalExpenses((v) => !v)}
-            className="px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-extrabold flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{t('إضافة مصاريف إضافية', 'Add additional expenses')}</span>
-            {showAdditionalExpenses ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-
-          {/* Total Payable Badge */}
-          <div className="px-5 py-2.5 rounded-2xl bg-slate-900 text-white flex items-center gap-3 shadow-sm">
-            <span className="text-slate-300 font-bold">{t('إجمالي المبلغ المستحق للدفع:', 'Total Payable:')}</span>
-            <span className="text-lg font-black text-emerald-400">{formatMoney(totalPayable)}</span>
-          </div>
-        </div>
-
-        {showAdditionalExpenses && (
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-            <div className="grid grid-cols-12 gap-3 font-extrabold text-slate-600">
-              <div className="col-span-7">{t('اسم المصروف الإضافي', 'Additional expense name')}</div>
-              <div className="col-span-5">{t('القيمة', 'Amount')}</div>
+          <div className="grid sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('تفاصيل الشحن:', 'Shipping Details:')}</label>
+              <textarea rows={2} value={shippingDetails} onChange={(e) => setShippingDetails(e.target.value)} placeholder={t('شركة الشحن / رقم البوليصة...', 'Carrier / Tracking #...')} className="w-full p-2.5 rounded-xl border border-slate-200" />
             </div>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('عنوان الشحن:', 'Shipping Address:')}</label>
+              <textarea rows={2} value={shippingAddress} onChange={(e) => setShippingAddress(e.target.value)} placeholder={t('العنوان التفصيلي...', 'Delivery address...')} className="w-full p-2.5 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('مصاريف الشحن (+):', 'Shipping Charges (+):')}</label>
+              <input type="number" min="0" step="any" value={shippingCharges} onChange={(e) => setShippingCharges(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-extrabold" />
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('حالة الشحن:', 'Shipping Status:')}</label>
+              <select value={shippingStatus} onChange={(e) => setShippingStatus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                <option value="">{t('— يرجى الاختيار —', '— Select —')}</option>
+                <option value="ordered">{t('تم الطلب', 'Ordered')}</option>
+                <option value="packed">{t('مغلفة', 'Packed')}</option>
+                <option value="shipped">{t('تم الشحن', 'Shipped')}</option>
+                <option value="delivered">{t('تم التوصيل', 'Delivered')}</option>
+                <option value="cancelled">{t('ملغاة', 'Cancelled')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('تم التوصيل إلى:', 'Delivered To:')}</label>
+              <input value={deliveredTo} onChange={(e) => setDeliveredTo(e.target.value)} placeholder={t('اسم المستلم...', 'Recipient...')} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('مستندات الشحن:', 'Shipping Doc:')}</label>
+              <label className="w-full px-3 py-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex items-center justify-between cursor-pointer">
+                <span className="truncate font-bold text-slate-600">{shippingDocName || t('إرفاق بوليصة...', 'Attach file...')}</span>
+                <Paperclip className="w-4 h-4 text-indigo-600 shrink-0" />
+                <input type="file" className="hidden" onChange={(e) => setShippingDocName(e.target.files?.[0]?.name || '')} />
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          DYNAMIC SECTION: Additional Expenses (4 Rows)
+         ===================================================================== */}
+      {openSections.additionalExpenses && (
+        <div className="bg-white rounded-2xl p-5 border-t-3 border-t-purple-500 border border-slate-200/80 shadow-xs space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+              <DollarSign className="w-4 h-4 text-purple-600" />
+              {t('مصاريف إضافية على الفاتورة', 'Additional Expenses')}
+            </h3>
+            <button type="button" onClick={() => toggleSection('additionalExpenses')} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-2.5">
             {additionalExpenses.map((ex, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-3">
+              <div key={idx} className="grid grid-cols-12 gap-2">
                 <input
-                  type="text"
                   value={ex.name}
                   onChange={(e) =>
                     setAdditionalExpenses((prev) =>
                       prev.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row))
                     )
                   }
-                  placeholder={t(`مصروف إضافي ${idx + 1} (مثلاً: تركيب / تغليف)...`, `Additional expense ${idx + 1}...`)}
-                  className="col-span-7 px-3 py-1.5 rounded-lg border border-slate-200 bg-white outline-none focus:border-indigo-500"
+                  placeholder={t(`مصروف إضافي ${idx + 1} (تركيب / تغليف)...`, `Extra expense ${idx + 1}...`)}
+                  className="col-span-8 px-3 py-2 rounded-xl border border-slate-200"
                 />
                 <input
                   type="number"
@@ -1251,39 +1260,167 @@ export function CreateInvoicePage({ onSelectTab }) {
                       prev.map((row, i) => (i === idx ? { ...row, amount: Number(e.target.value) } : row))
                     )
                   }
-                  className="col-span-5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-extrabold outline-none focus:border-indigo-500"
+                  className="col-span-4 px-3 py-2 rounded-xl border border-slate-200 font-extrabold text-center"
                 />
               </div>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* =====================================================================
-          CARD 5: Add Payment (إضافة قسط / دفعة) — Exact Cash Cloud Box 5
+          DYNAMIC SECTION: Notes & Attachments
          ===================================================================== */}
-      {status === 'final' && (
-        <div className="bg-white rounded-2xl p-5 border-t-3 border-t-emerald-600 border border-slate-200/80 shadow-xs space-y-4 text-xs">
+      {openSections.notesAttach && (
+        <div className="bg-white rounded-2xl p-5 border-t-3 border-t-slate-500 border border-slate-200/80 shadow-xs space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+              <StickyNote className="w-4 h-4 text-slate-600" />
+              {t('الملاحظات وإرفاق الوثائق', 'Notes & Document Attachment')}
+            </h3>
+            <button type="button" onClick={() => toggleSection('notesAttach')} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('ملاحظة البيع (للعميل):', 'Sell Note:')}</label>
+              <textarea rows={2} value={sellNote} onChange={(e) => setSellNote(e.target.value)} placeholder={t('شروط الضمان أو ملاحظة للعميل...', 'Customer note...')} className="w-full p-2.5 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('ملاحظة الموظفين (داخلية):', 'Staff Note:')}</label>
+              <textarea rows={2} value={staffNote} onChange={(e) => setStaffNote(e.target.value)} placeholder={t('ملاحظة داخلية...', 'Internal note...')} className="w-full p-2.5 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('إرفاق وثيقة (PDF / صورة):', 'Attach Document:')}</label>
+              <label className="w-full h-[66px] px-3 py-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 flex items-center justify-between cursor-pointer">
+                <span className="truncate font-bold text-slate-600">{attachDocName || t('اختر ملف (حد أقصى 5MB)...', 'Choose file (max 5MB)...')}</span>
+                <Paperclip className="w-4 h-4 text-emerald-600 shrink-0" />
+                <input type="file" className="hidden" onChange={(e) => setAttachDocName(e.target.files?.[0]?.name || '')} />
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          DYNAMIC SECTION: Recurring Subscription
+         ===================================================================== */}
+      {openSections.recurring && (
+        <div className="bg-white rounded-2xl p-5 border-t-3 border-t-teal-500 border border-slate-200/80 shadow-xs space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <label className="flex items-center gap-2 font-black text-sm text-teal-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isRecurring}
+                onChange={(e) => setIsRecurring(e.target.checked)}
+                className="w-4 h-4 accent-teal-600"
+              />
+              <Repeat className="w-4 h-4 text-teal-600" />
+              {t('تفعيل الفاتورة كاشتراك دوري متكرر', 'Enable Recurring / Subscription Invoice')}
+            </label>
+            <button type="button" onClick={() => toggleSection('recurring')} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">{t('فترة التكرار:', 'Interval:')}</label>
+              <input type="number" min="1" value={recurInterval} onChange={(e) => { setRecurInterval(e.target.value); setIsRecurring(true); }} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">{t('الوحدة:', 'Unit:')}</label>
+              <select value={recurIntervalType} onChange={(e) => { setRecurIntervalType(e.target.value); setIsRecurring(true); }} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                <option value="days">{t('أيام', 'Days')}</option>
+                <option value="months">{t('أشهر', 'Months')}</option>
+                <option value="years">{t('سنوات', 'Years')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">{t('عدد التكرارات (اتركه فارغاً لمستمر):', 'Repetitions:')}</label>
+              <input type="number" min="1" value={recurRepetitions} onChange={(e) => { setRecurRepetitions(e.target.value); setIsRecurring(true); }} placeholder={t('غير محدود', 'Unlimited')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          DYNAMIC SECTION: Installment Plan Converter
+         ===================================================================== */}
+      {openSections.installment && (
+        <div className="bg-indigo-50/70 rounded-2xl p-5 border border-indigo-200 shadow-xs space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <label className="flex items-center gap-2 font-black text-sm text-indigo-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enableInstallment}
+                onChange={(e) => setEnableInstallment(e.target.checked)}
+                className="w-4 h-4 accent-indigo-600"
+              />
+              <CalendarClock className="w-4 h-4 text-indigo-600" />
+              {t('جدولة المتبقي كخطة تقسيط شهرية تلقائياً في قسم الأقساط', 'Auto-schedule remaining balance as monthly Installment Plan')}
+            </label>
+            <button type="button" onClick={() => toggleSection('installment')} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">{t('عدد الأقساط (شهور):', 'Months:')}</label>
+              <select
+                value={installmentMonths}
+                onChange={(e) => { setInstallmentMonths(Number(e.target.value)); setEnableInstallment(true); }}
+                className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white font-bold"
+              >
+                {[3, 6, 9, 12, 18, 24].map((m) => (
+                  <option key={m} value={m}>{m} {t('شهور', 'Months')}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">{t('نسبة الفائدة / المرابحة (%):', 'Interest %:')}</label>
+              <input
+                type="number"
+                min="0"
+                value={installmentInterest}
+                onChange={(e) => { setInstallmentInterest(e.target.value); setEnableInstallment(true); }}
+                className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white font-bold"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          DYNAMIC SECTION: Add Payment (إضافة دفعة / التحصيل)
+         ===================================================================== */}
+      {openSections.payment && status === 'final' && (
+        <div className="bg-white rounded-2xl p-5 border-t-3 border-t-emerald-600 border border-slate-200/80 shadow-xs space-y-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
             <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-emerald-600" />
               {t('إضافة قسط / دفعة', 'Add Payment')}
             </h3>
-            <div className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-extrabold">
-              {t('الرصيد المقدم (سلفة): ', 'Advance Balance: ')} {formatMoney(0)}
+            <div className="flex items-center gap-3">
+              <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-extrabold">
+                {t('سلفة العميل:', 'Advance:')} {formatMoney(0)}
+              </span>
+              <button type="button" onClick={() => toggleSection('payment')} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div>
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex items-center justify-between mb-1">
                 <label className="font-extrabold text-slate-700">{t('المبلغ:*', 'Amount:*')}</label>
                 <button
                   type="button"
                   onClick={() => setPaidAmount(String(totalPayable))}
                   className="text-[11px] font-extrabold text-emerald-600 hover:underline cursor-pointer"
                 >
-                  {t('دفع الكامل', 'Full Amount')}
+                  {t('دفع الكامل', 'Full')}
                 </button>
               </div>
               <input
@@ -1299,73 +1436,50 @@ export function CreateInvoicePage({ onSelectTab }) {
             </div>
 
             <div>
-              <label className="block font-extrabold text-slate-700 mb-1.5">
-                {t('تاريخ الدفع:*', 'Paid on:*')}
-              </label>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('تاريخ الدفع:*', 'Paid on:*')}</label>
               <input
                 type="datetime-local"
                 value={paidOn}
                 onChange={(e) => setPaidOn(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold"
               />
             </div>
 
             <div>
-              <label className="block font-extrabold text-slate-700 mb-1.5">
-                {t('طريقة الدفع:*', 'Payment Method:*')}
-              </label>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('طريقة الدفع:*', 'Method:*')}</label>
               <select
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-800 outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
               >
                 <option value="نقدي">{t('نقدي (Cash)', 'Cash')}</option>
-                <option value="بطاقة ائتمان / شبكة">{t('بطاقة ائتمان / شبكة (Card)', 'Card')}</option>
+                <option value="بطاقة ائتمان / شبكة">{t('بطاقة / شبكة (Card)', 'Card')}</option>
                 <option value="شيك">{t('شيك (Cheque)', 'Cheque')}</option>
-                <option value="تحويل بنكي">{t('تحويل بنكي (Bank Transfer)', 'Bank Transfer')}</option>
-                <option value="محفظة إلكترونية (01124158545)">
-                  {t('محفظة إلكترونية / إنستاباي (01124158545)', 'Wallet / InstaPay (01124158545)')}
-                </option>
-                <option value="آجل">{t('آجل (بدون دفعة حالياً)', 'Credit (Unpaid)')}</option>
+                <option value="تحويل بنكي">{t('تحويل بنكي', 'Bank Transfer')}</option>
+                <option value="محفظة إلكترونية (01124158545)">{t('محفظة / إنستاباي (01124158545)', 'Wallet / InstaPay')}</option>
+                <option value="آجل">{t('آجل (بدون دفعة)', 'Credit')}</option>
               </select>
             </div>
 
             <div>
-              <label className="block font-extrabold text-slate-700 mb-1.5">
-                {t('حساب الدفع:', 'Payment Account:')}
-              </label>
+              <label className="block font-extrabold text-slate-700 mb-1">{t('حساب الدفع:', 'Account:')}</label>
               <select
                 value={paymentAccount}
                 onChange={(e) => setPaymentAccount(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-800 outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
               >
-                <option value="الخزينة الرئيسية (الكاش)">{t('الخزينة الرئيسية (الكاش)', 'Main Cash Drawer')}</option>
-                <option value="الحساب البنكي الرئيسي">{t('الحساب البنكي الرئيسي', 'Main Bank Account')}</option>
-                <option value="محفظة فودافون كاش / إنستاباي">{t('محفظة فودافون كاش / إنستاباي', 'Mobile Wallet / InstaPay')}</option>
+                <option value="الخزينة الرئيسية (الكاش)">{t('الخزينة الرئيسية (الكاش)', 'Main Cash')}</option>
+                <option value="الحساب البنكي الرئيسي">{t('الحساب البنكي الرئيسي', 'Bank Account')}</option>
+                <option value="محفظة فودافون كاش / إنستاباي">{t('محفظة فودافون كاش / إنستاباي', 'Mobile Wallet')}</option>
               </select>
             </div>
           </div>
 
-          {/* Dynamic Payment Method Sub-Fields (Card / Cheque / Bank) */}
           {paymentMethod === 'بطاقة ائتمان / شبكة' && (
-            <div className="grid sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <input
-                value={cardNumber}
-                onChange={(e) => setCardNumber(e.target.value)}
-                placeholder={t('رقم البطاقة (آخر 4 أرقام)', 'Card Number')}
-                className="px-3 py-2 rounded-lg border border-slate-200 bg-white font-mono"
-              />
-              <input
-                value={cardHolder}
-                onChange={(e) => setCardHolder(e.target.value)}
-                placeholder={t('اسم حامل البطاقة', 'Card Holder Name')}
-                className="px-3 py-2 rounded-lg border border-slate-200 bg-white"
-              />
-              <select
-                value={cardType}
-                onChange={(e) => setCardType(e.target.value)}
-                className="px-3 py-2 rounded-lg border border-slate-200 bg-white font-bold"
-              >
+            <div className="grid sm:grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <input value={cardNumber} onChange={(e) => setCardNumber(e.target.value)} placeholder={t('آخر 4 أرقام للبطاقة', 'Card Number')} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono" />
+              <input value={cardHolder} onChange={(e) => setCardHolder(e.target.value)} placeholder={t('اسم حامل البطاقة', 'Card Holder')} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white" />
+              <select value={cardType} onChange={(e) => setCardType(e.target.value)} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
                 <option value="Visa">Visa</option>
                 <option value="Mastercard">Mastercard</option>
                 <option value="Meeza / Mada">Meeza / Mada</option>
@@ -1374,145 +1488,134 @@ export function CreateInvoicePage({ onSelectTab }) {
           )}
 
           {paymentMethod === 'شيك' && (
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <input
-                value={chequeNumber}
-                onChange={(e) => setChequeNumber(e.target.value)}
-                placeholder={t('رقم الشيك...', 'Cheque No....')}
-                className="w-full sm:w-72 px-3 py-2 rounded-lg border border-slate-200 bg-white font-mono"
-              />
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <input value={chequeNumber} onChange={(e) => setChequeNumber(e.target.value)} placeholder={t('رقم الشيك...', 'Cheque No....')} className="w-full sm:w-72 px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono" />
             </div>
           )}
 
           {(paymentMethod === 'تحويل بنكي' || paymentMethod.includes('محفظة')) && (
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <input
-                value={bankRefNumber}
-                onChange={(e) => setBankRefNumber(e.target.value)}
-                placeholder={t('رقم المرجع / رقم التحويل البنكي أو المحفظة...', 'Transaction / Reference No....')}
-                className="w-full sm:w-96 px-3 py-2 rounded-lg border border-slate-200 bg-white font-mono"
-              />
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <input value={bankRefNumber} onChange={(e) => setBankRefNumber(e.target.value)} placeholder={t('رقم المرجع / التحويل...', 'Reference No....')} className="w-full sm:w-96 px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono" />
             </div>
           )}
 
-          <div>
-            <label className="block font-extrabold text-slate-700 mb-1.5">
-              {t('ملاحظة الدفع:', 'Payment Note:')}
-            </label>
-            <textarea
-              rows={2}
-              value={paymentNote}
-              onChange={(e) => setPaymentNote(e.target.value)}
-              placeholder={t('ملاحظة إضافية على الدفعة...', 'Payment note...')}
-              className="w-full p-2.5 rounded-xl border border-slate-200 outline-none focus:border-emerald-500"
-            />
-          </div>
-
-          {/* Optional Auto-Installments Conversion */}
-          <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-3">
-            <label className="flex items-center gap-2 font-black text-indigo-900 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={enableInstallment}
-                onChange={(e) => setEnableInstallment(e.target.checked)}
-                className="w-4 h-4 rounded accent-indigo-600"
-              />
-              <CalendarClock className="w-4 h-4 text-indigo-600" />
-              <span>
-                {t(
-                  'جدولة المبلغ المتبقي كخطة تقسيط شهرية تلقائياً في قسم الأقساط',
-                  'Auto-create monthly Installment Plan for remaining balance'
-                )}
-              </span>
-            </label>
-            {enableInstallment && (
-              <div className="grid sm:grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">
-                    {t('عدد الأقساط (شهور)', 'Number of Months')}
-                  </label>
-                  <select
-                    value={installmentMonths}
-                    onChange={(e) => setInstallmentMonths(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white font-bold"
-                  >
-                    {[3, 6, 9, 12, 18, 24].map((m) => (
-                      <option key={m} value={m}>
-                        {m} {t('شهور', 'Months')}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">
-                    {t('نسبة الفائدة / المرابحة (%)', 'Interest / Markup %')}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={installmentInterest}
-                    onChange={(e) => setInstallmentInterest(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white font-bold"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Change Return & Balance Due Summary Bar (Exact Cash Cloud Bottom Strip) */}
-          <div className="flex flex-wrap items-center justify-end gap-6 pt-3 border-t border-slate-100">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-500">{t('الباقي للعميل:', 'Change Return:')}</span>
-              <span className="font-black text-emerald-700 text-sm">{formatMoney(changeReturn)}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-500">{t('المبلغ المتبقي (الآجل):', 'Balance Due:')}</span>
-              <span className={`font-black text-base ${balanceDue > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                {formatMoney(balanceDue)}
-              </span>
-            </div>
-          </div>
+          <input
+            value={paymentNote}
+            onChange={(e) => setPaymentNote(e.target.value)}
+            placeholder={t('ملاحظة الدفع (اختياري)...', 'Payment note (optional)...')}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200"
+          />
         </div>
       )}
 
       {/* =====================================================================
-          BOTTOM ACTION BUTTONS (Exact Cash Cloud: Save | Save & Print | Draft)
+          4. STICKY TOTALS & FULL CASH CLOUD ACTION BUTTONS BAR
          ===================================================================== */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-center sm:justify-end gap-3">
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => handleSubmit('draft')}
-          className="px-5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
-        >
-          <Receipt className="w-4 h-4" />
-          {t('حفظ كمسودة', 'Save as Draft')}
-        </button>
+      <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-lg space-y-4">
+        {/* Live Breakdown Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-3.5 text-xs">
+          <div className="flex flex-wrap items-center gap-4 text-slate-300">
+            <span>{t('المجموع:', 'Subtotal:')} <b className="text-white">{formatMoney(itemsSubtotal)}</b></span>
+            {orderDiscountAmount > 0 && (
+              <span className="text-rose-300">{t('الخصم:', 'Discount:')} <b>-{formatMoney(orderDiscountAmount)}</b></span>
+            )}
+            {orderTaxAmount > 0 && (
+              <span className="text-amber-300">{t('الضريبة:', 'Tax:')} <b>+{formatMoney(orderTaxAmount)}</b></span>
+            )}
+            {shippingNum > 0 && (
+              <span className="text-indigo-300">{t('الشحن:', 'Shipping:')} <b>+{formatMoney(shippingNum)}</b></span>
+            )}
+            {additionalExpensesTotal > 0 && (
+              <span className="text-purple-300">{t('مصاريف إضافية:', 'Extra:')} <b>+{formatMoney(additionalExpensesTotal)}</b></span>
+            )}
+          </div>
 
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => handleSubmit('save')}
-          className="px-7 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
-        >
-          <Save className="w-4 h-4" />
-          {saving ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
-        </button>
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="text-end">
+              <div className="text-[10px] text-slate-400">{t('الإجمالي المستحق', 'Total Payable')}</div>
+              <div className="text-xl font-black text-emerald-400">{formatMoney(totalPayable)}</div>
+            </div>
+            <div className="text-end">
+              <div className="text-[10px] text-slate-400">{t('المدفوع', 'Paid')}</div>
+              <div className="text-sm font-black text-sky-300">{formatMoney(effectivePaid)}</div>
+            </div>
+            <div className="text-end">
+              <div className="text-[10px] text-slate-400">
+                {changeReturn > 0 ? t('الباقي للعميل', 'Change') : t('المتبقي (آجل)', 'Balance Due')}
+              </div>
+              <div className={`text-sm font-black ${changeReturn > 0 ? 'text-emerald-300' : balanceDue > 0 ? 'text-rose-400' : 'text-emerald-300'}`}>
+                {changeReturn > 0 ? formatMoney(changeReturn) : formatMoney(balanceDue)}
+              </div>
+            </div>
+          </div>
+        </div>
 
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => handleSubmit('save_print')}
-          className="px-7 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
-        >
-          <Printer className="w-4 h-4" />
-          {t('حفظ وطباعة', 'Save and Print')}
-        </button>
+        {/* Full Action Buttons Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={resetForm}
+            className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            {t('تفريغ الفاتورة', 'Clear')}
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => handleSubmit('draft')}
+              className="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Receipt className="w-4 h-4" />
+              {t('مسودة', 'Draft')}
+            </button>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => handleSubmit('quotation')}
+              className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <FileCheck2 className="w-4 h-4" />
+              {t('عرض سعر', 'Quotation')}
+            </button>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => handleSubmit('whatsapp')}
+              className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <MessageCircle className="w-4 h-4" />
+              {t('حفظ وواتساب', 'Save & WhatsApp')}
+            </button>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => handleSubmit('save')}
+              className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? t('جاري الحفظ...', 'Saving...') : t('حفظ', 'Save')}
+            </button>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => handleSubmit('save_print')}
+              className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-4 h-4" />
+              {t('حفظ وطباعة', 'Save & Print')}
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* =====================================================================
-          QUICK ADD CUSTOMER MODAL
-         ===================================================================== */}
+      {/* QUICK ADD CUSTOMER MODAL */}
       {showQuickCustomer && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
@@ -1559,9 +1662,7 @@ export function CreateInvoicePage({ onSelectTab }) {
         </div>
       )}
 
-      {/* =====================================================================
-          QUICK ADD PRODUCT MODAL
-         ===================================================================== */}
+      {/* QUICK ADD PRODUCT MODAL */}
       {showQuickProduct && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
