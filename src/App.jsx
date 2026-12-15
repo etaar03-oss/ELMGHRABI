@@ -18,11 +18,37 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
 import { MarketplacePage } from './pages/MarketplacePage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
+import { OperationsModulesPage } from './pages/OperationsModulesPage';
+import { AdminFinanceModulesPage } from './pages/AdminFinanceModulesPage';
+
+const OPS_TABS = new Set([
+  'quotations',
+  'sell-return',
+  'shipments',
+  'discounts',
+  'stock-transfers',
+  'stock-adjustments',
+  'barcode-labels',
+  'price-update',
+  'catalog-meta',
+  'customer-groups',
+]);
+
+const ADMIN_FIN_TABS = new Set([
+  'pos-register',
+  'users',
+  'roles',
+  'activity-log',
+  'accounts-chart',
+  'vouchers',
+  'partners',
+  'branches',
+  'invoice-settings',
+]);
 
 function AppRouter() {
   const { user, authLoading, isSuperAdmin } = useApp();
-  const [publicPage, setPublicPage] = useState('login'); // 'login' | 'register' | 'landing'
-  // Default logged-in screen matches https://cashcl.com/index (Quick Access Portal)
+  const [publicPage, setPublicPage] = useState('login');
   const [activeTab, setActiveTab] = useState('index');
 
   const handleNavigate = (page, anchor) => {
@@ -58,6 +84,13 @@ function AppRouter() {
   }
 
   const renderTab = () => {
+    if (OPS_TABS.has(activeTab)) {
+      return <OperationsModulesPage mode={activeTab} onSelectTab={setActiveTab} />;
+    }
+    if (ADMIN_FIN_TABS.has(activeTab)) {
+      return <AdminFinanceModulesPage mode={activeTab} />;
+    }
+
     switch (activeTab) {
       case 'index':
         return <HomePortalPage onSelectTab={setActiveTab} />;

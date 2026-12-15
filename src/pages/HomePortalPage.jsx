@@ -72,8 +72,8 @@ export function HomePortalPage({ onSelectTab }) {
       actions: [
         { label: t('اضافة صنف', 'Add Product'), icon: PackagePlus, tab: 'products' },
         { label: t('الأصناف', 'Products'), icon: Package, tab: 'products' },
-        { label: t('نقل مخزني', 'Stock Transfer'), icon: ArrowLeftRight, tab: 'products' },
-        { label: t('ملصق باركود', 'Barcode Labels'), icon: Barcode, tab: 'products' },
+        { label: t('نقل مخزني', 'Stock Transfer'), icon: ArrowLeftRight, tab: 'stock-transfers' },
+        { label: t('ملصق باركود', 'Barcode Labels'), icon: Barcode, tab: 'barcode-labels' },
         { label: t('تقرير المخزون', 'Stock Report'), icon: ClipboardList, tab: 'reports', span: 2 },
       ],
     },
@@ -85,15 +85,15 @@ export function HomePortalPage({ onSelectTab }) {
       tileIconBg: 'bg-blue-100/80 text-blue-700',
       actions: [
         { label: t('الاعدادات', 'Settings'), icon: Settings, tab: 'settings' },
-        { label: t('سوق الإضافات', 'Marketplace'), icon: Activity, tab: 'apps' },
-        { label: t('الشيكات', 'Checks'), icon: Users, tab: 'checks' },
+        { label: t('سجل النشاط', 'Activity Log'), icon: Activity, tab: 'activity-log' },
+        { label: t('المستخدمين', 'Users'), icon: Users, tab: 'users' },
         {
-          label: isSuperAdmin ? t('لوحة المدير العام', 'Super Admin') : t('الاشتراك', 'Subscription'),
+          label: isSuperAdmin ? t('لوحة المدير العام', 'Super Admin') : t('الصلاحيات', 'Roles'),
           icon: ShieldCheck,
-          tab: isSuperAdmin ? 'superadmin' : 'subscription',
+          tab: isSuperAdmin ? 'superadmin' : 'roles',
         },
         { label: t('الربح / الخسارة', 'Profit / Loss'), icon: TrendingUp, tab: 'reports' },
-        { label: t('لوحة المتابعة', 'Analytics'), icon: Clock, tab: 'dashboard' },
+        { label: t('تقرير المناوبة', 'POS Register'), icon: Clock, tab: 'pos-register' },
       ],
     },
   ];
