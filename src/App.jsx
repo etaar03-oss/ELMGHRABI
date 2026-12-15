@@ -22,6 +22,8 @@ import { ExtendedReportsAndImportsPage } from './pages/ExtendedReportsAndImports
 import { ManagementSuitePage } from './pages/ManagementSuitePage';
 import { SystemSuitePage } from './pages/SystemSuitePage';
 import { RolesPermissionsPage } from './pages/RolesPermissionsPage';
+import { CreateInvoicePage } from './pages/CreateInvoicePage';
+import { InstallmentsPage } from './pages/InstallmentsPage';
 
 const OPS_TABS = new Set([
   'quotations',
@@ -157,6 +159,10 @@ function AppRouter() {
         return <ProductsPage />;
       case 'sales':
         return <SalesPage onSelectTab={setActiveTab} />;
+      case 'sales-create':
+        return <CreateInvoicePage onSelectTab={setActiveTab} />;
+      case 'installments':
+        return <InstallmentsPage />;
       case 'purchases':
         return <PurchasesPage />;
       case 'contacts':

@@ -31,6 +31,7 @@ import {
   Globe,
   Megaphone,
   ConciergeBell,
+  CalendarClock,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -95,7 +96,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: TrendingUp,
             label: t('المبيعات', 'Sales'),
             children: [
-              { id: 'pos', label: t('اضافة مبيعات', 'Add Sale') },
+              { id: 'sales-create', label: t('اضافة مبيعات', 'Add Sale') },
               { id: 'sales', label: t('كل المبيعات', 'All Sales') },
               { id: 'pos-register', label: t('سجل الكاشير', 'POS Register') },
               { id: 'pos', label: t('الكاشير', 'POS') },
@@ -244,6 +245,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       {
         section: t('موديولات مضافة', 'Add-on Modules'),
         items: [
+          { id: 'installments', icon: CalendarClock, label: t('إدارة التقسيط والأقساط', 'Installments') },
           { id: 'types-of-service', icon: ConciergeBell, label: t('خدمات إضافية', 'Types of Service') },
         ],
       },

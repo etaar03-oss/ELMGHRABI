@@ -51,6 +51,31 @@ function saveLocal(key, value) {
   }
 }
 
+const SEED_INSTALLMENTS = [
+  {
+    id: 'ins-1',
+    customerId: 'cnt-3',
+    customerName: 'صيدليات الشفاء المتحدة',
+    customerPhone: '201298765432',
+    invoiceNumber: 'ELM-2026-1003',
+    description: 'تقسيط أجهزة باركود ومستهلكات',
+    totalAmount: 7296,
+    downPayment: 2296,
+    interestPct: 10,
+    financedAmount: 5500,
+    months: 5,
+    monthlyAmount: 1100,
+    startDate: '2026-11-15',
+    schedule: [
+      { no: 1, dueDate: '2026-12-01', amount: 1100, status: 'paid', paidDate: '2026-12-01' },
+      { no: 2, dueDate: '2026-12-10', amount: 1100, status: 'pending', paidDate: '' },
+      { no: 3, dueDate: '2027-01-10', amount: 1100, status: 'pending', paidDate: '' },
+      { no: 4, dueDate: '2027-02-10', amount: 1100, status: 'pending', paidDate: '' },
+      { no: 5, dueDate: '2027-03-10', amount: 1100, status: 'pending', paidDate: '' },
+    ],
+  },
+];
+
 export function AppProvider({ children }) {
   const [lang, setLang] = useState(() => loadLocal('lang', 'ar'));
   const [user, setUser] = useState(null);
@@ -66,6 +91,7 @@ export function AppProvider({ children }) {
   const [expenses, setExpenses] = useState(() => loadLocal('expenses', SEED_EXPENSES));
   const [checks, setChecks] = useState(() => loadLocal('checks', SEED_CHECKS));
   const [roles, setRoles] = useState(() => loadLocal('roles', SEED_ROLES));
+  const [installments, setInstallments] = useState(() => loadLocal('installments', SEED_INSTALLMENTS));
 
   // Platform / Super Admin SaaS state
   const [plans, setPlans] = useState(() => loadLocal('plans', PRICING_PLANS));
@@ -174,6 +200,17 @@ export function AppProvider({ children }) {
     bindCollection('checks', setChecks);
     unsubs.push(
       onSnapshot(
+        collection(db, 'businesses', uid, 'installments'),
+        (snap) => {
+          if (!snap.empty) {
+            setInstallments(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+          }
+        },
+        () => {}
+      )
+    );
+    unsubs.push(
+      onSnapshot(
         collection(db, 'businesses', uid, 'roles'),
         (snap) => {
           if (!snap.empty) {
@@ -237,6 +274,7 @@ export function AppProvider({ children }) {
       saveLocal('expenses', expenses);
       saveLocal('checks', checks);
       saveLocal('roles', roles);
+      saveLocal('installments', installments);
       saveLocal('plans', plans);
       saveLocal('allTenants', allTenants);
       saveLocal('subscriptionRequests', subscriptionRequests);
@@ -252,6 +290,7 @@ export function AppProvider({ children }) {
     expenses,
     checks,
     roles,
+    installments,
     plans,
     allTenants,
     subscriptionRequests,
@@ -553,6 +592,28 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم حذف الدور الوظيفي' : 'Role deleted', 'info');
   };
 
+  const saveInstallmentPlan = async (plan) => {
+    const saved = await upsertItem('installments', setInstallments, plan);
+    showToast(lang === 'ar' ? 'تم إنشاء خطة التقسيط وجدولة الأقساط بنجاح!' : 'Installment plan saved!');
+    return saved;
+  };
+
+  const collectInstallmentRow = async (planId, rowNo) => {
+    const plan = installments.find((p) => p.id === planId);
+    if (!plan) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const nextSchedule = (plan.schedule || []).map((r) =>
+      r.no === rowNo ? { ...r, status: 'paid', paidDate: today } : r
+    );
+    await upsertItem('installments', setInstallments, { ...plan, schedule: nextSchedule });
+    showToast(lang === 'ar' ? `تم تحصيل القسط رقم ${rowNo} بنجاح!` : `Installment #${rowNo} collected!`);
+  };
+
+  const removeInstallmentPlan = async (id) => {
+    await deleteItem('installments', setInstallments, id);
+    showToast(lang === 'ar' ? 'تم حذف عقد التقسيط' : 'Installment plan deleted', 'info');
+  };
+
   // Marketplace & Subscription actions
   const toggleModule = async (moduleId) => {
     const current = settings.subscription?.enabledModules || [];
@@ -720,6 +781,7 @@ export function AppProvider({ children }) {
         expenses,
         checks,
         roles,
+        installments,
         plans,
         allTenants,
         subscriptionRequests,
@@ -744,6 +806,9 @@ export function AppProvider({ children }) {
         removeCheck,
         saveRole,
         removeRole,
+        saveInstallmentPlan,
+        collectInstallmentRow,
+        removeInstallmentPlan,
         toggleModule,
         requestSubscriptionUpgrade,
         adminUpdateTenantSubscription,
