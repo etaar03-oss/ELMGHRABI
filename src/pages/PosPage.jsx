@@ -24,6 +24,8 @@ import {
   X,
   CheckCircle2,
   History,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
@@ -61,6 +63,7 @@ export function PosPage({ onExitPos }) {
   const [showCalc, setShowCalc] = useState(false);
   const [calcExpr, setCalcExpr] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [bottomExpanded, setBottomExpanded] = useState(false);
   const [receiptInvoice, setReceiptInvoice] = useState(null);
 
   // Multi-pay state (with live Change Return calculator)
@@ -501,27 +504,16 @@ export function PosPage({ onExitPos }) {
             </div>
           </div>
 
-          {/* Bottom Summary Bar inside Cart Panel */}
-          <div className="pt-3 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs items-end">
-            <div>
-              <label className="block text-[10px] font-bold text-slate-500 mb-1">{t('الخصم', 'Discount')}</label>
-              <div className="flex">
-                <input type="number" min="0" value={discountVal} onChange={(e) => setDiscountVal(e.target.value)} className="w-full px-2 py-1.5 rounded-s-lg border border-slate-200 font-bold outline-none" />
-                <button type="button" onClick={() => setDiscountType(discountType === 'fixed' ? 'percent' : 'fixed')} className="px-2.5 rounded-e-lg bg-slate-200 font-black cursor-pointer">{discountType === 'fixed' ? '$' : '%'}</button>
-              </div>
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-500 mb-1 flex items-center gap-1"><Truck className="w-3 h-3" /> {t('الشحن', 'Shipping')}</label>
-              <input type="number" min="0" value={shipping} onChange={(e) => setShipping(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold outline-none" />
-            </div>
-            <div className="bg-slate-50 rounded-xl px-3 py-1.5 border border-slate-200">
-              <div className="text-[10px] text-slate-500 font-bold">{t('الأصناف / الضريبة', 'Items / VAT')}</div>
-              <div className="font-black text-slate-800">{cart.reduce((s, i) => s + i.qty, 0)} • {formatMoney(vatAmount)}</div>
-            </div>
-            <div className="bg-slate-900 text-white rounded-xl px-3 py-1.5 text-end">
-              <div className="text-[10px] text-emerald-300 font-bold">{t('الإجمالي المستحق', 'Total Payable')}</div>
-              <div className="text-lg font-black text-emerald-400 leading-tight">{formatMoney(total)}</div>
-            </div>
+          {/* Compact Cart Count Footer (Full Breakdown lives in the Expandable Bottom Drawer) */}
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-bold">
+            <span>{t('إجمالي الكمية:', 'Total Qty:')} <b className="text-slate-900">{cart.reduce((s, i) => s + i.qty, 0)}</b></span>
+            <button
+              type="button"
+              onClick={() => setBottomExpanded((e) => !e)}
+              className="text-blue-600 hover:underline font-extrabold cursor-pointer"
+            >
+              {bottomExpanded ? t('إخفاء تفاصيل الخصم والشحن ▼', 'Hide Details ▼') : t('تعديل الخصم والضريبة والشحن ▲', 'Edit Discount, VAT & Shipping ▲')}
+            </button>
           </div>
         </div>
 
@@ -577,10 +569,94 @@ export function PosPage({ onExitPos }) {
       </div>
 
       {/* ================================================================ */}
-      {/* EXACT CASH CLOUD FIXED BOTTOM POS PAYMENT ACTION DOCK (ALWAYS OPEN) */}
+      {/* EXACT CASH CLOUD EXPANDABLE BOTTOM POS DOCK WITH UPWARD ARROW    */}
       {/* ================================================================ */}
-      <footer className="fixed bottom-0 inset-x-0 bg-white border-t-2 border-emerald-500/30 px-3 sm:px-5 py-2.5 shadow-[0_-8px_30px_rgba(15,23,42,0.12)] z-30 no-print">
-        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
+      <footer className="fixed bottom-0 inset-x-0 bg-white border-t-2 border-emerald-500/40 shadow-[0_-10px_35px_rgba(15,23,42,0.14)] z-30 no-print">
+        {/* Centered Upward/Downward Toggle Arrow Handle (Exact Cash Cloud POS handle) */}
+        <div className="flex justify-center -mt-4">
+          <button
+            type="button"
+            onClick={() => setBottomExpanded((e) => !e)}
+            className="inline-flex items-center gap-1.5 px-5 py-1 rounded-full gradient-brand-rtl text-white text-[11px] font-black shadow-md border-2 border-white hover:scale-105 transition cursor-pointer"
+            title={bottomExpanded ? t('طي تفاصيل الفاتورة', 'Collapse Summary') : t('توسيع تفاصيل الكمية والخصم والضريبة والشحن', 'Expand Summary')}
+          >
+            {bottomExpanded ? (
+              <>
+                <ChevronDown className="w-4 h-4" />
+                <span>{t('إخفاء التفاصيل', 'Hide Details')}</span>
+              </>
+            ) : (
+              <>
+                <ChevronUp className="w-4 h-4 animate-bounce" />
+                <span>{t('الكمية • المجموع • الخصم • الضريبة • الشحن', 'Qty • Subtotal • Discount • Tax • Shipping')}</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Expandable Upward Breakdown Drawer */}
+        {bottomExpanded && (
+          <div className="max-w-[1600px] mx-auto px-3 sm:px-5 pt-3 pb-2 border-b border-slate-200 bg-slate-50/90">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs items-end">
+              <div className="bg-white rounded-xl p-2.5 border border-slate-200">
+                <div className="text-[10px] font-bold text-slate-500">{t('الكمية (الأصناف)', 'Items / Qty')}</div>
+                <div className="text-base font-black text-slate-900 mt-0.5">
+                  {cart.reduce((s, i) => s + i.qty, 0)} <span className="text-[11px] text-slate-400 font-bold">({cart.length} {t('صنف', 'lines')})</span>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl p-2.5 border border-slate-200">
+                <div className="text-[10px] font-bold text-slate-500">{t('المجموع الفرعي', 'Subtotal')}</div>
+                <div className="text-base font-black text-blue-700 mt-0.5">{formatMoney(subtotal)}</div>
+              </div>
+
+              <div className="bg-white rounded-xl p-2 border border-slate-200">
+                <label className="block text-[10px] font-bold text-rose-600 mb-1">{t('الخصم (-)', 'Discount (-)')}</label>
+                <div className="flex">
+                  <input
+                    type="number"
+                    min="0"
+                    value={discountVal}
+                    onChange={(e) => setDiscountVal(e.target.value)}
+                    className="w-full px-2 py-1 rounded-s-lg border border-slate-200 font-black text-xs outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDiscountType(discountType === 'fixed' ? 'percent' : 'fixed')}
+                    className="px-2.5 rounded-e-lg bg-slate-200 hover:bg-slate-300 font-black cursor-pointer"
+                  >
+                    {discountType === 'fixed' ? '$' : '%'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl p-2.5 border border-slate-200">
+                <div className="text-[10px] font-bold text-slate-500">{t(`الضريبة (${settings.vatRate || 0}%)`, `VAT (${settings.vatRate || 0}%)`)}</div>
+                <div className="text-base font-black text-emerald-700 mt-0.5">{formatMoney(vatAmount)}</div>
+              </div>
+
+              <div className="bg-white rounded-xl p-2 border border-slate-200">
+                <label className="block text-[10px] font-bold text-slate-600 mb-1 flex items-center gap-1">
+                  <Truck className="w-3 h-3 text-blue-600" /> {t('الشحن والتوصيل (+)', 'Shipping (+)')}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={shipping}
+                  onChange={(e) => setShipping(e.target.value)}
+                  className="w-full px-2.5 py-1 rounded-lg border border-slate-200 font-black text-xs outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="rounded-xl p-2.5 bg-slate-900 text-white">
+                <div className="text-[10px] font-bold text-emerald-300">{t('الإجمالي النهائي', 'Grand Total')}</div>
+                <div className="text-base font-black text-emerald-400 mt-0.5">{formatMoney(total)}</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
