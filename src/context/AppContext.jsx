@@ -538,7 +538,9 @@ export function AppProvider({ children }) {
     });
   };
 
-  const requestSubscriptionUpgrade = async (plan, billingCycle, paymentNote) => {
+  const requestSubscriptionUpgrade = async (plan, billingCycle, paymentDetails) => {
+    const isObj = paymentDetails && typeof paymentDetails === 'object';
+    const baseUsd = billingCycle === 'annual' ? plan.annualUsd : plan.monthlyUsd;
     const req = {
       id: `req-${Date.now()}`,
       tenantId: user?.uid || 'tenant-1',
@@ -547,8 +549,14 @@ export function AppProvider({ children }) {
       requestedPlanId: plan.id,
       requestedPlanName: plan.nameAr,
       billingCycle,
-      amountUsd: billingCycle === 'annual' ? plan.annualUsd : plan.monthlyUsd,
-      paymentNote: paymentNote || 'طلب ترقية من داخل النظام',
+      amountUsd: isObj && paymentDetails.finalUsd != null ? paymentDetails.finalUsd : baseUsd,
+      couponCode: isObj ? paymentDetails.couponCode || '' : '',
+      country: isObj ? paymentDetails.country || 'مصر' : 'مصر',
+      paymentMethod: isObj ? paymentDetails.paymentMethod || 'محفظة إلكترونية (01124158545)' : 'تحويل محلي',
+      accountNumber: '01124158545',
+      receiptName: isObj ? paymentDetails.receiptName || '' : '',
+      receiptDataUrl: isObj ? paymentDetails.receiptDataUrl || '' : '',
+      paymentNote: isObj ? paymentDetails.note || '' : paymentDetails || 'طلب ترقية من داخل النظام',
       date: new Date().toISOString().slice(0, 10),
       status: 'pending',
     };
@@ -557,7 +565,8 @@ export function AppProvider({ children }) {
     } else {
       setSubscriptionRequests((prev) => [req, ...prev]);
     }
-    showToast(lang === 'ar' ? 'تم إرسال طلب الاشتراك بنجاح للمدير العام!' : 'Subscription request submitted!');
+    showToast(lang === 'ar' ? 'تم استلام إشعار الدفع وإرساله للمدير العام للتفعيل!' : 'Payment receipt submitted to Super Admin!');
+    return req;
   };
 
   // Super Admin actions

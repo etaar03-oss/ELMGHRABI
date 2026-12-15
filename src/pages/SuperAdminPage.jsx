@@ -12,6 +12,8 @@ import {
   RefreshCw,
   Ban,
   Save,
+  Eye,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -33,6 +35,7 @@ export function SuperAdminPage() {
   const [search, setSearch] = useState('');
   const [editingPlans, setEditingPlans] = useState(() => plans.map((p) => ({ ...p })));
   const [announceText, setAnnounceText] = useState(globalAnnouncement || '');
+  const [previewReceipt, setPreviewReceipt] = useState(null);
 
   const activeCount = allTenants.filter((x) => x.subscription?.status === 'active').length;
   const trialCount = allTenants.filter((x) => x.subscription?.status === 'trial').length;
@@ -323,7 +326,26 @@ export function SuperAdminPage() {
                       <td className="px-4 py-3 font-bold text-blue-700">
                         {req.requestedPlanName} ({req.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
                       </td>
-                      <td className="px-4 py-3 text-slate-600">{req.paymentNote}</td>
+                      <td className="px-4 py-3 text-slate-600">
+                        <div className="font-bold text-slate-800">
+                          {req.country ? `${req.country} — ` : ''}{req.paymentMethod || 'تحويل محلي'}
+                        </div>
+                        <div className="text-[11px] text-slate-500">{req.paymentNote}</div>
+                        {req.couponCode && (
+                          <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">
+                            كوبون: {req.couponCode}
+                          </span>
+                        )}
+                        {req.receiptDataUrl && (
+                          <button
+                            onClick={() => setPreviewReceipt(req)}
+                            className="mt-1 ms-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10px] font-extrabold cursor-pointer"
+                          >
+                            <Eye className="w-3 h-3" />
+                            {t('عرض الإيصال', 'View Receipt')}
+                          </button>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-center font-black">${req.amountUsd}</td>
                       <td className="px-4 py-3 text-center">
                         <span
@@ -460,6 +482,30 @@ export function SuperAdminPage() {
             >
               {t('إخفاء الإشعار', 'Clear Banner')}
             </button>
+          </div>
+        </div>
+      )}
+      {/* Receipt Preview Modal */}
+      {previewReceipt && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-sm text-slate-900">
+                {t('إيصال تحويل:', 'Transfer Receipt:')} {previewReceipt.businessName}
+              </h3>
+              <button onClick={() => setPreviewReceipt(null)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={previewReceipt.receiptDataUrl}
+              alt="Payment Receipt"
+              className="w-full max-h-96 object-contain rounded-xl border border-slate-200 bg-slate-50"
+            />
+            <div className="text-xs text-slate-600 flex justify-between">
+              <span>{previewReceipt.paymentMethod}</span>
+              <span className="font-black text-blue-600">${previewReceipt.amountUsd}</span>
+            </div>
           </div>
         </div>
       )}

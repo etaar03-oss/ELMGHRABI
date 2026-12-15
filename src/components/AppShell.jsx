@@ -568,7 +568,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
 
             {/* Support */}
             <a
-              href="https://wa.me/201000000000"
+              href="https://wa.me/201124158545"
               target="_blank"
               rel="noreferrer"
               className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/15 text-xs font-bold"

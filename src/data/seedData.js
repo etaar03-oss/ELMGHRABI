@@ -23,7 +23,7 @@ export const DEFAULT_SETTINGS = {
   businessName: 'المغربي | ELMGHRABI',
   ownerName: 'مصطفى المغربي',
   email: 'admin@elmghrabi.com',
-  phone: '+201000000000',
+  phone: '+201124158545',
   country: 'مصر',
   currency: 'EGP',
   vatRate: 14,

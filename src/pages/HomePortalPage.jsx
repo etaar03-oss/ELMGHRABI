@@ -106,7 +106,7 @@ export function HomePortalPage({ onSelectTab }) {
     { label: t('لوحة المدير', 'Super Admin'), icon: ShieldCheck, color: 'text-amber-600', action: () => onSelectTab(isSuperAdmin ? 'superadmin' : 'subscription') },
     { label: t('شروحات', 'Guides'), icon: GraduationCap, color: 'text-emerald-600', action: () => onSelectTab('dashboard') },
     { label: t('الاشتراك', 'Subscription'), icon: CreditCard, color: 'text-blue-600', action: () => onSelectTab('subscription') },
-    { label: t('دعم فني', 'Support'), icon: Headphones, color: 'text-teal-600', href: 'https://wa.me/201000000000' },
+    { label: t('دعم فني', 'Support'), icon: Headphones, color: 'text-teal-600', href: 'https://wa.me/201124158545' },
   ];
 
   return (
