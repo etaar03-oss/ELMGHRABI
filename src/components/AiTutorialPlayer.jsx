@@ -8,65 +8,61 @@ import {
   SkipForward,
   SkipBack,
   Sparkles,
-  CheckCircle2,
+  Navigation,
+  X,
+  ArrowRight,
+  Minimize2,
+  Maximize2,
 } from 'lucide-react';
-import { BrandLogo } from './BrandLogo';
 import { useApp } from '../context/AppContext';
 
-export function AiTutorialPlayer({ sector, deviceMode, onNavigateToTab }) {
+export function AiTutorialPlayer({ sector, deviceMode, onNavigateToTab, onBack, onClose }) {
   const { t } = useApp();
   const isMobileFrame = deviceMode === 'mobile';
 
-  // 5 tailored animated video scenes per sector, 100% branded ELMGHRABI
+  // 5 live synchronized scenes — each scene automatically navigates to a REAL ELMGHRABI page!
   const scenes = [
     {
-      title: `مرحباً بك في ELMGHRABI — دليل قطاع ${sector.name}`,
-      badge: 'المقدمة',
-      narration: `أهلاً بك في نظام المغربي كلاود، إلمغربي. في هذا الشرح السريع على ${
-        isMobileFrame ? 'الجوال' : 'اللابتوب'
-      } ستتعرف على كيفية إدارة نشاط ${sector.name} بسهولة واحترافية كاملة.`,
-      visual: 'intro',
-      highlights: ['واجهة عربية سهلة 100%', 'قاعدة بيانات سحابية آمنة', 'يعمل من اللابتوب والجوال'],
+      title: `المقدمة — بوابة ELMGHRABI (${sector.name})`,
+      pageLabel: 'الرئيسية (بوابة الوصول السريع)',
+      targetTab: 'index',
+      narration: `أهلاً بك في نظام المغربي كلاود، إلمغربي. الآن أمامك الصفحة الرئيسية للوصول السريع لكل ما تحتاجه لإدارة نشاط ${sector.name} بسهولة تامة.`,
     },
     {
-      title: 'الخطوة الأولى: تجهيز الأصناف والمخزون',
-      badge: 'المخزون والأصناف',
-      narration: `${
-        sector.steps?.[0] || 'ابدأ بإضافة أصنافك وأسعار البيع والتكلفة من قسم الأصناف والمخزون.'
-      } كما يمكنك طباعة ملصقات الباركود واستيراد الأصناف من ملف إكسل بضغطة زر.`,
-      visual: 'inventory',
-      highlights: ['إضافة أصناف وباركود SKU', 'تنبيهات نواقص المخزون', 'تحديث الأسعار الجماعي'],
+      title: 'تجهيز الأصناف والمخزون والباركود',
+      pageLabel: 'الأصناف والمخزون',
+      targetTab: 'products',
+      narration: `انتقلنا الآن تلقائياً إلى صفحة الأصناف والمخزون. ${
+        sector.steps?.[0] || 'يمكنك إضافة أصنافك وأسعار البيع والتكلفة وطباعة الباركود بضغطة زر.'
+      }`,
     },
     {
-      title: 'الخطوة الثانية: البيع السريع والفواتير الإلكترونية',
-      badge: 'الكاشير والفواتير',
-      narration: `${
-        sector.steps?.[1] || 'استخدم شاشة الكاشير السريعة لإصدار الفواتير خلال ثوانٍ.'
-      } يدعم نظام المغربي كلاود الخصومات، الضريبة، تعليق الفاتورة، وطباعة إيصال مع رمز كيو آر إلكتروني.`,
-      visual: 'pos',
-      highlights: ['بحث فوري بالباركود Enter', 'دفع نقدي / شبكة / آجل / تقسيط', 'طباعة حرارية 80mm + QR'],
+      title: `شاشة العمل الأساسية لقطاع ${sector.name}`,
+      pageLabel: sector.targetTab === 'pos' ? 'الكاشير (POS)' : 'القسم التخصصي والكاشير',
+      targetTab: sector.targetTab || 'pos',
+      narration: `الآن نعرض لك شاشة التشغيل الأساسية لقطاع ${sector.name}. ${
+        sector.steps?.[1] || 'استخدم شاشة الكاشير لإصدار الفواتير السريعة مع الخصم والضريبة ورمز كيو آر.'
+      }`,
     },
     {
-      title: 'الخطوة الثالثة: التقارير والأرباح ولوحة المتابعة',
-      badge: 'التقارير الذكية',
-      narration: `${
-        sector.steps?.[2] || 'تابع مبيعاتك ومشترياتك وصافي الربح لحظة بلحظة من لوحة المتابعة.'
-      } مع تقارير الربح والخسارة، الضرائب، الشيكات، وديون العملاء والموردين.`,
-      visual: 'dashboard',
-      highlights: ['8 مؤشرات أداء فورية KPIs', 'تحصيل ديون العملاء بضغطة زر', 'تصدير Excel وطباعة فورية'],
+      title: 'لوحة المتابعة والمؤشرات المالية الفورية',
+      pageLabel: 'لوحة المتابعة والتحليلات',
+      targetTab: 'dashboard',
+      narration: `وهنا لوحة المتابعة الذكية؛ تتابع منها المبيعات، المشتريات، صافي الدخل، الرسوم البيانية، ديون العملاء، ومنبه نواقص المخزون لحظة بلحظة.`,
     },
     {
-      title: 'ابدأ العمل الآن مع ELMGHRABI | المغربي كلاود',
-      badge: 'جاهز للانطلاق',
-      narration: `أنت الآن جاهز تماماً للانطلاق في إدارة ${sector.name} عبر نظام المغربي كلاود. للتفعيل أو الدعم الفني المباشر تواصل معنا على واتساب رقم 01124158545.`,
-      visual: 'outro',
-      highlights: ['دعم فني مباشر: 01124158545', 'تحديثات وموديولات مستمرة', 'تجربة محاسبية أسهل وأسرع'],
+      title: 'الفواتير والتقارير والدعم الفني المباشر',
+      pageLabel: 'التقارير المالية والأرباح',
+      targetTab: 'reports',
+      narration: `وأخيراً من التقارير المالية يمكنك طباعة وتصدير تقارير الأرباح والخسائر والضرائب. للدعم الفني وتفعيل الباقات تواصل معنا على واتساب 01124158545.`,
     },
   ];
 
   const [sceneIdx, setSceneIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
+  const [autoNav, setAutoNav] = useState(true);
+  const [minimized, setMinimized] = useState(false);
   const [progress, setProgress] = useState(0);
   const timerRef = useRef(null);
 
@@ -92,18 +88,24 @@ export function AiTutorialPlayer({ sector, deviceMode, onNavigateToTab }) {
         utter.rate = 0.98;
         utter.pitch = 1.0;
         const voices = window.speechSynthesis.getVoices();
-        const arVoice =
-          voices.find((v) => v.lang?.toLowerCase().startsWith('ar')) || null;
+        const arVoice = voices.find((v) => v.lang?.toLowerCase().startsWith('ar')) || null;
         if (arVoice) utter.voice = arVoice;
         window.speechSynthesis.speak(utter);
       } catch {
-        // ignore speech synthesis errors
+        // ignore
       }
     },
     [muted, stopSpeech]
   );
 
-  // Trigger AI voice whenever scene changes while playing
+  // SMART AUTO-NAVIGATION: switch the real app page whenever scene changes!
+  useEffect(() => {
+    if (autoNav && currentScene?.targetTab && onNavigateToTab) {
+      onNavigateToTab(currentScene.targetTab);
+    }
+  }, [sceneIdx, autoNav, currentScene?.targetTab, onNavigateToTab]);
+
+  // Speak AI narration on scene change
   useEffect(() => {
     if (playing) {
       speakText(currentScene.narration);
@@ -113,18 +115,17 @@ export function AiTutorialPlayer({ sector, deviceMode, onNavigateToTab }) {
     return () => stopSpeech();
   }, [sceneIdx, playing, muted, currentScene.narration, speakText, stopSpeech]);
 
-  // Auto-advance scene progress bar (9 seconds per scene)
+  // Auto-advance scenes (8.5s per scene)
   useEffect(() => {
     if (!playing) return;
     setProgress(0);
-    const durationMs = 9000;
+    const durationMs = 8500;
     const stepMs = 100;
     let elapsed = 0;
 
     timerRef.current = setInterval(() => {
       elapsed += stepMs;
-      const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
-      setProgress(pct);
+      setProgress(Math.min(100, Math.round((elapsed / durationMs) * 100)));
       if (elapsed >= durationMs) {
         clearInterval(timerRef.current);
         if (sceneIdx < scenes.length - 1) {
@@ -138,141 +139,171 @@ export function AiTutorialPlayer({ sector, deviceMode, onNavigateToTab }) {
     return () => clearInterval(timerRef.current);
   }, [sceneIdx, playing, scenes.length]);
 
-  const handleRestart = () => {
-    setSceneIdx(0);
-    setProgress(0);
-    setPlaying(true);
+  const handleClose = () => {
+    stopSpeech();
+    onClose?.();
+  };
+
+  const handleBack = () => {
+    stopSpeech();
+    onBack?.();
   };
 
   return (
-    <div className="space-y-3">
-      {/* Simulated HD Video Screen */}
-      <div
-        className={`relative rounded-2xl overflow-hidden bg-gradient-to-br from-slate-950 via-blue-950 to-emerald-950 text-white shadow-xl border border-slate-800 mx-auto flex flex-col justify-between ${
-          isMobileFrame ? 'max-w-[330px] min-h-[470px] p-4' : 'w-full min-h-[340px] sm:min-h-[380px] p-6'
-        }`}
-      >
-        {/* Top Video Overlay Bar */}
-        <div className="flex items-center justify-between gap-2 z-10">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 backdrop-blur text-[11px] font-extrabold text-emerald-300 border border-white/10">
-            <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-            <span>{t('شرح صوتي بالذكاء الاصطناعي — ELMGHRABI', 'ELMGHRABI AI Voice Tutorial')}</span>
+    /* Floating Smart Picture-in-Picture Dock — lets the user SEE the live pages navigating behind it! */
+    <div
+      className={`fixed bottom-20 lg:bottom-5 end-4 z-50 transition-all duration-300 ${
+        minimized ? 'w-72' : isMobileFrame ? 'w-[330px]' : 'w-[370px] sm:w-[440px]'
+      } max-w-[calc(100vw-2rem)]`}
+    >
+      <div className="rounded-3xl bg-slate-950/95 backdrop-blur-md text-white shadow-2xl border border-emerald-500/40 overflow-hidden ring-4 ring-emerald-500/15">
+        {/* Top Floating Bar */}
+        <div className="px-4 py-2.5 gradient-brand-rtl flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 text-amber-200 animate-pulse shrink-0" />
+            <span className="text-xs font-black truncate">
+              {sector.icon} {sector.name} — {t('جولة ذكية بالصوت', 'Smart AI Tour')}
+            </span>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-blue-500/30 text-blue-100 text-[11px] font-black font-mono">
-            {sceneIdx + 1} / {scenes.length}
-          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMinimized((m) => !m)}
+              className="p-1 rounded-lg hover:bg-white/20 cursor-pointer"
+              title={minimized ? t('توسيع', 'Expand') : t('تصغير', 'Minimize')}
+            >
+              {minimized ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="p-1 rounded-lg hover:bg-white/20 cursor-pointer"
+              title={t('إغلاق', 'Close')}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Animated Center Scene Stage */}
-        <div className="my-auto py-4 space-y-4 z-10">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl gradient-brand-rtl flex items-center justify-center text-2xl shadow-lg shrink-0">
-              {sector.icon}
-            </div>
-            <div>
-              <span className="inline-block px-2 py-0.5 rounded bg-emerald-400/20 text-emerald-300 text-[10px] font-black mb-1">
-                {currentScene.badge}
+        {/* Body */}
+        {!minimized && (
+          <div className="p-4 space-y-3">
+            {/* Live Page Sync Indicator */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 font-extrabold border border-emerald-400/30">
+                <Navigation className="w-3 h-3 animate-bounce" />
+                {t('يتم عرض:', 'Viewing:')} {currentScene.pageLabel}
               </span>
-              <h4 className={`font-black leading-snug ${isMobileFrame ? 'text-base' : 'text-xl sm:text-2xl'}`}>
-                {currentScene.title}
-              </h4>
+              <button
+                type="button"
+                onClick={() => setAutoNav((a) => !a)}
+                className={`px-2.5 py-1 rounded-full font-bold cursor-pointer border ${
+                  autoNav
+                    ? 'bg-blue-500/20 text-blue-200 border-blue-400/30'
+                    : 'bg-white/10 text-slate-400 border-white/10'
+                }`}
+              >
+                {autoNav ? t('تنقل تلقائي: مفعّل ✓', 'Auto-Nav: ON ✓') : t('تنقل تلقائي: متوقف', 'Auto-Nav: OFF')}
+              </button>
             </div>
-          </div>
 
-          {/* Mini Mockup Preview of ELMGHRABI Screen */}
-          <div className="rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between border-b border-white/10 pb-2">
-              <BrandLogo size={26} light />
-              <span className="text-[10px] font-mono text-emerald-300">elmghrabi.cloud</span>
+            {/* Scene Title & Live Voice Subtitle */}
+            <div>
+              <div className="font-black text-sm text-white">{currentScene.title}</div>
+              <div className="mt-1.5 rounded-xl bg-white/10 border border-white/10 px-3 py-2 text-xs font-semibold text-slate-100 leading-relaxed">
+                « {currentScene.narration} »
+              </div>
             </div>
-            <div className={`grid gap-2 ${isMobileFrame ? 'grid-cols-1' : 'sm:grid-cols-3'}`}>
-              {currentScene.highlights.map((hl, i) => (
-                <div
-                  key={i}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/10 text-xs font-bold text-white"
+
+            {/* Step Dots (Clickable to jump to any page/scene immediately) */}
+            <div className="grid grid-cols-5 gap-1.5">
+              {scenes.map((sc, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setSceneIdx(idx);
+                    setProgress(0);
+                  }}
+                  className={`py-1 rounded-lg text-[10px] font-black transition cursor-pointer ${
+                    idx === sceneIdx
+                      ? 'bg-emerald-500 text-slate-950'
+                      : idx < sceneIdx
+                      ? 'bg-emerald-500/30 text-emerald-200'
+                      : 'bg-white/10 text-slate-400 hover:bg-white/20'
+                  }`}
                 >
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>{hl}</span>
-                </div>
+                  {idx + 1}
+                </button>
               ))}
             </div>
           </div>
+        )}
 
-          {/* Synchronized AI Voice Subtitles */}
-          <div className="rounded-xl bg-black/55 border border-white/10 px-4 py-2.5 text-center text-xs sm:text-sm font-bold text-slate-100 leading-relaxed">
-            « {currentScene.narration} »
-          </div>
-        </div>
-
-        {/* Bottom Player Controls + Progress Bar */}
-        <div className="space-y-2 z-10">
+        {/* Progress & Controls Footer */}
+        <div className="px-4 pb-3.5 pt-1 space-y-2">
           <div className="h-1.5 w-full bg-white/15 rounded-full overflow-hidden">
             <div
               className="h-full bg-emerald-400 transition-all duration-100"
-              style={{
-                width: `${((sceneIdx + progress / 100) / scenes.length) * 100}%`,
-              }}
+              style={{ width: `${((sceneIdx + progress / 100) / scenes.length) * 100}%` }}
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setPlaying((p) => !p)}
-                className="w-9 h-9 rounded-xl gradient-brand-rtl text-white flex items-center justify-center shadow cursor-pointer"
-                title={playing ? t('إيقاف مؤقت', 'Pause') : t('تشغيل', 'Play')}
+                className="w-8 h-8 rounded-xl gradient-brand-rtl text-white flex items-center justify-center cursor-pointer shadow"
               >
-                {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               </button>
               <button
                 type="button"
                 onClick={() => setSceneIdx((i) => Math.max(0, i - 1))}
                 disabled={sceneIdx === 0}
-                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 flex items-center justify-center cursor-pointer"
               >
-                <SkipForward className="w-4 h-4" />
+                <SkipForward className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => setSceneIdx((i) => Math.min(scenes.length - 1, i + 1))}
                 disabled={sceneIdx === scenes.length - 1}
-                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 flex items-center justify-center cursor-pointer"
               >
-                <SkipBack className="w-4 h-4" />
+                <SkipBack className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
-                onClick={handleRestart}
-                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
-                title={t('إعادة التشغيل', 'Replay')}
+                onClick={() => {
+                  setSceneIdx(0);
+                  setProgress(0);
+                  setPlaying(true);
+                }}
+                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setMuted((m) => !m)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer"
               >
                 {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
-                <span className="hidden sm:inline">{muted ? t('صامت', 'Muted') : t('صوت AI', 'AI Voice')}</span>
+                <span>{muted ? t('صامت', 'Muted') : t('صوت AI', 'AI')}</span>
               </button>
-
-              {sector.targetTab && onNavigateToTab && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopSpeech();
-                    onNavigateToTab(sector.targetTab);
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer"
-                >
-                  {t('جرّب القسم الآن ←', 'Try Now')}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleBack}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer"
+              >
+                <ArrowRight className="w-3 h-3" />
+                {t('تغيير', 'Switch')}
+              </button>
             </div>
           </div>
         </div>

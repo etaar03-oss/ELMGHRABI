@@ -7,9 +7,7 @@ export function extractYouTubeId(input = '') {
   const s = String(input || '').trim();
   if (!s) return '';
   if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
-  const patterns = [
-    /(?:v=|\/embed\/|\/shorts\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/,
-  ];
+  const patterns = [/(?:v=|\/embed\/|\/shorts\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/];
   for (const re of patterns) {
     const m = s.match(re);
     if (m && m[1]) return m[1];
@@ -18,7 +16,7 @@ export function extractYouTubeId(input = '') {
 }
 
 export function HowToStartWidget({ onSelectTab }) {
-  const { tutorialVideos, isSuperAdmin, t } = useApp();
+  const { tutorialVideos, t } = useApp();
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [selectedSector, setSelectedSector] = useState(null);
   const [deviceMode, setDeviceMode] = useState(null); // null | 'laptop' | 'mobile'
@@ -35,9 +33,11 @@ export function HowToStartWidget({ onSelectTab }) {
       )
     : '';
 
+  const isSmartAiTourActive = Boolean(selectedSector && deviceMode && !activeVideoId);
+
   return (
     <div className="relative">
-      {/* Top Header Trigger Button (Exact Cash Cloud كيف أبدأ؟) */}
+      {/* Top Header Trigger Button (كيف أبدأ؟) */}
       <button
         type="button"
         onClick={() => setPopoverOpen((p) => !p)}
@@ -47,7 +47,7 @@ export function HowToStartWidget({ onSelectTab }) {
         <span className="hidden md:inline">{t('كيف أبدأ؟', 'How to Start?')}</span>
       </button>
 
-      {/* STEP 1: 14-Sector Popover Card */}
+      {/* STEP 1: 14-Sector Popover */}
       {popoverOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setPopoverOpen(false)} />
@@ -87,19 +87,25 @@ export function HowToStartWidget({ onSelectTab }) {
         </>
       )}
 
-      {/* STEP 2 & STEP 3: Centered Modal (Device Choice -> Embedded YouTube Player) */}
-      {selectedSector && (
+      {/* SMART FLOATING AI GUIDED TOUR (Non-blocking so the user watches the REAL app pages switch live!) */}
+      {isSmartAiTourActive && (
+        <AiTutorialPlayer
+          sector={selectedSector}
+          deviceMode={deviceMode}
+          onNavigateToTab={(tab) => onSelectTab?.(tab)}
+          onBack={() => setDeviceMode(null)}
+          onClose={closeAll}
+        />
+      )}
+
+      {/* STEP 2 (Device Choice) OR Custom YouTube Modal */}
+      {selectedSector && !isSmartAiTourActive && (
         <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4">
           <div
             className={`bg-white text-slate-900 rounded-3xl w-full shadow-2xl border border-slate-200 overflow-hidden transition-all ${
-              deviceMode === 'laptop'
-                ? 'max-w-3xl'
-                : deviceMode === 'mobile'
-                ? 'max-w-md'
-                : 'max-w-md'
+              deviceMode === 'laptop' ? 'max-w-3xl' : 'max-w-md'
             }`}
           >
-            {/* Modal Header */}
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div className="flex items-center gap-2.5">
                 <span className="w-9 h-9 rounded-xl bg-blue-50 text-xl flex items-center justify-center">
@@ -107,17 +113,11 @@ export function HowToStartWidget({ onSelectTab }) {
                 </span>
                 <div>
                   <h3 className="font-black text-sm sm:text-base text-slate-900">
-                    {deviceMode === 'laptop'
-                      ? `${selectedSector.name} — ${t('شرح على اللابتوب', 'Laptop Guide')}`
-                      : deviceMode === 'mobile'
-                      ? `${selectedSector.name} — ${t('شرح على الجوال', 'Mobile Guide')}`
-                      : selectedSector.name}
+                    {selectedSector.name}
                   </h3>
-                  {!deviceMode && (
-                    <div className="text-xs text-slate-500 font-semibold">
-                      {t('اختر نوع الشرح', 'Choose tutorial format')}
-                    </div>
-                  )}
+                  <div className="text-xs text-slate-500 font-semibold">
+                    {t('اختر نوع الشرح الذكي (مع التنقل التلقائي بين الصفحات)', 'Choose guided tour format')}
+                  </div>
                 </div>
               </div>
               <button
@@ -129,10 +129,8 @@ export function HowToStartWidget({ onSelectTab }) {
               </button>
             </div>
 
-            {/* Modal Body */}
             <div className="p-5">
               {!deviceMode ? (
-                /* Step 2: Laptop vs Mobile Choice Cards */
                 <div className="grid grid-cols-2 gap-3.5">
                   <button
                     type="button"
@@ -160,8 +158,7 @@ export function HowToStartWidget({ onSelectTab }) {
                     </span>
                   </button>
                 </div>
-              ) : activeVideoId ? (
-                /* Step 3: Embedded Responsive YouTube Player */
+              ) : (
                 <div
                   className={`w-full rounded-2xl overflow-hidden bg-slate-950 shadow-inner mx-auto ${
                     deviceMode === 'mobile' ? 'max-w-[320px] aspect-[9/16]' : 'aspect-video'
@@ -175,20 +172,9 @@ export function HowToStartWidget({ onSelectTab }) {
                     allowFullScreen
                   />
                 </div>
-              ) : (
-                /* Built-in ELMGHRABI AI Voice Interactive Video Player (100% ELMGHRABI Branded) */
-                <AiTutorialPlayer
-                  sector={selectedSector}
-                  deviceMode={deviceMode}
-                  onNavigateToTab={(tab) => {
-                    if (onSelectTab) onSelectTab(tab);
-                    closeAll();
-                  }}
-                />
               )}
             </div>
 
-            {/* Modal Footer */}
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
               {deviceMode ? (
                 <button
@@ -200,7 +186,7 @@ export function HowToStartWidget({ onSelectTab }) {
                   {t('رجوع', 'Back')}
                 </button>
               ) : (
-                <span className="text-[11px] font-bold text-slate-400">ELMGHRABI Guides</span>
+                <span className="text-[11px] font-bold text-slate-400">ELMGHRABI Smart Guides</span>
               )}
               <button
                 type="button"
