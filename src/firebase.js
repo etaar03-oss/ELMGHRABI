@@ -14,18 +14,18 @@ function getStoredRuntimeConfig() {
   return null;
 }
 
-const envConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
+// Dedicated isolated Firebase project for ELMGHRABI (elmghrabi-fb8fa)
+const defaultElmghrabiConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyCorpTANdNjoRjsCJr9inCPekmakVEcZZE',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'elmghrabi-fb8fa.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'elmghrabi-fb8fa',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'elmghrabi-fb8fa.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '880710979156',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:880710979156:web:5fc30a17cb4a968bbaa7c1',
 };
 
 const runtimeConfig = getStoredRuntimeConfig();
-const activeConfig =
-  envConfig.apiKey && envConfig.projectId ? envConfig : runtimeConfig;
+const activeConfig = runtimeConfig || defaultElmghrabiConfig;
 
 export const isFirebaseConfigured = Boolean(
   activeConfig && activeConfig.apiKey && activeConfig.projectId
