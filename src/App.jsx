@@ -126,6 +126,11 @@ function AppRouter() {
     return <LoginPage onNavigate={handleNavigate} />;
   }
 
+  // Exact Cash Cloud /pos/create Full-Screen POS mode (without sidebar clutter)
+  if (activeTab === 'pos') {
+    return <PosPage onExitPos={setActiveTab} />;
+  }
+
   const renderTab = () => {
     if (activeTab.startsWith('addon-')) {
       return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} />;
