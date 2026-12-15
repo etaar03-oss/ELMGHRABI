@@ -76,6 +76,23 @@ const SEED_INSTALLMENTS = [
   },
 ];
 
+const SEED_TUTORIAL_VIDEOS = [
+  { id: 'restaurants', name: 'مطعم أو كافيه', icon: '🍽️', laptopUrl: 'JhgXJdzwRTg', mobileUrl: '2fNmXXKTxSg' },
+  { id: 'supermarket', name: 'سوبر ماركت', icon: '🛒', laptopUrl: 'wESZ-_L3rNY', mobileUrl: 'bOpHVy68-y0' },
+  { id: 'pharmacy', name: 'صيدلية', icon: '💊', laptopUrl: 'B733aUOrj_U', mobileUrl: 'Rlbzow_zWjs' },
+  { id: 'fashion', name: 'ملابس وكوزمتك', icon: '👕', laptopUrl: '6qUtZVKPqUY', mobileUrl: 'gmWmppD3rwM' },
+  { id: 'retail', name: 'التجزئة والهدايا', icon: '🎁', laptopUrl: 'HaH3TnKj1eM', mobileUrl: 'mcyXQxTj-KU' },
+  { id: 'mobiles', name: 'جوالات وإلكترونيات', icon: '📱', laptopUrl: 'vIRcSXE-SiM', mobileUrl: 'vnEhadFhIro' },
+  { id: 'spare_parts', name: 'سيارات وقطع غيار', icon: '🚗', laptopUrl: 'Y-Wj2JR5YEg', mobileUrl: 'aL4CcG-wm1Y' },
+  { id: 'furniture', name: 'أثاث ومفروشات', icon: '🛋️', laptopUrl: 'SgOag6BgHs0', mobileUrl: 'Sey1qYYpU6g' },
+  { id: 'contracting', name: 'مقاولات ومشاريع', icon: '🏗️', laptopUrl: 'f2gNB6T1ozE', mobileUrl: '9Kkmrvs8o20' },
+  { id: 'factories', name: 'مصانع وورش', icon: '🏭', laptopUrl: 'RC_SmtcoNcU', mobileUrl: 'sOvhHOb8v1I' },
+  { id: 'wholesale', name: 'جملة وتوزيع', icon: '📦', laptopUrl: 'iDyY1ARPjxk', mobileUrl: 'qbv5VezPmr8' },
+  { id: 'services', name: 'شركات خدماتية', icon: '💼', laptopUrl: 'vsEG5W-Ii3A', mobileUrl: 'YQD1PqLfArs' },
+  { id: 'education', name: 'التعليم والتدريب', icon: '🎓', laptopUrl: 'iOtqPPPVqgU', mobileUrl: 'qLqxwRE7L9Y' },
+  { id: 'hotels', name: 'الفنادق والضيافة', icon: '🏨', laptopUrl: 'Ut_LWtsEEb0', mobileUrl: 'q6BeZGHEvMo' },
+];
+
 export function AppProvider({ children }) {
   const [lang, setLang] = useState(() => loadLocal('lang', 'ar'));
   const [user, setUser] = useState(null);
@@ -102,6 +119,9 @@ export function AppProvider({ children }) {
   );
   const [globalAnnouncement, setGlobalAnnouncement] = useState(() =>
     loadLocal('globalAnnouncement', '')
+  );
+  const [tutorialVideos, setTutorialVideos] = useState(() =>
+    loadLocal('tutorialVideos', SEED_TUTORIAL_VIDEOS)
   );
 
   const isSuperAdmin = Boolean(
@@ -240,6 +260,9 @@ export function AppProvider({ children }) {
             const data = snap.data();
             if (Array.isArray(data.plans) && data.plans.length > 0) setPlans(data.plans);
             if (typeof data.announcement === 'string') setGlobalAnnouncement(data.announcement);
+            if (Array.isArray(data.tutorialVideos) && data.tutorialVideos.length > 0) {
+              setTutorialVideos(data.tutorialVideos);
+            }
           }
         },
         () => {}
@@ -290,6 +313,7 @@ export function AppProvider({ children }) {
       saveLocal('allTenants', allTenants);
       saveLocal('subscriptionRequests', subscriptionRequests);
       saveLocal('globalAnnouncement', globalAnnouncement);
+      saveLocal('tutorialVideos', tutorialVideos);
     }
   }, [
     authMode,
@@ -307,6 +331,7 @@ export function AppProvider({ children }) {
     allTenants,
     subscriptionRequests,
     globalAnnouncement,
+    tutorialVideos,
   ]);
 
   const seedFirebaseForUser = useCallback(async (uid, customSettings) => {
@@ -752,6 +777,15 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم نشر الإشعار العام لجميع المنشآت' : 'Announcement published');
   };
 
+  const adminSaveTutorials = async (nextTutorials) => {
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'platform', 'config'), { tutorialVideos: nextTutorials }, { merge: true });
+    } else {
+      setTutorialVideos(nextTutorials);
+    }
+    showToast(lang === 'ar' ? 'تم حفظ فيديوهات الشرح بنجاح!' : 'Tutorial videos saved!');
+  };
+
   const loadSampleData = async () => {
     if (authMode === 'firebase' && db && user?.uid) {
       await seedFirebaseForUser(user.uid, settings);
@@ -809,6 +843,7 @@ export function AppProvider({ children }) {
         allTenants,
         subscriptionRequests,
         globalAnnouncement,
+        tutorialVideos,
         currencyInfo,
         formatMoney,
         loginWithEmail,
@@ -840,6 +875,7 @@ export function AppProvider({ children }) {
         adminRejectRequest,
         adminSavePlans,
         adminSaveAnnouncement,
+        adminSaveTutorials,
         loadSampleData,
       }}
     >

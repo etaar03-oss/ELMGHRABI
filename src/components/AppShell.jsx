@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
+import { HowToStartWidget } from './HowToStartWidget';
 
 export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const {
@@ -607,12 +608,15 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               <span className="hidden sm:inline">{t('الكاشير', 'POS')}</span>
             </button>
 
+            {/* How to Start? Video Tutorials Widget (كيف أبدأ؟) */}
+            <HowToStartWidget />
+
             <button
               onClick={() => onSelectTab('subscription')}
-              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-bold cursor-pointer"
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-bold cursor-pointer"
             >
-              <PlayCircle className="w-4 h-4" />
-              <span>{t('الباقات والاشتراك', 'Plans')}</span>
+              <CreditCard className="w-4 h-4" />
+              <span>{t('الباقات', 'Plans')}</span>
             </button>
 
             {isSuperAdmin && (

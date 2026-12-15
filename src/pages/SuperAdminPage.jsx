@@ -14,6 +14,7 @@ import {
   Save,
   Eye,
   X,
+  PlayCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -24,11 +25,13 @@ export function SuperAdminPage() {
     subscriptionRequests,
     plans,
     globalAnnouncement,
+    tutorialVideos,
     adminUpdateTenantSubscription,
     adminApproveRequest,
     adminRejectRequest,
     adminSavePlans,
     adminSaveAnnouncement,
+    adminSaveTutorials,
     t,
   } = useApp();
 
@@ -38,6 +41,7 @@ export function SuperAdminPage() {
   const [announceText, setAnnounceText] = useState(globalAnnouncement || '');
   const [previewReceipt, setPreviewReceipt] = useState(null);
   const [editingTenantMods, setEditingTenantMods] = useState(null);
+  const [editingTutorials, setEditingTutorials] = useState(() => (tutorialVideos || []).map((v) => ({ ...v })));
 
   const activeCount = allTenants.filter((x) => x.subscription?.status === 'active').length;
   const trialCount = allTenants.filter((x) => x.subscription?.status === 'trial').length;
@@ -181,6 +185,7 @@ export function SuperAdminPage() {
             label: `${t('طلبات الترقية والتفعيل', 'Upgrade Requests')} (${pendingReqs.length})`,
           },
           { id: 'plans', icon: Sliders, label: t('التحكم في الباقات والأسعار', 'Plans & Pricing') },
+          { id: 'tutorials', icon: PlayCircle, label: t('فيديوهات الشرح (كيف أبدأ؟)', 'Tutorial Videos') },
           { id: 'broadcast', icon: Megaphone, label: t('إشعار عام للمنصة', 'Global Announcement') },
         ].map((tab) => (
           <button
@@ -532,7 +537,74 @@ export function SuperAdminPage() {
         </div>
       )}
 
-      {/* TAB 4: Global Announcement Broadcast */}
+      {/* TAB 4: Tutorial Videos Editor (كيف أبدأ؟) */}
+      {activeSubTab === 'tutorials' && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-black text-base text-slate-900">
+                {t('إدارة فيديوهات الشرح («كيف أبدأ؟» في الشريط العلوي)', 'Manage How-To-Start Tutorial Videos')}
+              </h3>
+              <p className="text-xs text-slate-500">
+                {t('ضع رابط فيديو يوتيوب أو معرف الفيديو (Video ID) لكل قطاع للابتوب والجوال وسيتم تحديثه فوراً لكل العملاء.', 'Paste any YouTube URL or Video ID for Laptop & Mobile.')}
+              </p>
+            </div>
+            <button
+              onClick={() => adminSaveTutorials(editingTutorials)}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              {t('حفظ جميع الفيديوهات', 'Save Videos')}
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-3 py-2.5 text-start">{t('القطاع', 'Sector')}</th>
+                  <th className="px-3 py-2.5 text-start">{t('رابط / ID فيديو اللابتوب', 'Laptop YouTube URL / ID')}</th>
+                  <th className="px-3 py-2.5 text-start">{t('رابط / ID فيديو الجوال', 'Mobile YouTube URL / ID')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {editingTutorials.map((vid, idx) => (
+                  <tr key={vid.id}>
+                    <td className="px-3 py-2 font-extrabold text-slate-800 whitespace-nowrap">
+                      {vid.icon} {vid.name}
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        dir="ltr"
+                        value={vid.laptopUrl || ''}
+                        onChange={(e) =>
+                          setEditingTutorials((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, laptopUrl: e.target.value } : x))
+                          )
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        dir="ltr"
+                        value={vid.mobileUrl || ''}
+                        onChange={(e) =>
+                          setEditingTutorials((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, mobileUrl: e.target.value } : x))
+                          )
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: Global Announcement Broadcast */}
       {activeSubTab === 'broadcast' && (
         <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs max-w-2xl space-y-4">
           <h3 className="font-black text-base text-slate-900">
