@@ -163,7 +163,10 @@ export function PosPage({ onExitPos }) {
   const total = Math.round((taxable + vatAmount + safeShipping) * 100) / 100;
 
   const handleHoldSale = () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0) {
+      showToast(t('أضف صنفاً واحداً على الأقل لتعليق الفاتورة', 'Add at least one product first'), 'info');
+      return;
+    }
     setHeldCarts((prev) => [
       {
         id: Date.now(),
@@ -181,7 +184,10 @@ export function PosPage({ onExitPos }) {
   };
 
   const handleCheckout = async (method, customPaid) => {
-    if (cart.length === 0) return;
+    if (cart.length === 0) {
+      showToast(t('أضف صنفاً واحداً على الأقل لإصدار الفاتورة', 'Add at least one product first'), 'info');
+      return;
+    }
     const customer = customers.find((c) => c.id === customerId);
     const isCredit = method === 'آجل';
     const isQuote = method === 'عرض سعر';
@@ -571,70 +577,67 @@ export function PosPage({ onExitPos }) {
       </div>
 
       {/* ================================================================ */}
-      {/* EXACT CASH CLOUD FIXED BOTTOM POS PAYMENT ACTION DOCK            */}
+      {/* EXACT CASH CLOUD FIXED BOTTOM POS PAYMENT ACTION DOCK (ALWAYS OPEN) */}
       {/* ================================================================ */}
-      <footer className="fixed bottom-0 inset-x-0 bg-white border-t-2 border-slate-200 px-3 sm:px-5 py-2.5 shadow-2xl z-30 no-print">
+      <footer className="fixed bottom-0 inset-x-0 bg-white border-t-2 border-emerald-500/30 px-3 sm:px-5 py-2.5 shadow-[0_-8px_30px_rgba(15,23,42,0.12)] z-30 no-print">
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              disabled={cart.length === 0}
               onClick={() => handleCheckout('مسودة')}
-              className="px-3 py-2.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+              className="px-3 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-extrabold shadow-xs cursor-pointer transition"
             >
               {t('مسودة', 'Draft')}
             </button>
             <button
               type="button"
-              disabled={cart.length === 0}
               onClick={() => handleCheckout('عرض سعر')}
-              className="px-3 py-2.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+              className="px-3 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-extrabold shadow-xs cursor-pointer transition"
             >
               {t('عرض سعر', 'Quotation')}
             </button>
             <button
               type="button"
-              disabled={cart.length === 0}
               onClick={handleHoldSale}
-              className="px-3 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+              className="px-3 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold shadow-xs cursor-pointer transition"
             >
               {t('تعليق', 'Suspend')}
             </button>
             <button
               type="button"
-              disabled={cart.length === 0}
               onClick={() => handleCheckout('آجل')}
-              className="px-3 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+              className="px-3 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-xs cursor-pointer transition"
             >
               {t('بيع آجل', 'Credit Sale')}
             </button>
             <button
               type="button"
-              disabled={cart.length === 0}
               onClick={() => handleCheckout('بطاقة / شبكة')}
-              className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+              className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs inline-flex items-center gap-1 cursor-pointer transition"
             >
               <CreditCard className="w-3.5 h-3.5" />
               {t('بطاقة / شبكة', 'Card')}
             </button>
             <button
               type="button"
-              disabled={cart.length === 0}
               onClick={() => {
+                if (cart.length === 0) {
+                  showToast(t('أضف صنفاً واحداً على الأقل لفتح الدفع المتعدد', 'Add at least one product first'), 'info');
+                  return;
+                }
                 setCashTendered(String(total));
                 setCardAmount(0);
                 setWalletAmount(0);
                 setShowMultiPayModal(true);
               }}
-              className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold shadow-xs cursor-pointer transition"
             >
               {t('دفع متعدد', 'Multiple Pay')}
             </button>
             <button
               type="button"
-              disabled={cart.length === 0}
               onClick={() => handleCheckout('نقدي')}
-              className="px-5 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs sm:text-sm font-black shadow-lg disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-5 py-2.5 rounded-xl gradient-brand-rtl hover:opacity-95 text-white text-xs sm:text-sm font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer transition"
             >
               <Banknote className="w-4 h-4" />
               {t('دفع نقدي سريع', 'Express Cash')}
@@ -646,21 +649,27 @@ export function PosPage({ onExitPos }) {
                 setDiscountVal(0);
                 setShipping(0);
               }}
-              className="px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              className="px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               {t('إلغاء', 'Cancel')}
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowRecentModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 text-xs font-extrabold cursor-pointer"
-          >
-            <History className="w-4 h-4" />
-            {t('المعاملات الأخيرة', 'Recent Transactions')}
-          </button>
+          <div className="flex items-center gap-2.5">
+            <div className="px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-end">
+              <div className="text-[10px] font-bold text-emerald-700">{t('الإجمالي المستحق', 'Total Payable')}</div>
+              <div className="text-base font-black text-emerald-800 leading-tight">{formatMoney(total)}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRecentModal(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs cursor-pointer transition"
+            >
+              <History className="w-4 h-4" />
+              {t('المعاملات الأخيرة', 'Recent Transactions')}
+            </button>
+          </div>
         </div>
       </footer>
 
