@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Store, Search, CheckCircle2, PlusCircle } from 'lucide-react';
+import { Store, Search, CheckCircle2, PlusCircle, ExternalLink } from 'lucide-react';
 import { MARKETPLACE_MODULES } from '../data/seedData';
 import { useApp } from '../context/AppContext';
 
-export function MarketplacePage() {
+export function MarketplacePage({ onSelectTab }) {
   const { settings, toggleModule, t } = useApp();
   const [tab, setTab] = useState('all'); // 'all' | 'enabled'
   const [search, setSearch] = useState('');
@@ -91,26 +91,37 @@ export function MarketplacePage() {
                 <p className="text-xs text-slate-500 leading-relaxed">{mod.desc}</p>
               </div>
 
-              <button
-                onClick={() => toggleModule(mod.id)}
-                className={`w-full py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  isActive
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200'
-                    : 'gradient-brand-rtl text-white shadow-xs hover:opacity-95'
-                }`}
-              >
-                {isActive ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    {t('مفعّل (اضغط للإلغاء)', 'Enabled (Click to Disable)')}
-                  </>
-                ) : (
-                  <>
-                    <PlusCircle className="w-4 h-4" />
-                    {t('تفعيل الموديول الآن', 'Activate Module')}
-                  </>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => toggleModule(mod.id)}
+                  className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    isActive
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200'
+                      : 'gradient-brand-rtl text-white shadow-xs hover:opacity-95'
+                  }`}
+                >
+                  {isActive ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      {t('مفعّل (إلغاء)', 'Enabled')}
+                    </>
+                  ) : (
+                    <>
+                      <PlusCircle className="w-4 h-4" />
+                      {t('تفعيل وإظهار بالقائمة', 'Activate & Show in Sidebar')}
+                    </>
+                  )}
+                </button>
+                {isActive && onSelectTab && (
+                  <button
+                    onClick={() => onSelectTab(mod.id === 'installments' ? 'installments' : `addon-${mod.id}`)}
+                    className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    {t('فتح', 'Open')}
+                  </button>
                 )}
-              </button>
+              </div>
             </div>
           );
         })}

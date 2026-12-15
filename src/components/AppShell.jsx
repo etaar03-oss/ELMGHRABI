@@ -34,6 +34,7 @@ import {
   CalendarClock,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { MARKETPLACE_MODULES } from '../data/seedData';
 
 export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const {
@@ -245,7 +246,13 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       {
         section: t('موديولات مضافة', 'Add-on Modules'),
         items: [
-          { id: 'installments', icon: CalendarClock, label: t('إدارة التقسيط والأقساط', 'Installments') },
+          ...MARKETPLACE_MODULES.filter((mod) =>
+            (settings.subscription?.enabledModules || []).includes(mod.id)
+          ).map((mod) => ({
+            id: mod.id === 'installments' ? 'installments' : `addon-${mod.id}`,
+            icon: mod.id === 'installments' ? CalendarClock : Store,
+            label: mod.nameAr,
+          })),
           { id: 'types-of-service', icon: ConciergeBell, label: t('خدمات إضافية', 'Types of Service') },
         ],
       },
@@ -265,7 +272,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
           ]
         : []),
     ],
-    [t, isSuperAdmin, pendingReqCount]
+    [t, isSuperAdmin, pendingReqCount, settings.subscription?.enabledModules]
   );
 
   const handleCalcPress = (key) => {

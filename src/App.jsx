@@ -24,6 +24,7 @@ import { SystemSuitePage } from './pages/SystemSuitePage';
 import { RolesPermissionsPage } from './pages/RolesPermissionsPage';
 import { CreateInvoicePage } from './pages/CreateInvoicePage';
 import { InstallmentsPage } from './pages/InstallmentsPage';
+import { AddonModulesPage } from './pages/AddonModulesPage';
 
 const OPS_TABS = new Set([
   'quotations',
@@ -126,6 +127,9 @@ function AppRouter() {
   }
 
   const renderTab = () => {
+    if (activeTab.startsWith('addon-')) {
+      return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} />;
+    }
     if (OPS_TABS.has(activeTab)) {
       return <OperationsModulesPage mode={activeTab} onSelectTab={setActiveTab} />;
     }
@@ -176,7 +180,7 @@ function AppRouter() {
       case 'subscription':
         return <SubscriptionPage />;
       case 'apps':
-        return <MarketplacePage />;
+        return <MarketplacePage onSelectTab={setActiveTab} />;
       case 'superadmin':
         return isSuperAdmin ? <SuperAdminPage /> : <HomePortalPage onSelectTab={setActiveTab} />;
       default:

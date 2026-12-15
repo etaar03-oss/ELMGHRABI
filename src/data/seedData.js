@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS = {
     maxBranches: 3,
     maxUsers: 5,
     maxPos: 3,
-    enabledModules: ['pos', 'inventory', 'e-invoice', 'checks'],
+    enabledModules: ['installments', 'zatca'],
   },
 };
 
