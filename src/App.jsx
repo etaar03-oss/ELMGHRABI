@@ -194,9 +194,9 @@ function AppRouter() {
     const key = !user ? publicPage : activeTab;
     const entry = PAGE_TITLES[key];
     const pageLabel = entry ? (lang === 'ar' ? entry[0] : entry[1]) : key;
-    const brandLabel = user && settings?.businessName ? settings.businessName : 'ELMGHRABI';
+    const brandLabel = 'المغــــــربي كلاود';
     document.title = `${pageLabel} - ${brandLabel}`;
-  }, [user, publicPage, activeTab, lang, settings?.businessName]);
+  }, [user, publicPage, activeTab, lang]);
 
   const handleNavigate = (page, anchor) => {
     if (page === 'dashboard' || page === 'index') {
