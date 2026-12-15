@@ -21,6 +21,7 @@ import { AdminFinanceModulesPage } from './pages/AdminFinanceModulesPage';
 import { ExtendedReportsAndImportsPage } from './pages/ExtendedReportsAndImportsPage';
 import { ManagementSuitePage } from './pages/ManagementSuitePage';
 import { SystemSuitePage } from './pages/SystemSuitePage';
+import { RolesPermissionsPage } from './pages/RolesPermissionsPage';
 
 const OPS_TABS = new Set([
   'quotations',
@@ -38,7 +39,6 @@ const OPS_TABS = new Set([
 const MANAGEMENT_TABS = new Set([
   'users',
   'sales-commission-agents',
-  'roles',
   'accounts-chart',
   'profit-loss',
   'trial-balance',
@@ -165,6 +165,8 @@ function AppRouter() {
         return <ExpensesPage />;
       case 'reports':
         return <ReportsPage />;
+      case 'roles':
+        return <RolesPermissionsPage />;
       case 'subscription':
         return <SubscriptionPage />;
       case 'apps':

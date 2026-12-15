@@ -29,6 +29,7 @@ import {
   SEED_TENANTS,
   SEED_SUBSCRIPTION_REQUESTS,
 } from '../data/seedData';
+import { SEED_ROLES } from '../data/permissionsSchema';
 
 const AppContext = createContext(null);
 const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
@@ -64,6 +65,7 @@ export function AppProvider({ children }) {
   const [purchases, setPurchases] = useState(() => loadLocal('purchases', SEED_PURCHASES));
   const [expenses, setExpenses] = useState(() => loadLocal('expenses', SEED_EXPENSES));
   const [checks, setChecks] = useState(() => loadLocal('checks', SEED_CHECKS));
+  const [roles, setRoles] = useState(() => loadLocal('roles', SEED_ROLES));
 
   // Platform / Super Admin SaaS state
   const [plans, setPlans] = useState(() => loadLocal('plans', PRICING_PLANS));
@@ -170,6 +172,17 @@ export function AppProvider({ children }) {
     bindCollection('purchases', setPurchases);
     bindCollection('expenses', setExpenses);
     bindCollection('checks', setChecks);
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'businesses', uid, 'roles'),
+        (snap) => {
+          if (!snap.empty) {
+            setRoles(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+          }
+        },
+        () => {}
+      )
+    );
 
     // Listen to global platform config (plans + announcement)
     unsubs.push(
@@ -223,6 +236,7 @@ export function AppProvider({ children }) {
       saveLocal('purchases', purchases);
       saveLocal('expenses', expenses);
       saveLocal('checks', checks);
+      saveLocal('roles', roles);
       saveLocal('plans', plans);
       saveLocal('allTenants', allTenants);
       saveLocal('subscriptionRequests', subscriptionRequests);
@@ -237,6 +251,7 @@ export function AppProvider({ children }) {
     purchases,
     expenses,
     checks,
+    roles,
     plans,
     allTenants,
     subscriptionRequests,
@@ -527,6 +542,17 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم حذف الشيك' : 'Check deleted', 'info');
   };
 
+  const saveRole = async (role) => {
+    const saved = await upsertItem('roles', setRoles, role);
+    showToast(lang === 'ar' ? 'تم حفظ الدور والصلاحيات بنجاح' : 'Role & permissions saved');
+    return saved;
+  };
+
+  const removeRole = async (id) => {
+    await deleteItem('roles', setRoles, id);
+    showToast(lang === 'ar' ? 'تم حذف الدور الوظيفي' : 'Role deleted', 'info');
+  };
+
   // Marketplace & Subscription actions
   const toggleModule = async (moduleId) => {
     const current = settings.subscription?.enabledModules || [];
@@ -693,6 +719,7 @@ export function AppProvider({ children }) {
         purchases,
         expenses,
         checks,
+        roles,
         plans,
         allTenants,
         subscriptionRequests,
@@ -715,6 +742,8 @@ export function AppProvider({ children }) {
         removeExpense,
         saveCheck,
         removeCheck,
+        saveRole,
+        removeRole,
         toggleModule,
         requestSubscriptionUpgrade,
         adminUpdateTenantSubscription,
