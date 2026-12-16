@@ -154,6 +154,7 @@ const PAGE_TITLES = {
   index: ['الرئيسية', 'Home'],
   dashboard: ['لوحة المتابعة', 'Dashboard'],
   pos: ['الكاشير (POS)', 'POS Cashier'],
+  'pos-repair': ['إضافة فاتورة صيانة (POS)', 'POS Repair'],
   'pos-register': ['إدارة وتقرير حركة الشيفتات', 'Shift Management & Z-Report'],
   'sales-create': ['إضافة مبيعات', 'Add Sale'],
   sales: ['كل المبيعات', 'All Sales'],
@@ -326,9 +327,14 @@ function AppRouter() {
     return <LoginPage onNavigate={handleNavigate} />;
   }
 
-  // Exact Cash Cloud /pos/create Full-Screen POS mode (blocked if suspended or expired)
-  if (activeTab === 'pos' && !accountLockState?.isLocked) {
-    return <PosPage onExitPos={guardedSelectTab} />;
+  // Exact Cash Cloud /pos/create & /pos/create?sub_type=repair Full-Screen POS mode
+  if ((activeTab === 'pos' || activeTab === 'pos-repair') && !accountLockState?.isLocked) {
+    return (
+      <PosPage
+        subType={activeTab === 'pos-repair' ? 'repair' : 'default'}
+        onExitPos={guardedSelectTab}
+      />
+    );
   }
 
   const handleLockLogout = async () => {
@@ -357,7 +363,7 @@ function AppRouter() {
     }
 
     if (activeTab.startsWith('addon-')) {
-      return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} />;
+      return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} onSelectTab={guardedSelectTab} />;
     }
     if (SALES_OPS_TABS.has(activeTab)) {
       return <SalesOpsSuitePage mode={activeTab} onSelectTab={guardedSelectTab} />;

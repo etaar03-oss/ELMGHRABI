@@ -16,7 +16,7 @@ import { ExcelToolbar } from '../components/ExcelToolbar';
 
 const REPAIR_STATUSES = ['قيد الفحص', 'جاري الصيانة', 'بانتظار قطع غيار', 'جاهز للتسليم', 'مكتمل'];
 
-export function RepairMaintenancePage() {
+export function RepairMaintenancePage({ onSelectTab }) {
   const {
     addonData,
     saveAddonRecord,
@@ -127,9 +127,16 @@ export function RepairMaintenancePage() {
             { id: 'job-sheets', label: 'طلبات الصيانة', icon: ClipboardList },
             { id: 'create', label: 'إضافة طلب صيانة', icon: Plus },
             { id: 'invoices', label: 'قائمة الفواتير', icon: Receipt },
+            { id: 'pos-repair', label: 'إضافة فاتورة (POS الصيانة)', icon: Plus },
             { id: 'settings', label: 'إعدادات', icon: Settings },
           ].map((tb) => (
-            <button key={tb.id} onClick={() => setTab(tb.id)} className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${tab === tb.id ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+            <button
+              key={tb.id}
+              onClick={() => (tb.id === 'pos-repair' ? onSelectTab?.('pos-repair') : setTab(tb.id))}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${
+                tab === tb.id ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
               <tb.icon className="w-3.5 h-3.5" />{tb.label}
             </button>
           ))}

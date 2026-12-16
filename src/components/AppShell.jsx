@@ -761,12 +761,12 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             {/* How to Start? Video Tutorials Widget (كيف أبدأ؟) */}
             <HowToStartWidget onSelectTab={onSelectTab} />
 
-            {/* DYNAMIC Repair Quick Button (إدارة قسم الصيانة — appears when Repair module is enabled) */}
+            {/* DYNAMIC Repair Quick Button (إدارة قسم الصيانة -> opens /pos/create?sub_type=repair directly like Cash Cloud) */}
             {(isSuperAdmin || (settings.subscription?.enabledModules || []).includes('maintenance')) && (
               <button
-                onClick={() => onSelectTab('addon-maintenance')}
+                onClick={() => onSelectTab('pos-repair')}
                 className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer transition"
-                title={t('إدارة قسم الصيانة', 'Repair & Maintenance')}
+                title={t('إضافة فاتورة صيانة وإصلاح (POS Repair)', 'Add Repair Invoice')}
               >
                 <Wrench className="w-3.5 h-3.5" />
                 <span>{t('إدارة قسم الصيانة', 'Repair')}</span>

@@ -26,6 +26,7 @@ import {
   History,
   ChevronUp,
   ChevronDown,
+  Wrench,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
@@ -35,12 +36,17 @@ import {
   playScannerBeep,
 } from '../hooks/useBarcodeScanner';
 
-export function PosPage({ onExitPos }) {
+export function PosPage({ onExitPos, subType = 'default' }) {
+  const isRepairMode = subType === 'repair';
   const {
     products,
     contacts,
     invoices,
     settings,
+    addonData,
+    saveAddonRecord,
+    staffMembers,
+    user,
     createInvoice,
     getCustomerPortalUrl,
     saveContact,
@@ -75,6 +81,23 @@ export function PosPage({ onExitPos }) {
   const [scannerEnabled, setScannerEnabled] = useState(true);
   const [lastScannedCode, setLastScannedCode] = useState('');
   const [receiptInvoice, setReceiptInvoice] = useState(null);
+
+  // Repair POS Mode (/pos/create?sub_type=repair) State
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const repairJobs = addonData?.repair_jobs || [];
+  const [repairDrawerOpen, setRepairDrawerOpen] = useState(true);
+  const [repairMeta, setRepairMeta] = useState({
+    jobId: '',
+    status: 'جاري الصيانة',
+    dueDate: todayIso,
+    brand: '',
+    device: '',
+    model: '',
+    serialNumber: '',
+    technician: user?.name || '',
+    securityPin: '',
+    defects: '',
+  });
 
   // Multi-pay state (with live Change Return calculator)
   const [cashTendered, setCashTendered] = useState('');
@@ -212,6 +235,10 @@ export function PosPage({ onExitPos }) {
         ? 0
         : total;
 
+    const repairSummaryNote = isRepairMode
+      ? `صيانة: ${repairMeta.device || 'جهاز'} ${repairMeta.brand || ''} ${repairMeta.model || ''} | S/N: ${repairMeta.serialNumber || '—'} | الحالة: ${repairMeta.status}${repairMeta.defects ? ` | العطل: ${repairMeta.defects}` : ''}`
+      : '';
+
     const created = await createInvoice({
       customerId,
       customerName: customer ? customer.name : t('عميل نقدي (Walk-In)', 'Walk-In Customer'),
@@ -224,7 +251,8 @@ export function PosPage({ onExitPos }) {
       total,
       paidAmount: Math.min(paid, total),
       paymentMethod: method,
-      paymentNote: payNote,
+      paymentNote: [payNote, repairSummaryNote].filter(Boolean).join(' — '),
+      subType: isRepairMode ? 'repair' : 'pos',
       status: isQuote
         ? 'quotation'
         : isDraft
@@ -235,6 +263,42 @@ export function PosPage({ onExitPos }) {
         ? 'partial'
         : 'unpaid',
     });
+
+    if (isRepairMode && saveAddonRecord) {
+      const existingJob = repairMeta.jobId ? repairJobs.find((j) => j.id === repairMeta.jobId) : null;
+      await saveAddonRecord('repair_jobs', {
+        ...(existingJob || {}),
+        id: existingJob?.id || `rep-${Date.now()}`,
+        jobNumber: existingJob?.jobNumber || `JOB-${String(Date.now()).slice(-5)}`,
+        branch: settings.branchName || 'الفرع الرئيسي',
+        customerName: customer ? customer.name : t('عميل نقدي (Walk-In)', 'Walk-In Customer'),
+        serviceType: existingJob?.serviceType || 'صيانة',
+        brand: repairMeta.brand,
+        device: repairMeta.device,
+        model: repairMeta.model,
+        serialNumber: repairMeta.serialNumber || '—',
+        status: repairMeta.status || 'مكتمل',
+        dueDate: repairMeta.dueDate || todayIso,
+        technician: repairMeta.technician,
+        estimatedCost: total,
+        problemReported: repairMeta.defects,
+        invoiceNumber: created.invoiceNumber,
+        createdBy: user?.name || 'admin',
+        createdAt: existingJob?.createdAt || todayIso,
+      });
+      setRepairMeta({
+        jobId: '',
+        status: 'جاري الصيانة',
+        dueDate: todayIso,
+        brand: '',
+        device: '',
+        model: '',
+        serialNumber: '',
+        technician: user?.name || '',
+        securityPin: '',
+        defects: '',
+      });
+    }
 
     setCart([]);
     setDiscountVal(0);
@@ -345,6 +409,12 @@ export function PosPage({ onExitPos }) {
             <span className="hidden sm:inline">{t('رجوع للنظام', 'Back')}</span>
           </button>
           <div className="hidden md:flex items-center gap-2 text-xs font-extrabold bg-white/15 px-3 py-1.5 rounded-xl truncate">
+            {isRepairMode && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-black">
+                <Wrench className="w-3.5 h-3.5" />
+                {t('إدارة قسم الصيانة', 'Repair POS')}
+              </span>
+            )}
             <span>{settings.branchName || 'الفرع الرئيسي (BL0001)'}</span>
             <span className="opacity-50">|</span>
             <span className="font-mono">{new Date().toLocaleDateString('en-GB').replace(/\//g, '-')} • {nowTime}</span>
@@ -352,6 +422,16 @@ export function PosPage({ onExitPos }) {
         </div>
 
         <div className="flex items-center gap-1.5">
+          {isRepairMode && (
+            <button
+              type="button"
+              onClick={() => onExitPos?.('addon-maintenance')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t('لوحة الصيانة والطلبات', 'Repair Dashboard')}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowRegisterModal(true)}
@@ -454,6 +534,135 @@ export function PosPage({ onExitPos }) {
             </div>
 
             {/* Row 2: Price Group Selector */}
+            {isRepairMode && (
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/50 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setRepairDrawerOpen((p) => !p)}
+                  className="w-full px-3.5 py-2 bg-gradient-to-l from-blue-600 to-emerald-600 text-white text-xs font-black flex items-center justify-between cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Wrench className="w-3.5 h-3.5" />
+                    {t('بيانات الصيانة والإصلاح (تُربط تلقائياً بالفاتورة وطلبات الصيانة)', 'Repair Details (Auto-linked to Invoice & Job Sheets)')}
+                  </span>
+                  <ChevronDown className={`w-4 h-4 transition ${repairDrawerOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {repairDrawerOpen && (
+                  <div className="p-3 grid sm:grid-cols-4 gap-2 text-xs">
+                    <div className="sm:col-span-2">
+                      <select
+                        value={repairMeta.jobId}
+                        onChange={(e) => {
+                          const job = repairJobs.find((j) => j.id === e.target.value);
+                          if (!job) {
+                            setRepairMeta((m) => ({ ...m, jobId: '' }));
+                            return;
+                          }
+                          const matchedCust = customers.find((c) => c.name === job.customerName);
+                          if (matchedCust) setCustomerId(matchedCust.id);
+                          setRepairMeta({
+                            jobId: job.id,
+                            status: job.status || 'جاري الصيانة',
+                            dueDate: job.dueDate || todayIso,
+                            brand: job.brand || '',
+                            device: job.device || '',
+                            model: job.model || '',
+                            serialNumber: job.serialNumber || '',
+                            technician: job.technician || user?.name || '',
+                            securityPin: job.securityPin || '',
+                            defects: job.problemReported || '',
+                          });
+                          if (Number(job.estimatedCost || 0) > 0 && cart.length === 0) {
+                            setCart([
+                              {
+                                productId: `rep-srv-${job.id}`,
+                                name: `خدمة ${job.serviceType || 'صيانة'}: ${job.device || ''} ${job.model || ''}`.trim(),
+                                sku: job.jobNumber,
+                                price: Number(job.estimatedCost),
+                                qty: 1,
+                              },
+                            ]);
+                          }
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-bold"
+                      >
+                        <option value="">{t('ربط بطلب صيانة مفتوح (أو إصلاح فوري جديد)', 'Link existing Job Sheet (or new)')}</option>
+                        {repairJobs.map((j) => (
+                          <option key={j.id} value={j.id}>
+                            {j.jobNumber} — {j.customerName} ({j.device} {j.model})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <select
+                      value={repairMeta.status}
+                      onChange={(e) => setRepairMeta({ ...repairMeta, status: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-bold"
+                    >
+                      <option value="قيد الفحص">قيد الفحص</option>
+                      <option value="جاري الصيانة">جاري الصيانة</option>
+                      <option value="بانتظار قطع غيار">بانتظار قطع غيار</option>
+                      <option value="جاهز للتسليم">جاهز للتسليم</option>
+                      <option value="مكتمل">مكتمل</option>
+                    </select>
+                    <input
+                      type="date"
+                      value={repairMeta.dueDate}
+                      onChange={(e) => setRepairMeta({ ...repairMeta, dueDate: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white"
+                      title={t('تاريخ التسليم المتوقع', 'Due Date')}
+                    />
+                    <input
+                      placeholder={t('الماركة (Samsung / Apple)', 'Brand')}
+                      value={repairMeta.brand}
+                      onChange={(e) => setRepairMeta({ ...repairMeta, brand: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white"
+                    />
+                    <input
+                      placeholder={t('الجهاز (موبايل / لابتوب)', 'Device')}
+                      value={repairMeta.device}
+                      onChange={(e) => setRepairMeta({ ...repairMeta, device: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white"
+                    />
+                    <input
+                      placeholder={t('الموديل', 'Model')}
+                      value={repairMeta.model}
+                      onChange={(e) => setRepairMeta({ ...repairMeta, model: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white"
+                    />
+                    <input
+                      placeholder={t('الرقم التسلسلي S/N *', 'Serial Number *')}
+                      value={repairMeta.serialNumber}
+                      onChange={(e) => setRepairMeta({ ...repairMeta, serialNumber: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-mono"
+                    />
+                    <select
+                      value={repairMeta.technician}
+                      onChange={(e) => setRepairMeta({ ...repairMeta, technician: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-bold"
+                    >
+                      <option value={user?.name || 'الفني'}>{user?.name || 'الفني'}</option>
+                      {(staffMembers || []).map((st) => (
+                        <option key={st.id} value={st.name}>{st.name}</option>
+                      ))}
+                    </select>
+                    <input
+                      placeholder={t('رمز الأمان / النمط', 'Security PIN')}
+                      value={repairMeta.securityPin}
+                      onChange={(e) => setRepairMeta({ ...repairMeta, securityPin: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-mono"
+                    />
+                    <input
+                      placeholder={t('وصف العطل والملاحظات...', 'Problem reported / defects...')}
+                      value={repairMeta.defects}
+                      onChange={(e) => setRepairMeta({ ...repairMeta, defects: e.target.value })}
+                      className="sm:col-span-2 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-slate-400" />

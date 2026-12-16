@@ -10,14 +10,14 @@ import { RepairMaintenancePage } from './RepairMaintenancePage';
 
 const COMMERCE_HR_CRM = new Set(['ecommerce', 'multi-currency', 'crm']);
 
-export function AddonModulesPage({ moduleId }) {
+export function AddonModulesPage({ moduleId, onSelectTab }) {
   if (moduleId === 'emenu') return <DigitalMenuPage />;
   if (moduleId === 'bookings') return <BookingsPage />;
   if (moduleId === 'hr') return <HrPayrollPage />;
   if (moduleId === 'hotels') return <HotelsTourismPage />;
   if (moduleId === 'tasks') return <TasksAndProjectsPage mode="tasks" />;
   if (moduleId === 'projects') return <TasksAndProjectsPage mode="projects" />;
-  if (moduleId === 'maintenance') return <RepairMaintenancePage />;
+  if (moduleId === 'maintenance') return <RepairMaintenancePage onSelectTab={onSelectTab} />;
   if (COMMERCE_HR_CRM.has(moduleId)) {
     return <AddonsCommerceHrCrmPage moduleId={moduleId} />;
   }
