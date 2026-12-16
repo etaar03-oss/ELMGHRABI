@@ -212,8 +212,39 @@ export function PublicStorefrontPage({ storeId }) {
     );
   };
 
+  const findBlockForSender = (phoneVal = '', emailVal = '') => {
+    const blocked = Array.isArray(storeData?.blockedContacts) ? storeData.blockedContacts : [];
+    if (blocked.length === 0) return null;
+    const checkPhones = new Set();
+    const checkEmails = new Set();
+    const addCandidate = (p, em) => {
+      const digits = String(p || '').replace(/[^0-9]/g, '');
+      if (digits.length >= 6) {
+        checkPhones.add(digits);
+        if (digits.length >= 9) checkPhones.add(digits.slice(-9));
+      }
+      const cleanEm = String(em || '').trim().toLowerCase();
+      if (cleanEm) checkEmails.add(cleanEm);
+    };
+    addCandidate(phoneVal, emailVal);
+    myMsgs.forEach((m) => addCandidate(m.phone, m.email));
+
+    return (
+      blocked.find((b) => {
+        const bDigits = String(b.phoneDigits || b.phone || '').replace(/[^0-9]/g, '');
+        const bLast9 = bDigits.length >= 9 ? bDigits.slice(-9) : '';
+        const bEm = String(b.email || '').trim().toLowerCase();
+        const phoneHit =
+          (bDigits && checkPhones.has(bDigits)) || (bLast9 && checkPhones.has(bLast9));
+        const emailHit = Boolean(bEm && checkEmails.has(bEm));
+        return phoneHit || emailHit;
+      }) || null
+    );
+  };
+
   const handleSendContactMsg = (e) => {
     e.preventDefault();
+    if (findBlockForSender(contactForm.phone, contactForm.email)) return;
     if (!contactForm.name.trim() || !contactForm.phone.trim() || !contactForm.subject.trim()) return;
     const msgObj = {
       id: `msg-${Date.now()}`,
@@ -250,7 +281,8 @@ export function PublicStorefrontPage({ storeId }) {
     );
     const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${waText}` : `https://wa.me/?text=${waText}`;
     setSentMsgCard({ ...msgObj, waUrl });
-    setContactForm({ name: '', phone: '', email: '', subject: '', message: '' });
+    // Keep customer's name/phone/email prefilled so sending another message is instant
+    setContactForm((prev) => ({ ...prev, subject: '', message: '' }));
   };
 
   const subtotal = cart.reduce((s, x) => s + x.price * x.qty, 0);
@@ -905,6 +937,7 @@ export function PublicStorefrontPage({ storeId }) {
           if (mergedMsgMap.has(m.id)) mergedMsgMap.set(m.id, m);
         });
         const myMergedMsgs = Array.from(mergedMsgMap.values());
+        const activeSenderBlock = findBlockForSender(contactForm.phone, contactForm.email);
         return (
           <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
             <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-xs">
@@ -942,14 +975,39 @@ export function PublicStorefrontPage({ storeId }) {
 
               <div className="flex-1 overflow-y-auto p-5">
                 {contactTab === 'send' ? (
-                  sentMsgCard ? (
+                  activeSenderBlock ? (
+                    <div className="text-center py-8 space-y-3 bg-rose-50/70 rounded-2xl border border-rose-200 p-5">
+                      <div className="w-14 h-14 rounded-full bg-rose-100 text-rose-600 mx-auto flex items-center justify-center">
+                        <Ban className="w-8 h-8" />
+                      </div>
+                      <h3 className="font-black text-base text-rose-800">تم إغلاق إرسال الرسائل عن هذا الحساب</h3>
+                      <p className="text-rose-700 font-bold leading-relaxed">
+                        {activeSenderBlock.reason || 'تم تقييد إرسال الرسائل لمخالفة معايير الاستخدام أو إرسال محتوى غير لائق.'}
+                      </p>
+                      {myMergedMsgs.length > 0 && (
+                        <button
+                          onClick={() => setContactTab('history')}
+                          className="px-4 py-2 rounded-xl bg-white border border-rose-200 text-rose-700 font-extrabold cursor-pointer"
+                        >
+                          عرض سجل رسائلي السابقة
+                        </button>
+                      )}
+                    </div>
+                  ) : sentMsgCard ? (
                     <div className="text-center py-6 space-y-3">
                       <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 mx-auto flex items-center justify-center">
                         <CheckCircle2 className="w-8 h-8" />
                       </div>
                       <h3 className="font-black text-base text-slate-900">تم إرسال رسالتك للمتجر بنجاح!</h3>
-                      <p className="text-slate-500">يمكنك متابعة رد الإدارة من تبويب «رسائلي والردود» في أي وقت.</p>
+                      <p className="text-slate-500">يمكنك إرسال رسالة أخرى أو متابعة رد الإدارة من تبويب «رسائلي والردود» في أي وقت.</p>
                       <div className="flex flex-wrap justify-center gap-2 pt-2">
+                        <button
+                          onClick={() => setSentMsgCard(null)}
+                          className="px-4 py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          إرسال رسالة أخرى
+                        </button>
                         <a
                           href={sentMsgCard.waUrl}
                           target="_blank"
@@ -957,7 +1015,7 @@ export function PublicStorefrontPage({ storeId }) {
                           className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1.5"
                         >
                           <MessageCircle className="w-4 h-4" />
-                          إرسال نسخة على واتساب المتجر
+                          واتساب المتجر
                         </a>
                         <button
                           onClick={() => { setSentMsgCard(null); setContactTab('history'); }}
@@ -1013,6 +1071,23 @@ export function PublicStorefrontPage({ storeId }) {
                   <div className="text-center py-10 text-slate-400 font-bold">لم تقم بإرسال رسائل تواصل لهذا المتجر بعد</div>
                 ) : (
                   <div className="space-y-3">
+                    {!activeSenderBlock ? (
+                      <div className="flex items-center justify-between gap-2 bg-blue-50/70 border border-blue-200 rounded-2xl p-3">
+                        <span className="font-bold text-blue-900">هل لديك استفسار إضافي؟ يمكنك إرسال رسالة أخرى بسهولة.</span>
+                        <button
+                          onClick={() => { setSentMsgCard(null); setContactTab('send'); }}
+                          className="px-3 py-1.5 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          رسالة جديدة
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 font-bold flex items-center gap-2">
+                        <Ban className="w-4 h-4 shrink-0" />
+                        <span>تم إغلاق إرسال رسائل جديدة عن حسابك: {activeSenderBlock.reason}</span>
+                      </div>
+                    )}
                     {myMergedMsgs.map((m) => (
                       <div key={m.id} className="rounded-2xl border border-slate-200 p-3.5 space-y-2 bg-slate-50/60">
                         <div className="flex items-center justify-between gap-2">
@@ -1029,7 +1104,28 @@ export function PublicStorefrontPage({ storeId }) {
                             <b>رد المتجر:</b> {m.replyNote}
                           </div>
                         )}
-                        <div className="text-[10px] font-mono text-slate-400">{m.date}</div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span className="font-mono">{m.date}</span>
+                          {!activeSenderBlock && (
+                            <button
+                              onClick={() => {
+                                setSentMsgCard(null);
+                                setContactForm((prev) => ({
+                                  ...prev,
+                                  name: prev.name || m.name || '',
+                                  phone: prev.phone || m.phone || '',
+                                  email: prev.email || m.email || '',
+                                  subject: `متابعة: ${m.subject}`,
+                                  message: '',
+                                }));
+                                setContactTab('send');
+                              }}
+                              className="text-blue-600 hover:underline font-extrabold cursor-pointer"
+                            >
+                              إرسال متابعة لهذه الرسالة ←
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>

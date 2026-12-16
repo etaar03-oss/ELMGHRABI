@@ -272,6 +272,10 @@ export function StoreDashboardPage({ onSelectTab }) {
   const [replyNoteInput, setReplyNoteInput] = useState('');
   const [newMsgModal, setNewMsgModal] = useState(false);
   const [newMsgForm, setNewMsgForm] = useState({ name: '', phone: '', email: '', subject: '', message: '' });
+  const [blockMsgModal, setBlockMsgModal] = useState(null);
+  const [blockReasonInput, setBlockReasonInput] = useState(
+    'تم إغلاق إرسال الرسائل عن هذا الحساب لمخالفة معايير الاستخدام أو إرسال محتوى غير لائق.'
+  );
 
   // Tab 10: Quick Add Customer
   const [cForm, setCForm] = useState({ name: '', phone: '', email: '', address: '' });
@@ -328,6 +332,7 @@ export function StoreDashboardPage({ onSelectTab }) {
       reviews: storeReviews.filter((r) => r.status === 'معتمد'),
       trackedOrders,
       trackedMessages,
+      blockedContacts: Array.isArray(overrideCfg.blockedMsgContacts) ? overrideCfg.blockedMsgContacts : [],
       updatedAt: new Date().toISOString(),
       products: (products || [])
         .filter((p) => p.active !== false && !p.notForSelling && !hidden.has(p.id))
@@ -364,8 +369,11 @@ export function StoreDashboardPage({ onSelectTab }) {
     [orders]
   );
   const msgsTrackingSig = useMemo(
-    () => contactMsgs.map((m) => `${m.id}:${m.status}:${m.replyNote || ''}:${m.updatedAt || ''}`).join('|'),
-    [contactMsgs]
+    () =>
+      contactMsgs.map((m) => `${m.id}:${m.status}:${m.replyNote || ''}:${m.updatedAt || ''}`).join('|') +
+      '::' +
+      (cfg.blockedMsgContacts || []).map((b) => b.id).join(','),
+    [contactMsgs, cfg.blockedMsgContacts]
   );
 
   useEffect(() => {
@@ -1154,6 +1162,22 @@ export function StoreDashboardPage({ onSelectTab }) {
           }
           return true;
         });
+        const blockedList = Array.isArray(cfg.blockedMsgContacts) ? cfg.blockedMsgContacts : [];
+        const findBlockedEntry = (m) => {
+          const digits = String(m.phone || '').replace(/[^0-9]/g, '');
+          const last9 = digits.length >= 9 ? digits.slice(-9) : '';
+          const em = String(m.email || '').trim().toLowerCase();
+          return blockedList.find(
+            (b) =>
+              (digits && (b.phoneDigits === digits || (last9 && b.phoneDigits?.endsWith(last9)))) ||
+              (em && b.email && b.email.toLowerCase() === em)
+          );
+        };
+        const unblockCustomer = async (blockId) => {
+          const nextBlocked = blockedList.filter((b) => b.id !== blockId);
+          await saveConfigAndSync({ ...cfg, blockedMsgContacts: nextBlocked });
+          showToast('تم فك الحظر وإعادة فتح الرسائل للعميل');
+        };
         const sendMsgWhatsApp = (m) => {
           const cleanPhone = String(m.phone || '').replace(/[^0-9]/g, '');
           const waPhone = cleanPhone.startsWith('0') ? `2${cleanPhone}` : cleanPhone;
@@ -1168,8 +1192,28 @@ export function StoreDashboardPage({ onSelectTab }) {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="bg-white rounded-2xl p-4 border border-slate-200"><div className="text-xs font-bold text-slate-500">إجمالي رسائل التواصل</div><div className="text-2xl font-black mt-1">{contactMsgs.length}</div></div>
               <div className="bg-white rounded-2xl p-4 border border-amber-200"><div className="text-xs font-bold text-amber-700">رسائل جديدة (بانتظار الرد)</div><div className="text-2xl font-black mt-1 text-amber-700">{unreadMsgsCount}</div></div>
-              <div className="bg-white rounded-2xl p-4 border border-emerald-200"><div className="text-xs font-bold text-emerald-700">تم الرد / مغلق</div><div className="text-2xl font-black mt-1 text-emerald-700">{contactMsgs.filter((m) => m.status === 'تم الرد' || m.status === 'مغلق').length}</div></div>
+              <div className="bg-white rounded-2xl p-4 border border-rose-200"><div className="text-xs font-bold text-rose-700">عملاء مغلق عنهم الرسائل</div><div className="text-2xl font-black mt-1 text-rose-700">{blockedList.length}</div></div>
             </div>
+
+            {blockedList.length > 0 && (
+              <div className="bg-rose-50/70 border border-rose-200 rounded-2xl p-3 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-black text-rose-800 flex items-center gap-1">
+                  <Ban className="w-3.5 h-3.5" />
+                  عملاء محظورون من إرسال الرسائل:
+                </span>
+                {blockedList.map((b) => (
+                  <span key={b.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-rose-200 text-rose-800 font-bold">
+                    <span>{b.name || b.phone} ({b.phone})</span>
+                    <button
+                      onClick={() => unblockCustomer(b.id)}
+                      className="text-emerald-700 hover:underline font-black cursor-pointer"
+                    >
+                      فك الحظر
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs text-xs">
               <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -1222,10 +1266,19 @@ export function StoreDashboardPage({ onSelectTab }) {
                   {filteredMsgs.length === 0 ? (
                     <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400 font-bold">لا توجد رسائل تواصل واردة من المتجر حتى الآن — يمكن للعملاء إرسال الرسائل من زر «تواصل معنا» في رابط المتجر العام</td></tr>
                   ) : (
-                    filteredMsgs.map((m) => (
+                    filteredMsgs.map((m) => {
+                      const blockedEntry = findBlockedEntry(m);
+                      return (
                       <tr key={m.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3">
-                          <div className="font-black text-slate-900">{m.name}</div>
+                          <div className="font-black text-slate-900 flex items-center gap-1.5">
+                            <span>{m.name}</span>
+                            {blockedEntry && (
+                              <span className="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 text-[9px] font-black">
+                                محظور من الرسائل
+                              </span>
+                            )}
+                          </div>
                           {m.email && <div className="text-[11px] text-slate-400">{m.email}</div>}
                         </td>
                         <td className="px-4 py-3 font-mono font-bold">{m.phone}</td>
@@ -1272,6 +1325,29 @@ export function StoreDashboardPage({ onSelectTab }) {
                               <MessageCircle className="w-3 h-3" />
                               واتساب
                             </button>
+                            {blockedEntry ? (
+                              <button
+                                onClick={() => unblockCustomer(blockedEntry.id)}
+                                className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 font-bold inline-flex items-center gap-1 cursor-pointer"
+                                title="السماح للعميل بإرسال الرسائل مرة أخرى"
+                              >
+                                فك الحظر
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => {
+                                  setBlockReasonInput(
+                                    'تم إغلاق إرسال الرسائل عن هذا الحساب لمخالفة معايير الاستخدام أو إرسال محتوى غير لائق.'
+                                  );
+                                  setBlockMsgModal(m);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold inline-flex items-center gap-1 cursor-pointer"
+                                title="إغلاق الرسائل عن هذا العميل"
+                              >
+                                <Ban className="w-3 h-3" />
+                                إغلاق الرسائل
+                              </button>
+                            )}
                             <button
                               onClick={() => {
                                 if (window.confirm(`حذف رسالة ${m.name}؟`)) {
@@ -1286,7 +1362,8 @@ export function StoreDashboardPage({ onSelectTab }) {
                           </div>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -1661,6 +1738,58 @@ export function StoreDashboardPage({ onSelectTab }) {
               <textarea required rows={3} placeholder="نص الرسالة أو الملاحظة *" value={newMsgForm.message} onChange={(e) => setNewMsgForm({ ...newMsgForm, message: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
               <button type="submit" className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">حفظ الرسالة</button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {blockMsgModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-black text-base text-rose-700 flex items-center gap-1.5">
+                <Ban className="w-4 h-4" />
+                إغلاق الرسائل عن العميل — {blockMsgModal.name}
+              </h3>
+              <button onClick={() => setBlockMsgModal(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <p className="text-slate-600 font-bold">
+              سيتم منع العميل صاحب الجوال (<span className="font-mono text-slate-900">{blockMsgModal.phone}</span>) من إرسال أي رسائل جديدة داخل المتجر وتظهر له رسالة الإغلاق التالية:
+            </p>
+            <textarea
+              rows={3}
+              value={blockReasonInput}
+              onChange={(e) => setBlockReasonInput(e.target.value)}
+              className="w-full p-2.5 rounded-xl border border-slate-200 outline-none focus:border-rose-500"
+            />
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => setBlockMsgModal(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">إلغاء</button>
+              <button
+                onClick={async () => {
+                  const existingBlocked = Array.isArray(cfg.blockedMsgContacts) ? cfg.blockedMsgContacts : [];
+                  const phoneDigits = String(blockMsgModal.phone || '').replace(/[^0-9]/g, '');
+                  const entry = {
+                    id: `blk-${Date.now()}`,
+                    name: blockMsgModal.name || '',
+                    phone: blockMsgModal.phone || '',
+                    phoneDigits,
+                    email: String(blockMsgModal.email || '').trim().toLowerCase(),
+                    reason: blockReasonInput.trim() || 'تم إغلاق إرسال الرسائل لمخالفة معايير الاستخدام.',
+                    blockedAt: new Date().toISOString(),
+                  };
+                  await saveConfigAndSync({ ...cfg, blockedMsgContacts: [entry, ...existingBlocked] });
+                  await saveAddonRecord('store_messages', {
+                    ...blockMsgModal,
+                    status: 'مغلق',
+                    updatedAt: new Date().toISOString(),
+                  });
+                  setBlockMsgModal(null);
+                  showToast('تم إغلاق الرسائل عن العميل وحظر الإرسال من المتجر');
+                }}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer"
+              >
+                تأكيد إغلاق الرسائل
+              </button>
+            </div>
           </div>
         </div>
       )}
