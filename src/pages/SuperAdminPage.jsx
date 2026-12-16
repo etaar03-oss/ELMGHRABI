@@ -160,7 +160,28 @@ export function SuperAdminPage() {
       : new Date();
     const base = currentEnd > new Date() ? currentEnd : new Date();
     const nextEnd = new Date(base.getTime() + days * 86400000).toISOString().slice(0, 10);
-    adminUpdateTenantSubscription(tenant.id, { status: 'active', endDate: nextEnd });
+    adminUpdateTenantSubscription(tenant.id, {
+      status: 'active',
+      endDate: nextEnd,
+      billingCycle: days >= 365 ? 'annual' : 'monthly',
+      cycleManuallySet: true,
+    });
+  };
+
+  // Resolve exact billing cycle consistently across Tab 1 (Tenants) and Tab 2 (Upgrade Requests)
+  const resolveEffectiveCycle = (sub, latestApprovedReq = null) => {
+    if (sub?.cycleManuallySet && sub?.billingCycle) return sub.billingCycle;
+    if (latestApprovedReq?.billingCycle) return latestApprovedReq.billingCycle;
+    if (sub?.startDate && sub?.endDate) {
+      const days = Math.round(
+        (new Date(`${sub.endDate}T00:00:00`).getTime() - new Date(`${sub.startDate}T00:00:00`).getTime()) / 86400000
+      );
+      if (Number.isFinite(days) && days > 0) {
+        if (days <= 90) return 'monthly';
+        if (days >= 300) return 'annual';
+      }
+    }
+    return sub?.billingCycle || 'monthly';
   };
 
   const handleChangePlan = (tenant, planId) => {
@@ -181,8 +202,9 @@ export function SuperAdminPage() {
   };
 
   // Shared plan-activation badge helper used identically in Tab 1 (Tenants) & Tab 2 (Upgrade Requests)
-  const renderPlanTypeBadge = (sub, isExpired, hasApprovedReq, activePlanLabel) => {
+  const renderPlanTypeBadge = (sub, isExpired, hasApprovedReq, activePlanLabel, effectiveCycle) => {
     const isSubActive = sub?.status === 'active' && !isExpired;
+    const cycleToShow = effectiveCycle || sub?.billingCycle || 'monthly';
     if (isSubActive) {
       return (
         <div className="inline-flex flex-col items-center gap-0.5">
@@ -191,7 +213,7 @@ export function SuperAdminPage() {
             {t('خطة مفعّلة باشتراك', 'Paid Subscription')}
           </span>
           <span className="text-[10px] font-extrabold text-emerald-700">
-            {activePlanLabel} ({sub.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
+            {activePlanLabel} ({cycleToShow === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
           </span>
           {(sub.convertedFromTrial || hasApprovedReq) && (
             <span className="px-2 py-0.2 rounded bg-blue-50 text-blue-700 text-[9px] font-black">
@@ -434,13 +456,14 @@ export function SuperAdminPage() {
                       (sub.endDate && new Date(`${sub.endDate}T23:59:59`).getTime() < Date.now()));
                   const matchedPlanObj = plans.find((p) => p.id === sub.planId);
                   const activePlanLabel = matchedPlanObj?.nameAr || sub.planName || 'الأساسية';
-                  const hasApprovedReq = subscriptionRequests.some(
+                  const matchedApprovedReq = subscriptionRequests.find(
                     (r) =>
                       r.status === 'approved' &&
                       (r.tenantId === ten.id ||
                         (ten.email && r.email && r.email.toLowerCase() === ten.email.toLowerCase()))
                   );
-                  const isSubscribed = sub.status === 'active' && !isTenantExpired;
+                  const hasApprovedReq = Boolean(matchedApprovedReq);
+                  const effectiveCycle = resolveEffectiveCycle(sub, matchedApprovedReq);
                   return (
                     <tr key={ten.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
@@ -463,12 +486,15 @@ export function SuperAdminPage() {
                             ))}
                           </select>
                           <select
-                            value={sub.billingCycle || 'monthly'}
+                            value={effectiveCycle}
                             onChange={(e) =>
-                              adminUpdateTenantSubscription(ten.id, { billingCycle: e.target.value })
+                              adminUpdateTenantSubscription(ten.id, {
+                                billingCycle: e.target.value,
+                                cycleManuallySet: true,
+                              })
                             }
                             className={`px-2 py-1.5 rounded-lg border text-[11px] font-extrabold outline-none cursor-pointer ${
-                              sub.billingCycle === 'annual'
+                              effectiveCycle === 'annual'
                                 ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
                                 : 'bg-blue-50 border-blue-200 text-blue-700'
                             }`}
@@ -479,7 +505,7 @@ export function SuperAdminPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        {renderPlanTypeBadge(sub, isTenantExpired, hasApprovedReq, activePlanLabel)}
+                        {renderPlanTypeBadge(sub, isTenantExpired, hasApprovedReq, activePlanLabel, effectiveCycle)}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span
@@ -655,15 +681,18 @@ export function SuperAdminPage() {
                         const liveTenantPlan = livePlanObj?.nameAr || liveSub.planName || req.currentPlanName || 'الأساسية';
                         const reqPlanObj = plans.find((p) => p.id === req.requestedPlanId);
                         const reqPlanLabel = reqPlanObj?.nameAr || req.requestedPlanName;
-                        const hasApprovedForTen =
-                          req.status === 'approved' ||
-                          subscriptionRequests.some(
-                            (r) =>
-                              r.status === 'approved' &&
-                              matchedTen &&
-                              (r.tenantId === matchedTen.id ||
-                                (matchedTen.email && r.email && r.email.toLowerCase() === matchedTen.email.toLowerCase()))
-                          );
+                        const matchedApprovedReq =
+                          req.status === 'approved'
+                            ? req
+                            : subscriptionRequests.find(
+                                (r) =>
+                                  r.status === 'approved' &&
+                                  matchedTen &&
+                                  (r.tenantId === matchedTen.id ||
+                                    (matchedTen.email && r.email && r.email.toLowerCase() === matchedTen.email.toLowerCase()))
+                              );
+                        const hasApprovedForTen = Boolean(matchedApprovedReq);
+                        const liveEffectiveCycle = resolveEffectiveCycle(liveSub, matchedApprovedReq);
                         return (
                           <tr key={req.id} className="hover:bg-slate-50/70">
                             <td className="px-4 py-3">
@@ -685,12 +714,15 @@ export function SuperAdminPage() {
                                     ))}
                                   </select>
                                   <select
-                                    value={liveSub.billingCycle || 'monthly'}
+                                    value={liveEffectiveCycle}
                                     onChange={(e) =>
-                                      adminUpdateTenantSubscription(matchedTen.id, { billingCycle: e.target.value })
+                                      adminUpdateTenantSubscription(matchedTen.id, {
+                                        billingCycle: e.target.value,
+                                        cycleManuallySet: true,
+                                      })
                                     }
                                     className={`px-2 py-1.5 rounded-lg border text-[11px] font-extrabold outline-none cursor-pointer ${
-                                      liveSub.billingCycle === 'annual'
+                                      liveEffectiveCycle === 'annual'
                                         ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
                                         : 'bg-blue-50 border-blue-200 text-blue-700'
                                     }`}
@@ -705,7 +737,7 @@ export function SuperAdminPage() {
                             </td>
                             <td className="px-4 py-3 text-center">
                               {matchedTen ? (
-                                renderPlanTypeBadge(liveSub, isLiveExpired, hasApprovedForTen, liveTenantPlan)
+                                renderPlanTypeBadge(liveSub, isLiveExpired, hasApprovedForTen, liveTenantPlan, liveEffectiveCycle)
                               ) : (
                                 <span className="text-[11px] font-bold text-slate-500">{req.currentPlanName || '—'}</span>
                               )}

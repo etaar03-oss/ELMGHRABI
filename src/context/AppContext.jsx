@@ -328,10 +328,30 @@ export function AppProvider({ children }) {
         (snap) => {
           if (snap.exists()) {
             const data = snap.data();
+            const rawSub = data.subscription || {};
+            const durDays =
+              rawSub.startDate && rawSub.endDate
+                ? Math.round(
+                    (new Date(`${rawSub.endDate}T00:00:00`).getTime() -
+                      new Date(`${rawSub.startDate}T00:00:00`).getTime()) /
+                      86400000
+                  )
+                : 0;
+            const resolvedCycle = rawSub.cycleManuallySet
+              ? rawSub.billingCycle
+              : durDays > 0 && durDays <= 90
+              ? 'monthly'
+              : durDays >= 300
+              ? 'annual'
+              : rawSub.billingCycle || 'monthly';
             setSettings({
               ...DEFAULT_SETTINGS,
               ...data,
-              subscription: { ...DEFAULT_SETTINGS.subscription, ...(data.subscription || {}) },
+              subscription: {
+                ...DEFAULT_SETTINGS.subscription,
+                ...rawSub,
+                billingCycle: resolvedCycle,
+              },
             });
           }
         },
@@ -1150,7 +1170,7 @@ export function AppProvider({ children }) {
   // Super Admin actions
   const adminUpdateTenantSubscription = async (tenantId, subPatch) => {
     const target = allTenants.find((x) => x.id === tenantId);
-    const nextSub = { ...(target?.subscription || DEFAULT_SETTINGS.subscription), ...subPatch };
+    const nextSub = { ...DEFAULT_SETTINGS.subscription, billingCycle: 'monthly', ...(target?.subscription || {}), ...subPatch };
     setAllTenants((prev) =>
       prev.map((item) => (item.id === tenantId ? { ...item, subscription: nextSub } : item))
     );
@@ -1220,6 +1240,7 @@ export function AppProvider({ children }) {
       planNameEn: matchedPlan.nameEn || matchedPlan.nameAr,
       status: 'active',
       billingCycle: req.billingCycle || 'monthly',
+      cycleManuallySet: true,
       startDate,
       endDate,
       maxBranches: Number(matchedPlan.maxBranches || 1),
