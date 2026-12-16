@@ -239,6 +239,26 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       ? `صيانة: ${repairMeta.device || 'جهاز'} ${repairMeta.brand || ''} ${repairMeta.model || ''} | S/N: ${repairMeta.serialNumber || '—'} | الحالة: ${repairMeta.status}${repairMeta.defects ? ` | العطل: ${repairMeta.defects}` : ''}`
       : '';
 
+    const existingJob = repairMeta.jobId ? repairJobs.find((j) => j.id === repairMeta.jobId) : null;
+    const assignedJobNumber = isRepairMode
+      ? existingJob?.jobNumber || `JOB-${String(Date.now()).slice(-5)}`
+      : '';
+    const repairInfoObj = isRepairMode
+      ? {
+          jobNumber: assignedJobNumber,
+          serviceType: existingJob?.serviceType || 'صيانة',
+          brand: repairMeta.brand || '',
+          device: repairMeta.device || '',
+          model: repairMeta.model || '',
+          serialNumber: repairMeta.serialNumber || '',
+          status: repairMeta.status || 'جاري الصيانة',
+          dueDate: repairMeta.dueDate || todayIso,
+          technician: repairMeta.technician || user?.name || '',
+          securityPin: repairMeta.securityPin || '',
+          defects: repairMeta.defects || '',
+        }
+      : null;
+
     const created = await createInvoice({
       customerId,
       customerName: customer ? customer.name : t('عميل نقدي (Walk-In)', 'Walk-In Customer'),
@@ -253,6 +273,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       paymentMethod: method,
       paymentNote: [payNote, repairSummaryNote].filter(Boolean).join(' — '),
       subType: isRepairMode ? 'repair' : 'pos',
+      ...(repairInfoObj ? { repairInfo: repairInfoObj } : {}),
       status: isQuote
         ? 'quotation'
         : isDraft
@@ -265,11 +286,10 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     });
 
     if (isRepairMode && saveAddonRecord) {
-      const existingJob = repairMeta.jobId ? repairJobs.find((j) => j.id === repairMeta.jobId) : null;
       await saveAddonRecord('repair_jobs', {
         ...(existingJob || {}),
         id: existingJob?.id || `rep-${Date.now()}`,
-        jobNumber: existingJob?.jobNumber || `JOB-${String(Date.now()).slice(-5)}`,
+        jobNumber: assignedJobNumber,
         branch: settings.branchName || 'الفرع الرئيسي',
         customerName: customer ? customer.name : t('عميل نقدي (Walk-In)', 'Walk-In Customer'),
         serviceType: existingJob?.serviceType || 'صيانة',

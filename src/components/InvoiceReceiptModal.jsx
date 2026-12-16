@@ -11,6 +11,7 @@ export function printThermalHtml({
   formatMoney,
   installmentPlan = null,
   portalUrl = '',
+  repairInfo = null,
 }) {
   const is58 = paperWidth === '58mm';
   const isA4 = paperWidth === 'A4';
@@ -56,6 +57,20 @@ export function printThermalHtml({
       `SELLER:${settings.businessName}|VAT:${settings.taxNumber}|INV:${invoice.invoiceNumber}|DATE:${invoice.date}|TOTAL:${invoice.total}|TAX:${invoice.vatAmount}`
   );
 
+  const rep = repairInfo || invoice.repairInfo || null;
+  const repairHtml = rep
+    ? `<div style="border:1px solid #000;border-radius:4px;padding:4px 6px;margin:5px 0;">
+         <div class="bold center" style="border-bottom:1px dashed #000;padding-bottom:2px;margin-bottom:3px;">بيان الصيانة والإصلاح</div>
+         ${rep.jobNumber ? `<div class="row"><span>رقم طلب الصيانة:</span><span class="bold">${rep.jobNumber}</span></div>` : ''}
+         ${rep.device || rep.brand || rep.model ? `<div class="row"><span>الجهاز / الموديل:</span><span class="bold">${[rep.brand, rep.device, rep.model].filter(Boolean).join(' ')}</span></div>` : ''}
+         ${rep.serialNumber ? `<div class="row"><span>الرقم التسلسلي S/N:</span><span class="bold">${rep.serialNumber}</span></div>` : ''}
+         ${rep.status ? `<div class="row"><span>حالة الصيانة:</span><span class="bold">${rep.status}</span></div>` : ''}
+         ${rep.technician ? `<div class="row"><span>الفني المسؤول:</span><span>${rep.technician}</span></div>` : ''}
+         ${rep.dueDate ? `<div class="row"><span>تاريخ التسليم:</span><span>${rep.dueDate}</span></div>` : ''}
+         ${rep.defects ? `<div style="margin-top:2px;font-size:${is58 ? '9px' : '10px'};"><b>العطل / الملاحظات:</b> ${rep.defects}</div>` : ''}
+       </div>`
+    : '';
+
   const html = `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -99,6 +114,8 @@ export function printThermalHtml({
   <div class="row"><span>العميل:</span><span class="bold">${invoice.customerName || 'عميل نقدي'}</span></div>
   <div class="row"><span>طريقة الدفع:</span><span class="bold">${invoice.paymentMethod || 'نقدي'}</span></div>
   <div class="row"><span>حالة السداد:</span><span class="bold">${paymentStatusLabel}</span></div>
+
+  ${repairHtml}
 
   <div class="divider"></div>
 
@@ -205,6 +222,23 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
   const matchedPlan = (installments || []).find(
     (p) => p.invoiceNumber && p.invoiceNumber === invoice.invoiceNumber
   );
+  const matchedRepairJob = (addonData?.repair_jobs || []).find(
+    (j) => j.invoiceNumber && j.invoiceNumber === invoice.invoiceNumber
+  );
+  const repairInfo = invoice.repairInfo || (matchedRepairJob
+    ? {
+        jobNumber: matchedRepairJob.jobNumber,
+        serviceType: matchedRepairJob.serviceType,
+        brand: matchedRepairJob.brand,
+        device: matchedRepairJob.device,
+        model: matchedRepairJob.model,
+        serialNumber: matchedRepairJob.serialNumber,
+        status: matchedRepairJob.status,
+        dueDate: matchedRepairJob.dueDate,
+        technician: matchedRepairJob.technician,
+        defects: matchedRepairJob.problemReported,
+      }
+    : null);
   const matchedContact = (contacts || []).find((c) => c.id === invoice.customerId);
   const customerPhoneClean = (matchedContact?.phone || invoice.customerPhone || '').replace(/[^0-9]/g, '');
   const isInstallment = invoice.paymentMethod === 'بالتقسيط' || Boolean(matchedPlan);
@@ -237,15 +271,20 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
       formatMoney,
       installmentPlan: matchedPlan || null,
       portalUrl,
+      repairInfo,
     });
   };
 
   const handleShareWhatsApp = async () => {
     await syncPublicCustomerPortal(invoice);
+    const repairText = repairInfo
+      ? `🔧 بيان الصيانة (${repairInfo.jobNumber || 'صيانة'}): ${[repairInfo.brand, repairInfo.device, repairInfo.model].filter(Boolean).join(' ')}${repairInfo.serialNumber ? ` | S/N: ${repairInfo.serialNumber}` : ''} | الحالة: ${repairInfo.status || '—'}\n`
+      : '';
     const msg = encodeURIComponent(
       `مرحباً ${invoice.customerName || 'عميلنا العزيز'} 👋\n` +
         `فاتورة رقم: ${invoice.invoiceNumber}\n` +
         `من: ${settings.businessName || 'المغــــــربي كلاود'}\n` +
+        repairText +
         `━━━━━━━━━━━━━━\n` +
         `إجمالي الفاتورة: ${formatMoney(totalNum)}\n` +
         `المدفوع: ${formatMoney(paidNum)}\n` +
@@ -385,6 +424,58 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
                 </span>
               </div>
             </div>
+
+            {/* Repair Statement Box inside Invoice Preview */}
+            {repairInfo && (
+              <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1 text-[11px]">
+                <div className="font-black text-blue-800 border-b border-blue-200 pb-1 text-center">
+                  {t('بيان الصيانة والإصلاح', 'Repair Statement')}
+                </div>
+                {repairInfo.jobNumber && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">{t('رقم طلب الصيانة:', 'Job Sheet #:')}</span>
+                    <span className="font-mono font-black text-blue-700">{repairInfo.jobNumber}</span>
+                  </div>
+                )}
+                {(repairInfo.brand || repairInfo.device || repairInfo.model) && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">{t('الجهاز / الموديل:', 'Device / Model:')}</span>
+                    <span className="font-extrabold text-slate-900">
+                      {[repairInfo.brand, repairInfo.device, repairInfo.model].filter(Boolean).join(' ')}
+                    </span>
+                  </div>
+                )}
+                {repairInfo.serialNumber && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">{t('الرقم التسلسلي S/N:', 'Serial #:')}</span>
+                    <span className="font-mono font-bold text-slate-800">{repairInfo.serialNumber}</span>
+                  </div>
+                )}
+                {repairInfo.status && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">{t('حالة الصيانة:', 'Repair Status:')}</span>
+                    <span className="font-black text-emerald-700">{repairInfo.status}</span>
+                  </div>
+                )}
+                {repairInfo.technician && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">{t('الفني المسؤول:', 'Technician:')}</span>
+                    <span className="font-bold">{repairInfo.technician}</span>
+                  </div>
+                )}
+                {repairInfo.dueDate && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">{t('تاريخ التسليم:', 'Due Date:')}</span>
+                    <span className="font-mono">{repairInfo.dueDate}</span>
+                  </div>
+                )}
+                {repairInfo.defects && (
+                  <div className="pt-1 border-t border-blue-200/70 text-[10px] text-slate-700">
+                    <b>{t('العطل / الملاحظات:', 'Defects:')}</b> {repairInfo.defects}
+                  </div>
+                )}
+              </div>
+            )}
 
             <table className="w-full text-[11px] border-t border-dashed border-slate-300">
               <thead>
