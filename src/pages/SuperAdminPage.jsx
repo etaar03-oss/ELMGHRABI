@@ -494,6 +494,24 @@ export function SuperAdminPage() {
       {/* TAB 3: Plans & Pricing Control */}
       {activeSubTab === 'plans' && (
         <div className="space-y-4">
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-black text-sm text-slate-900">
+                {t('تعديل أسعار ومميزات الباقات (تُطبق فوراً على الويب سايت وصفحة الاشتراكات)', 'Edit Plan Prices & Features (Live on Website & Subscriptions)')}
+              </h3>
+              <p className="text-[11px] text-slate-500 font-semibold">
+                {t('يمكنك إدخال السعر بالجنيه المصري (ج.م) أو بالدولار ($) مباشرةً وسيتحول تلقائياً لجميع العملات.', 'Enter price directly in EGP or USD — auto-converts across all currencies.')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => adminSavePlans(editingPlans)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold text-xs shadow-md cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              {t('حفظ وتطبيق الآن', 'Save & Apply Now')}
+            </button>
+          </div>
           <div className="grid md:grid-cols-3 gap-4">
             {editingPlans.map((plan, idx) => (
               <div key={plan.id} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3.5">
@@ -517,32 +535,48 @@ export function SuperAdminPage() {
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
                   <div>
                     <label className="block font-bold text-slate-500 mb-1">
-                      {t('شهري ($)', 'Monthly ($)')}
-                      <span className="text-[10px] text-emerald-600 ms-1">
-                        (≈ {Math.round(Number(plan.monthlyUsd || 0) * 50).toLocaleString('ar-EG')} ج.م)
-                      </span>
+                      {t('السعر الشهري (ج.م)', 'Monthly (EGP)')}
                     </label>
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      value={plan.monthlyUsd}
+                      value={Math.round(Number(plan.monthlyUsd || 0) * 50)}
+                      onChange={(e) => handlePlanField(idx, 'monthlyUsd', Number(e.target.value || 0) / 50)}
+                      className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/40 font-black text-emerald-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-500 mb-1">
+                      {t('السعر السنوي (ج.م)', 'Annual (EGP)')}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={Math.round(Number(plan.annualUsd || 0) * 50)}
+                      onChange={(e) => handlePlanField(idx, 'annualUsd', Number(e.target.value || 0) / 50)}
+                      className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/40 font-black text-emerald-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-500 mb-1">{t('شهري ($)', 'Monthly ($)')}</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={Number(Number(plan.monthlyUsd || 0).toFixed(2))}
                       onChange={(e) => handlePlanField(idx, 'monthlyUsd', e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-blue-700"
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-500 mb-1">
-                      {t('سنوي ($)', 'Annual ($)')}
-                      <span className="text-[10px] text-emerald-600 ms-1">
-                        (≈ {Math.round(Number(plan.annualUsd || 0) * 50).toLocaleString('ar-EG')} ج.م)
-                      </span>
-                    </label>
+                    <label className="block font-bold text-slate-500 mb-1">{t('سنوي ($)', 'Annual ($)')}</label>
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      value={plan.annualUsd}
+                      value={Number(Number(plan.annualUsd || 0).toFixed(2))}
                       onChange={(e) => handlePlanField(idx, 'annualUsd', e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-blue-700"
                     />

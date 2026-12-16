@@ -293,13 +293,14 @@ export function SubscriptionPage() {
               </div>
 
               <div className="space-y-2">
-                {[
-                  `${checkoutPlan.maxBranches} ${t('فروع (مخازن)', 'Branches / Warehouses')}`,
-                  `${checkoutPlan.maxUsers} ${t('مستخدمين', 'Users')}`,
-                  `${checkoutPlan.maxPos} ${t('نقاط بيع (POS)', 'POS Terminals')}`,
-                  t('عدد غير محدود أصناف', 'Unlimited Products'),
-                  t('عدد غير محدود الفواتير', 'Unlimited Invoices'),
-                ].map((feat, idx) => (
+                {(checkoutPlan.featuresAr && checkoutPlan.featuresAr.length > 0
+                  ? checkoutPlan.featuresAr
+                  : [
+                      `${checkoutPlan.maxBranches} ${t('فروع (مخازن)', 'Branches / Warehouses')}`,
+                      `${checkoutPlan.maxUsers} ${t('مستخدمين', 'Users')}`,
+                      `${checkoutPlan.maxPos} ${t('نقاط بيع (POS)', 'POS Terminals')}`,
+                    ]
+                ).map((feat, idx) => (
                   <div
                     key={idx}
                     className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs font-bold text-slate-700"
@@ -788,6 +789,11 @@ export function SubscriptionPage() {
                 <span className="text-xs text-slate-500 font-bold ms-1">
                   / {billingAnnual ? t('سنة', 'year') : t('شهر', 'month')}
                 </span>
+                <div className="text-[11px] font-bold text-slate-400 mt-1">
+                  {billingAnnual
+                    ? `${t('الاشتراك الشهري:', 'Monthly:')} ${formatPlanPrice(plan.monthlyUsd)}`
+                    : `${t('الاشتراك السنوي:', 'Annual:')} ${formatPlanPrice(plan.annualUsd)}`}
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-center text-[11px] mb-4">

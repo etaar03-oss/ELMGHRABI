@@ -230,7 +230,10 @@ export function AppProvider({ children }) {
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          if (Array.isArray(data.plans) && data.plans.length > 0) setPlans(data.plans);
+          if (Array.isArray(data.plans) && data.plans.length > 0) {
+            setPlans(data.plans);
+            saveLocal('plans', data.plans);
+          }
           if (typeof data.announcement === 'string') setGlobalAnnouncement(data.announcement);
           if (Array.isArray(data.tutorialVideos) && data.tutorialVideos.length > 0) {
             setTutorialVideos(data.tutorialVideos);
@@ -919,35 +922,48 @@ export function AppProvider({ children }) {
   };
 
   const adminSavePlans = async (updatedPlans) => {
-    const normalized = (updatedPlans || []).map((p) => ({
-      ...p,
-      monthlyUsd: Number(p.monthlyUsd || 0),
-      annualUsd: Number(p.annualUsd || 0),
-      maxBranches: Number(p.maxBranches || 1),
-      maxUsers: Number(p.maxUsers || 1),
-      maxPos: Number(p.maxPos || 1),
-      featuresAr: Array.isArray(p.featuresAr) ? p.featuresAr.filter((f) => String(f || '').trim() !== '') : [],
-    }));
-    // Apply immediately in local state so Website & Subscription pages update right away
+    const normalized = JSON.parse(
+      JSON.stringify(
+        (updatedPlans || []).map((p) => ({
+          id: p.id || `plan-${Date.now()}`,
+          nameAr: String(p.nameAr || ''),
+          nameEn: String(p.nameEn || p.nameAr || ''),
+          popular: Boolean(p.popular),
+          monthlyUsd: Number(p.monthlyUsd || 0),
+          annualUsd: Number(p.annualUsd || 0),
+          maxBranches: Number(p.maxBranches || 1),
+          maxUsers: Number(p.maxUsers || 1),
+          maxPos: Number(p.maxPos || 1),
+          allowedModules: Array.isArray(p.allowedModules) ? p.allowedModules : [],
+          featuresAr: Array.isArray(p.featuresAr)
+            ? p.featuresAr.map((f) => String(f || '').trim()).filter(Boolean)
+            : [],
+        }))
+      )
+    );
+    // Apply immediately in state & local cache so Website & Subscription pages update right away
     setPlans(normalized);
-    if (authMode === 'firebase' && db) {
+    saveLocal('plans', normalized);
+    if (isFirebaseConfigured && db) {
       try {
-        await setDoc(doc(db, 'platform', 'config'), { plans: normalized }, { merge: true });
+        await setDoc(doc(db, 'platform', 'config'), { plans: normalized, updatedAt: new Date().toISOString() }, { merge: true });
       } catch (err) {
+        console.error('adminSavePlans Firestore error:', err);
         showToast(
           lang === 'ar'
-            ? `تعذر الحفظ في السحابة: ${err?.message || 'تحقق من صلاحيات المدير'}`
+            ? `تعذر الحفظ في Firebase: ${err?.message || 'تحقق من تسجيل الدخول كمدير'}`
             : `Cloud save failed: ${err?.message}`,
           'error'
         );
-        return;
+        return false;
       }
     }
     showToast(
       lang === 'ar'
-        ? 'تم حفظ وتطبيق الأسعار والمميزات الجديدة على الويب سايت والتطبيق بنجاح!'
+        ? 'تم حفظ وتطبيق الأسعار والمميزات الجديدة على الويب سايت وصفحة الاشتراكات بنجاح!'
         : 'Plans, prices & features saved and applied live!'
     );
+    return true;
   };
 
   const adminSaveAnnouncement = async (announcement) => {

@@ -260,6 +260,11 @@ export function LandingPage({ onNavigate }) {
                   <span className="text-xs text-slate-500 font-bold ms-1">
                     / {billingAnnual ? t('سنة', 'year') : t('شهر', 'month')}
                   </span>
+                  <div className="text-[11px] font-bold text-slate-400 mt-1">
+                    {billingAnnual
+                      ? `${t('الاشتراك الشهري:', 'Monthly:')} ${formatPlanPrice(plan.monthlyUsd)}`
+                      : `${t('الاشتراك السنوي:', 'Annual:')} ${formatPlanPrice(plan.annualUsd)}`}
+                  </div>
                 </div>
                 <ul className="space-y-2.5 text-sm text-slate-600 mt-5">
                   {plan.featuresAr.map((feat, idx) => (
