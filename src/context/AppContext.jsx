@@ -13,6 +13,8 @@ import {
   onSnapshot,
   writeBatch,
   getDoc,
+  query,
+  where,
 } from 'firebase/firestore';
 import { auth, db, secondaryAuth, isFirebaseConfigured, firebaseProjectId } from '../firebase';
 import {
@@ -338,7 +340,8 @@ export function AppProvider({ children }) {
       )
     );
 
-    // Super Admin listeners: all businesses & subscription requests
+    // Super Admin listeners: all businesses & all subscription requests
+    // Customer listener: strictly their own tenant subscription requests in real time
     if (isSuperAdmin) {
       unsubs.push(
         onSnapshot(
@@ -355,7 +358,21 @@ export function AppProvider({ children }) {
         onSnapshot(
           collection(db, 'subscriptionRequests'),
           (snap) => {
-            setSubscriptionRequests(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            list.sort((a, b) => String(b.requestedAt || b.date || '').localeCompare(String(a.requestedAt || a.date || '')));
+            setSubscriptionRequests(list);
+          },
+          () => {}
+        )
+      );
+    } else {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'subscriptionRequests'), where('tenantId', '==', uid)),
+          (snap) => {
+            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            list.sort((a, b) => String(b.requestedAt || b.date || '').localeCompare(String(a.requestedAt || a.date || '')));
+            setSubscriptionRequests(list);
           },
           () => {}
         )
@@ -1051,14 +1068,21 @@ export function AppProvider({ children }) {
     });
   };
 
-  const requestSubscriptionUpgrade = async (plan, billingCycle, paymentDetails) => {
+  const requestSubscriptionUpgrade = async (plan, billingCycle = 'monthly', paymentDetails = '') => {
     const isObj = paymentDetails && typeof paymentDetails === 'object';
     const baseUsd = billingCycle === 'annual' ? plan.annualUsd : plan.monthlyUsd;
+    const activeSub = settings.subscription || {};
+    const activePlan = plans.find((p) => p.id === activeSub.planId);
+    const resolvedTenantId = activeBusinessId || user?.uid || 'tenant-1';
     const req = {
       id: `req-${Date.now()}`,
-      tenantId: user?.uid || 'tenant-1',
+      tenantId: resolvedTenantId,
+      requesterUid: user?.uid || resolvedTenantId,
       businessName: settings.businessName,
       email: user?.email || settings.email,
+      phone: settings.phone || '',
+      currentPlanId: activeSub.planId || 'basic',
+      currentPlanName: activePlan?.nameAr || activeSub.planName || 'الأساسية',
       requestedPlanId: plan.id,
       requestedPlanName: plan.nameAr,
       billingCycle,
@@ -1071,10 +1095,11 @@ export function AppProvider({ children }) {
       receiptDataUrl: isObj ? paymentDetails.receiptDataUrl || '' : '',
       paymentNote: isObj ? paymentDetails.note || '' : paymentDetails || 'طلب ترقية من داخل النظام',
       date: new Date().toISOString().slice(0, 10),
+      requestedAt: new Date().toISOString(),
       status: 'pending',
     };
     if (authMode === 'firebase' && db) {
-      await setDoc(doc(db, 'subscriptionRequests', req.id), req);
+      await setDoc(doc(db, 'subscriptionRequests', req.id), JSON.parse(JSON.stringify(req)));
     } else {
       setSubscriptionRequests((prev) => [req, ...prev]);
     }
@@ -1086,56 +1111,92 @@ export function AppProvider({ children }) {
   const adminUpdateTenantSubscription = async (tenantId, subPatch) => {
     const target = allTenants.find((x) => x.id === tenantId);
     const nextSub = { ...(target?.subscription || DEFAULT_SETTINGS.subscription), ...subPatch };
+    setAllTenants((prev) =>
+      prev.map((item) => (item.id === tenantId ? { ...item, subscription: nextSub } : item))
+    );
+    if (tenantId === activeBusinessId || tenantId === user?.uid || tenantId === 'tenant-1') {
+      setSettings((prev) => ({ ...prev, subscription: nextSub }));
+    }
     if (authMode === 'firebase' && db) {
-      await setDoc(doc(db, 'businesses', tenantId), { subscription: nextSub }, { merge: true });
-    } else {
-      setAllTenants((prev) =>
-        prev.map((item) => (item.id === tenantId ? { ...item, subscription: nextSub } : item))
+      await setDoc(
+        doc(db, 'businesses', tenantId),
+        { subscription: JSON.parse(JSON.stringify(nextSub)) },
+        { merge: true }
       );
-      if (tenantId === user?.uid || tenantId === 'tenant-1') {
-        setSettings((prev) => ({ ...prev, subscription: nextSub }));
-      }
     }
     showToast(lang === 'ar' ? 'تم تحديث اشتراك المنشأة بنجاح' : 'Tenant subscription updated');
   };
 
-  const adminApproveRequest = async (req) => {
-    const matchedPlan = plans.find((p) => p.id === req.requestedPlanId) || plans[1];
-    const days = req.billingCycle === 'annual' ? 365 : 30;
+  const adminApproveRequest = async (req, overridePlanId = null, overrideDays = null) => {
+    const matchedPlan = plans.find((p) => p.id === (overridePlanId || req.requestedPlanId)) || plans[1] || plans[0];
+    const days = Number(overrideDays) || (req.billingCycle === 'annual' ? 365 : 30);
     const startDate = new Date().toISOString().slice(0, 10);
     const endDate = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 
-    await adminUpdateTenantSubscription(req.tenantId, {
+    // Resolve target tenant reliably by ID or fallback email / businessName
+    const fallbackTenant =
+      allTenants.find((x) => x.id === req.tenantId) ||
+      allTenants.find((x) => req.email && x.email && x.email.toLowerCase() === req.email.toLowerCase()) ||
+      allTenants.find((x) => req.businessName && x.businessName === req.businessName);
+    const targetTenantId = fallbackTenant?.id || req.tenantId;
+
+    await adminUpdateTenantSubscription(targetTenantId, {
       planId: matchedPlan.id,
       planName: matchedPlan.nameAr,
+      planNameEn: matchedPlan.nameEn || matchedPlan.nameAr,
       status: 'active',
-      billingCycle: req.billingCycle,
+      billingCycle: req.billingCycle || 'monthly',
       startDate,
       endDate,
-      maxBranches: matchedPlan.maxBranches,
-      maxUsers: matchedPlan.maxUsers,
-      maxPos: matchedPlan.maxPos,
+      maxBranches: Number(matchedPlan.maxBranches || 1),
+      maxUsers: Number(matchedPlan.maxUsers || 1),
+      maxPos: Number(matchedPlan.maxPos || 1),
+      allowedModules: Array.isArray(matchedPlan.allowedModules) ? matchedPlan.allowedModules : [],
+      suspendReason: '',
+      activatedAt: new Date().toISOString(),
     });
 
+    const reqPatch = {
+      status: 'approved',
+      approvedPlanId: matchedPlan.id,
+      approvedPlanName: matchedPlan.nameAr,
+      approvedAt: new Date().toISOString(),
+      durationDays: days,
+    };
+
     if (authMode === 'firebase' && db) {
-      await setDoc(doc(db, 'subscriptionRequests', req.id), { status: 'approved' }, { merge: true });
+      await setDoc(doc(db, 'subscriptionRequests', req.id), reqPatch, { merge: true });
     } else {
       setSubscriptionRequests((prev) =>
-        prev.map((r) => (r.id === req.id ? { ...r, status: 'approved' } : r))
+        prev.map((r) => (r.id === req.id ? { ...r, ...reqPatch } : r))
       );
     }
-    showToast(lang === 'ar' ? `تمت الموافقة وتفعيل اشتراك ${req.businessName}` : 'Request approved & activated');
+    showToast(lang === 'ar' ? `تمت الموافقة وتفعيل باقة (${matchedPlan.nameAr}) لمنشأة ${req.businessName}` : 'Request approved & activated');
   };
 
-  const adminRejectRequest = async (req) => {
+  const adminRejectRequest = async (req, rejectReason = '') => {
+    const reqPatch = {
+      status: 'rejected',
+      rejectReason: String(rejectReason || '').trim(),
+      rejectedAt: new Date().toISOString(),
+    };
     if (authMode === 'firebase' && db) {
-      await setDoc(doc(db, 'subscriptionRequests', req.id), { status: 'rejected' }, { merge: true });
+      await setDoc(doc(db, 'subscriptionRequests', req.id), reqPatch, { merge: true });
     } else {
       setSubscriptionRequests((prev) =>
-        prev.map((r) => (r.id === req.id ? { ...r, status: 'rejected' } : r))
+        prev.map((r) => (r.id === req.id ? { ...r, ...reqPatch } : r))
       );
     }
     showToast(lang === 'ar' ? 'تم رفض الطلب' : 'Request rejected', 'info');
+  };
+
+  const adminDeleteRequest = async (reqId) => {
+    if (authMode === 'firebase' && db) {
+      await deleteDoc(doc(db, 'subscriptionRequests', reqId));
+    } else {
+      setSubscriptionRequests((prev) => prev.filter((r) => r.id !== reqId));
+    }
+    showToast(lang === 'ar' ? 'تم حذف طلب الترقية' : 'Upgrade request deleted', 'info');
   };
 
   const adminSavePlans = async (updatedPlans) => {
@@ -1327,6 +1388,7 @@ export function AppProvider({ children }) {
         adminUpdateTenantSubscription,
         adminApproveRequest,
         adminRejectRequest,
+        adminDeleteRequest,
         adminSavePlans,
         adminSaveAnnouncement,
         adminSaveTutorials,

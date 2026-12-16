@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ShieldCheck,
   Building2,
@@ -15,6 +16,10 @@ import {
   Eye,
   X,
   PlayCircle,
+  MoreVertical,
+  Trash2,
+  MessageCircle,
+  Edit3,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -30,6 +35,7 @@ export function SuperAdminPage() {
     adminUpdateTenantSubscription,
     adminApproveRequest,
     adminRejectRequest,
+    adminDeleteRequest,
     adminSavePlans,
     adminSaveAnnouncement,
     adminSaveTutorials,
@@ -49,6 +55,84 @@ export function SuperAdminPage() {
   const [suspendingTenant, setSuspendingTenant] = useState(null);
   const [suspendReasonInput, setSuspendReasonInput] = useState('');
   const [editingTutorials, setEditingTutorials] = useState(() => (tutorialVideos || []).map((v) => ({ ...v })));
+
+  // Upgrade Requests Actions, Filters & Floating Portal Menu
+  const [reqFilter, setReqFilter] = useState('all');
+  const [reqSearch, setReqSearch] = useState('');
+  const [openReqMenuId, setOpenReqMenuId] = useState(null);
+  const reqTriggerRef = useRef(null);
+  const reqMenuRef = useRef(null);
+  const [reqMenuPos, setReqMenuPos] = useState({ left: 16, top: 80, openUp: false, maxHeight: 320 });
+  const [inspectReq, setInspectReq] = useState(null);
+  const [customApproveReq, setCustomApproveReq] = useState(null);
+  const [customPlanId, setCustomPlanId] = useState('');
+  const [customDays, setCustomDays] = useState('30');
+  const [rejectReqModal, setRejectReqModal] = useState(null);
+  const [rejectReasonInput, setRejectReasonInput] = useState('');
+
+  const updateReqMenuPos = useCallback(() => {
+    const btn = reqTriggerRef.current;
+    if (!btn || !btn.isConnected) {
+      setOpenReqMenuId(null);
+      return;
+    }
+    const rect = btn.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
+      setOpenReqMenuId(null);
+      return;
+    }
+    const menuWidth = 224;
+    const pad = 8;
+    const spaceBelow = window.innerHeight - rect.bottom - pad;
+    const spaceAbove = rect.top - pad;
+    const openUp = spaceBelow < 240 && spaceAbove > spaceBelow;
+    const isRtl = document.documentElement.dir !== 'ltr';
+    let left = isRtl ? rect.right - menuWidth : rect.left;
+    left = Math.max(pad, Math.min(left, window.innerWidth - menuWidth - pad));
+    const maxHeight = Math.max(160, Math.min(340, openUp ? spaceAbove - 6 : spaceBelow - 6));
+    const top = openUp ? Math.max(pad, rect.top - 6) : Math.min(window.innerHeight - pad, rect.bottom + 6);
+    setReqMenuPos({ left, top, openUp, maxHeight });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!openReqMenuId) return undefined;
+    updateReqMenuPos();
+    const onScrollOrResize = () => updateReqMenuPos();
+    const onPointerDown = (e) => {
+      if (reqMenuRef.current?.contains(e.target) || reqTriggerRef.current?.contains(e.target)) return;
+      setOpenReqMenuId(null);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setOpenReqMenuId(null);
+    };
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openReqMenuId, updateReqMenuPos]);
+
+  const sendReqWhatsApp = (req) => {
+    const cleanPhone = String(req.phone || '').replace(/[^0-9]/g, '');
+    const waPhone = cleanPhone.startsWith('0') ? `2${cleanPhone}` : cleanPhone;
+    const msg =
+      req.status === 'approved'
+        ? `مرحباً ${req.businessName}، تمت الموافقة على اشتراككم وتفعيل باقة (${req.approvedPlanName || req.requestedPlanName}) على منصة المغربي كلاود بنجاح!`
+        : req.status === 'rejected'
+        ? `مرحباً ${req.businessName}، بخصوص طلب الترقية إلى (${req.requestedPlanName}): ${req.rejectReason || 'يرجى مراجعة بيانات الدفع والتواصل معنا.'}`
+        : `مرحباً ${req.businessName}، تم استلام طلب الترقية إلى باقة (${req.requestedPlanName}) وجارٍ مراجعته.`;
+    const url = waPhone
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
 
   const activeCount = allTenants.filter((x) => x.subscription?.status === 'active').length;
   const trialCount = allTenants.filter((x) => x.subscription?.status === 'trial').length;
@@ -394,103 +478,183 @@ export function SuperAdminPage() {
       )}
 
       {/* TAB 2: Upgrade Requests */}
-      {activeSubTab === 'requests' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50 text-slate-500">
-                <tr>
-                  <th className="px-4 py-3 text-start">{t('المنشأة', 'Business')}</th>
-                  <th className="px-4 py-3 text-start">{t('الباقة المطلوبة', 'Requested Plan')}</th>
-                  <th className="px-4 py-3 text-start">{t('مرجع الدفع', 'Payment Note')}</th>
-                  <th className="px-4 py-3 text-center">{t('المبلغ', 'Amount')}</th>
-                  <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
-                  <th className="px-4 py-3 text-center">{t('القرار', 'Action')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {subscriptionRequests.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-400 font-bold">
-                      {t('لا توجد طلبات اشتراك حالياً', 'No subscription requests yet')}
-                    </td>
-                  </tr>
-                ) : (
-                  subscriptionRequests.map((req) => (
-                    <tr key={req.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <div className="font-black text-slate-900">{req.businessName}</div>
-                        <div className="text-[11px] text-slate-500">{req.email} • {req.date}</div>
-                      </td>
-                      <td className="px-4 py-3 font-bold text-blue-700">
-                        {req.requestedPlanName} ({req.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        <div className="font-bold text-slate-800">
-                          {req.country ? `${req.country} — ` : ''}{req.paymentMethod || 'تحويل محلي'}
-                        </div>
-                        <div className="text-[11px] text-slate-500">{req.paymentNote}</div>
-                        {req.couponCode && (
-                          <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">
-                            كوبون: {req.couponCode}
-                          </span>
-                        )}
-                        {req.receiptDataUrl && (
-                          <button
-                            onClick={() => setPreviewReceipt(req)}
-                            className="mt-1 ms-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10px] font-extrabold cursor-pointer"
-                          >
-                            <Eye className="w-3 h-3" />
-                            {t('عرض الإيصال', 'View Receipt')}
-                          </button>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-center font-black">${req.amountUsd}</td>
-                      <td className="px-4 py-3 text-center">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
-                            req.status === 'approved'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : req.status === 'rejected'
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {req.status === 'approved'
-                            ? t('تمت الموافقة', 'Approved')
-                            : req.status === 'rejected'
-                            ? t('مرفوض', 'Rejected')
-                            : t('معلق', 'Pending')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        {req.status === 'pending' && (
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              onClick={() => adminApproveRequest(req)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-bold cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              {t('موافقة وتفعيل', 'Approve')}
-                            </button>
-                            <button
-                              onClick={() => adminRejectRequest(req)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold cursor-pointer"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                              {t('رفض', 'Reject')}
-                            </button>
-                          </div>
-                        )}
-                      </td>
+      {activeSubTab === 'requests' && (() => {
+        const filteredReqs = subscriptionRequests.filter((r) => {
+          if (reqFilter !== 'all' && r.status !== reqFilter) return false;
+          if (reqSearch.trim()) {
+            const q = reqSearch.trim().toLowerCase();
+            return (
+              String(r.businessName || '').toLowerCase().includes(q) ||
+              String(r.email || '').toLowerCase().includes(q) ||
+              String(r.requestedPlanName || '').toLowerCase().includes(q) ||
+              String(r.paymentNote || '').toLowerCase().includes(q)
+            );
+          }
+          return true;
+        });
+        return (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs">
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                {[
+                  { id: 'all', label: `الكل (${subscriptionRequests.length})` },
+                  { id: 'pending', label: `معلق (${subscriptionRequests.filter((r) => r.status === 'pending').length})` },
+                  { id: 'approved', label: `تمت الموافقة (${subscriptionRequests.filter((r) => r.status === 'approved').length})` },
+                  { id: 'rejected', label: `مرفوض (${subscriptionRequests.filter((r) => r.status === 'rejected').length})` },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setReqFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-xl font-extrabold cursor-pointer transition ${
+                      reqFilter === f.id ? 'gradient-brand-rtl text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative min-w-[220px] flex-1 max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={reqSearch}
+                  onChange={(e) => setReqSearch(e.target.value)}
+                  placeholder="بحث باسم المنشأة أو البريد أو الباقة..."
+                  className="w-full ps-8 pe-3 py-1.5 rounded-xl border border-slate-200 text-xs outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-visible">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3 text-start">{t('المنشأة', 'Business')}</th>
+                      <th className="px-4 py-3 text-start">{t('الباقة (الحالية ← المطلوبة)', 'Plan')}</th>
+                      <th className="px-4 py-3 text-start">{t('مرجع الدفع', 'Payment Note')}</th>
+                      <th className="px-4 py-3 text-center">{t('المبلغ', 'Amount')}</th>
+                      <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
+                      <th className="px-4 py-3 text-center">{t('إجراءات', 'Actions')}</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredReqs.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-8 text-center text-slate-400 font-bold">
+                          {t('لا توجد طلبات اشتراك مطابقة حالياً', 'No matching subscription requests')}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredReqs.map((req) => {
+                        const matchedTen =
+                          allTenants.find((x) => x.id === req.tenantId) ||
+                          allTenants.find((x) => req.email && x.email && x.email.toLowerCase() === req.email.toLowerCase());
+                        const liveTenantPlan =
+                          plans.find((p) => p.id === matchedTen?.subscription?.planId)?.nameAr ||
+                          matchedTen?.subscription?.planName ||
+                          req.currentPlanName ||
+                          '—';
+                        return (
+                          <tr key={req.id} className="hover:bg-slate-50/70">
+                            <td className="px-4 py-3">
+                              <div className="font-black text-slate-900">{req.businessName}</div>
+                              <div className="text-[11px] text-slate-500">{req.email} • {req.date}</div>
+                              <div className="text-[10px] font-bold text-slate-500 mt-0.5">
+                                {t('الباقة الحالية لدى العميل:', 'Live Plan:')} <span className="text-emerald-700 font-black">{liveTenantPlan}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 font-bold text-blue-700">
+                              <div>{req.requestedPlanName} ({req.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})</div>
+                              {req.status === 'approved' && req.approvedPlanName && (
+                                <div className="text-[10px] font-black text-emerald-700 mt-0.5">✓ مفعّلة: {req.approvedPlanName}</div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600">
+                              <div className="font-bold text-slate-800">
+                                {req.country ? `${req.country} — ` : ''}{req.paymentMethod || 'تحويل محلي'}
+                              </div>
+                              <div className="text-[11px] text-slate-500">{req.paymentNote}</div>
+                              {req.couponCode && (
+                                <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">
+                                  كوبون: {req.couponCode}
+                                </span>
+                              )}
+                              {req.receiptDataUrl && (
+                                <button
+                                  onClick={() => setPreviewReceipt(req)}
+                                  className="mt-1 ms-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10px] font-extrabold cursor-pointer"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  {t('عرض الإيصال', 'View Receipt')}
+                                </button>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-center font-black">${req.amountUsd}</td>
+                            <td className="px-4 py-3 text-center">
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold inline-block ${
+                                  req.status === 'approved'
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : req.status === 'rejected'
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {req.status === 'approved'
+                                  ? t('تمت الموافقة والتفعيل', 'Approved')
+                                  : req.status === 'rejected'
+                                  ? t('مرفوض', 'Rejected')
+                                  : t('معلق', 'Pending')}
+                              </span>
+                              {req.status === 'rejected' && req.rejectReason && (
+                                <div className="text-[10px] text-rose-600 mt-0.5 max-w-[140px] truncate" title={req.rejectReason}>
+                                  {req.rejectReason}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex items-center justify-center gap-1.5">
+                                {req.status === 'pending' && (
+                                  <button
+                                    onClick={() => adminApproveRequest(req)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-bold cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    {t('موافقة وتفعيل', 'Approve')}
+                                  </button>
+                                )}
+                                <button
+                                  onClick={(e) => {
+                                    if (openReqMenuId === req.id) {
+                                      setOpenReqMenuId(null);
+                                      reqTriggerRef.current = null;
+                                    } else {
+                                      reqTriggerRef.current = e.currentTarget;
+                                      setOpenReqMenuId(req.id);
+                                    }
+                                  }}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-extrabold cursor-pointer transition ${
+                                    openReqMenuId === req.id
+                                      ? 'bg-blue-600 text-white shadow-xs'
+                                      : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                                  }`}
+                                >
+                                  <MoreVertical className="w-3.5 h-3.5" />
+                                  {t('إجراءات', 'Actions')}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 3: Plans & Pricing Control */}
       {activeSubTab === 'plans' && (
@@ -1077,6 +1241,189 @@ export function SuperAdminPage() {
           </div>
         </div>
       )}
+
+      {/* Inspect Upgrade Request Modal */}
+      {inspectReq && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-sm text-slate-900">تفاصيل طلب الترقية — {inspectReq.businessName}</h3>
+              <button onClick={() => setInspectReq(null)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-100">
+              <div><span className="text-slate-400 block">البريد:</span><span className="font-bold">{inspectReq.email}</span></div>
+              <div><span className="text-slate-400 block">التاريخ:</span><span className="font-mono font-bold">{inspectReq.date}</span></div>
+              <div><span className="text-slate-400 block">الباقة المطلوبة:</span><span className="font-black text-blue-700">{inspectReq.requestedPlanName}</span></div>
+              <div><span className="text-slate-400 block">الدورة والمبلغ:</span><span className="font-black text-emerald-700">{inspectReq.billingCycle === 'annual' ? 'سنوي' : 'شهري'} — ${inspectReq.amountUsd}</span></div>
+              <div className="col-span-2"><span className="text-slate-400 block">طريقة الدفع:</span><span className="font-bold">{inspectReq.country ? `${inspectReq.country} — ` : ''}{inspectReq.paymentMethod}</span></div>
+              {inspectReq.paymentNote && <div className="col-span-2"><span className="text-slate-400 block">مرجع التحويل:</span><span className="font-bold">{inspectReq.paymentNote}</span></div>}
+            </div>
+            {inspectReq.receiptDataUrl && (
+              <img src={inspectReq.receiptDataUrl} alt="Receipt" className="w-full max-h-56 object-contain rounded-xl border border-slate-200 bg-slate-50" />
+            )}
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button onClick={() => sendReqWhatsApp(inspectReq)} className="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 font-extrabold inline-flex items-center gap-1 cursor-pointer"><MessageCircle className="w-3.5 h-3.5" />واتساب</button>
+              {inspectReq.status !== 'approved' && (
+                <button onClick={async () => { await adminApproveRequest(inspectReq); setInspectReq(null); }} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"><CheckCircle2 className="w-3.5 h-3.5" />موافقة وتفعيل الآن</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Plan & Duration Approval Modal */}
+      {customApproveReq && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="font-black text-sm">تفعيل باقة مخصصة — {customApproveReq.businessName}</h3>
+              <button onClick={() => setCustomApproveReq(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">اختر الباقة المفعّلة للعميل</label>
+              <select value={customPlanId} onChange={(e) => setCustomPlanId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                {plans.map((p) => (
+                  <option key={p.id} value={p.id}>{p.nameAr} (${p.monthlyUsd}/شهر)</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">مدة التفعيل (بالأيام)</label>
+              <input type="number" min="1" value={customDays} onChange={(e) => setCustomDays(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setCustomApproveReq(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">إلغاء</button>
+              <button
+                onClick={async () => {
+                  await adminApproveRequest(customApproveReq, customPlanId, Number(customDays || 30));
+                  setCustomApproveReq(null);
+                }}
+                className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer"
+              >
+                اعتماد وتفعيل للعميل
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Request with Reason Modal */}
+      {rejectReqModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="font-black text-sm text-rose-700">رفض طلب الترقية — {rejectReqModal.businessName}</h3>
+              <button onClick={() => setRejectReqModal(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <textarea
+              rows={3}
+              placeholder="سبب الرفض (يظهر للعميل في صفحة اشتراكه)..."
+              value={rejectReasonInput}
+              onChange={(e) => setRejectReasonInput(e.target.value)}
+              className="w-full p-2.5 rounded-xl border border-slate-200 outline-none focus:border-rose-500"
+            />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setRejectReqModal(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">إلغاء</button>
+              <button
+                onClick={async () => {
+                  await adminRejectRequest(rejectReqModal, rejectReasonInput);
+                  setRejectReqModal(null);
+                  setRejectReasonInput('');
+                }}
+                className="px-5 py-2 rounded-xl bg-rose-600 text-white font-extrabold cursor-pointer"
+              >
+                تأكيد الرفض
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Portal Menu for Upgrade Request Row Actions */}
+      {openReqMenuId && typeof document !== 'undefined' && (() => {
+        const req = subscriptionRequests.find((r) => r.id === openReqMenuId);
+        if (!req) return null;
+        return createPortal(
+          <div
+            ref={reqMenuRef}
+            dir={document.documentElement.dir || 'rtl'}
+            style={{
+              position: 'fixed',
+              left: `${reqMenuPos.left}px`,
+              top: `${reqMenuPos.top}px`,
+              transform: reqMenuPos.openUp ? 'translateY(-100%)' : 'none',
+              maxHeight: `${reqMenuPos.maxHeight}px`,
+            }}
+            className="z-[9999] w-56 bg-white rounded-2xl shadow-2xl border border-slate-200/90 py-1.5 text-start text-xs font-bold overflow-y-auto"
+          >
+            <div className="px-3 py-1.5 text-[10px] font-black text-slate-400 border-b border-slate-100 truncate">
+              {req.businessName}
+            </div>
+            <button
+              onClick={() => { setOpenReqMenuId(null); setInspectReq(req); }}
+              className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5 text-blue-600" />
+              {t('فحص الطلب والإيصال', 'Inspect Request')}
+            </button>
+            <button
+              onClick={async () => {
+                setOpenReqMenuId(null);
+                await adminApproveRequest(req);
+              }}
+              className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {req.status === 'approved' ? t('إعادة تفعيل الباقة وتحديثها', 'Re-activate Plan') : t('موافقة وتفعيل الباقة فوراً', 'Approve & Activate')}
+            </button>
+            <button
+              onClick={() => {
+                setOpenReqMenuId(null);
+                setCustomPlanId(req.requestedPlanId || plans[0]?.id || 'pro');
+                setCustomDays(req.billingCycle === 'annual' ? '365' : '30');
+                setCustomApproveReq(req);
+              }}
+              className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-indigo-700 cursor-pointer"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              {t('تفعيل بباقة / مدة مخصصة', 'Custom Plan / Days')}
+            </button>
+            {req.status !== 'rejected' && (
+              <button
+                onClick={() => {
+                  setOpenReqMenuId(null);
+                  setRejectReasonInput(req.rejectReason || '');
+                  setRejectReqModal(req);
+                }}
+                className="w-full px-3 py-2 hover:bg-amber-50 flex items-center gap-2 text-amber-700 cursor-pointer"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                {t('رفض الطلب مع سبب', 'Reject with Reason')}
+              </button>
+            )}
+            <button
+              onClick={() => { setOpenReqMenuId(null); sendReqWhatsApp(req); }}
+              className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              {t('إشعار العميل عبر واتساب', 'Notify on WhatsApp')}
+            </button>
+            <button
+              onClick={() => {
+                setOpenReqMenuId(null);
+                if (window.confirm(`حذف طلب الترقية الخاص بمنشأة ${req.businessName}؟`)) {
+                  adminDeleteRequest(req.id);
+                }
+              }}
+              className="w-full px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {t('حذف الطلب', 'Delete Request')}
+            </button>
+          </div>,
+          document.body
+        );
+      })()}
     </div>
   );
 }

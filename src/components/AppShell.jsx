@@ -776,9 +776,14 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             <button
               onClick={() => onSelectTab('subscription')}
               className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-bold cursor-pointer"
+              title={t('إدارة الاشتراك والباقة الحالية', 'Current Plan & Subscription')}
             >
               <CreditCard className="w-4 h-4" />
-              <span>{t('الباقات', 'Plans')}</span>
+              <span>
+                {!isSuperAdmin && (activePlanObj?.nameAr || settings.subscription?.planName)
+                  ? `${t('باقتك:', 'Plan:')} ${activePlanObj?.nameAr || settings.subscription?.planName}`
+                  : t('الباقات', 'Plans')}
+              </span>
             </button>
 
             {isSuperAdmin && (

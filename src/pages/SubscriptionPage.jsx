@@ -51,7 +51,15 @@ const VALID_COUPONS = {
 };
 
 export function SubscriptionPage() {
-  const { settings, plans, requestSubscriptionUpgrade, showToast, lang, t } = useApp();
+  const { settings, plans, subscriptionRequests, requestSubscriptionUpgrade, showToast, lang, t } = useApp();
+  const sub = settings.subscription || {};
+  const activePlanObj = plans.find((p) => p.id === sub.planId);
+  const currentPlanLabel = activePlanObj
+    ? lang === 'ar'
+      ? activePlanObj.nameAr
+      : activePlanObj.nameEn || activePlanObj.nameAr
+    : sub.planName || 'Basic';
+  const latestApprovedReq = (subscriptionRequests || []).find((r) => r.status === 'approved');
   const [billingAnnual, setBillingAnnual] = useState(true);
   const [currencyCode, setCurrencyCode] = useState(settings.currency || 'EGP');
 
@@ -74,7 +82,6 @@ export function SubscriptionPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submittedRequest, setSubmittedRequest] = useState(null);
 
-  const sub = settings.subscription || {};
   const activeCurrency = CURRENCIES.find((c) => c.code === currencyCode) || CURRENCIES[0];
 
   const formatPlanPrice = (usd) => {
@@ -698,18 +705,28 @@ export function SubscriptionPage() {
           </p>
         </div>
 
-        <div className="bg-white/15 backdrop-blur rounded-2xl px-4 py-3 text-xs space-y-1 min-w-[230px] border border-white/20">
+        <div className="bg-white/15 backdrop-blur rounded-2xl px-4 py-3 text-xs space-y-1 min-w-[250px] border border-white/20">
           <div className="flex items-center justify-between gap-2">
             <span className="text-blue-100">{t('الباقة الحالية:', 'Current Plan:')}</span>
-            <span className="font-black">{sub.planName || 'Basic'}</span>
+            <span className="font-black text-sm">{currentPlanLabel}</span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-blue-100">{t('الحالة:', 'Status:')}</span>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-900 font-black text-[10px]">
+            <span
+              className={`px-2 py-0.5 rounded-full font-black text-[10px] ${
+                sub.status === 'active'
+                  ? 'bg-emerald-400 text-slate-900'
+                  : sub.status === 'trial'
+                  ? 'bg-amber-300 text-slate-900'
+                  : 'bg-rose-400 text-white'
+              }`}
+            >
               {sub.status === 'active'
-                ? t('نشط', 'Active')
+                ? t('نشط ومفعّل', 'Active')
                 : sub.status === 'trial'
                 ? t('تجريبي', 'Trial')
+                : sub.status === 'suspended'
+                ? t('موقوف', 'Suspended')
                 : t('منتهي', 'Expired')}
             </span>
           </div>
@@ -719,8 +736,77 @@ export function SubscriptionPage() {
             </span>
             <span className="font-mono font-bold">{sub.endDate || '2027-12-01'}</span>
           </div>
+          <div className="pt-1 border-t border-white/15 text-[10px] text-blue-100 flex items-center justify-between">
+            <span>الفروع: {sub.maxBranches || activePlanObj?.maxBranches || 1}</span>
+            <span>المستخدمين: {sub.maxUsers || activePlanObj?.maxUsers || 1}</span>
+            <span>الكاشير: {sub.maxPos || activePlanObj?.maxPos || 1}</span>
+          </div>
         </div>
       </div>
+
+      {/* Live Upgrade Requests Status Feed for the Customer */}
+      {(subscriptionRequests || []).length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-blue-600" />
+              {t('حالة طلبات الاشتراك والترقية الخاصة بك', 'Your Subscription & Upgrade Requests')}
+            </h3>
+            {latestApprovedReq && sub.status === 'active' && (
+              <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
+                ✓ باقتك المفعّلة حالياً: {currentPlanLabel}
+              </span>
+            )}
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+            {(subscriptionRequests || []).slice(0, 6).map((req) => (
+              <div
+                key={req.id}
+                className={`p-3 rounded-xl border space-y-1 ${
+                  req.status === 'approved'
+                    ? 'bg-emerald-50/70 border-emerald-200'
+                    : req.status === 'rejected'
+                    ? 'bg-rose-50/70 border-rose-200'
+                    : 'bg-amber-50/70 border-amber-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-slate-900">
+                    {req.approvedPlanName || req.requestedPlanName}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                      req.status === 'approved'
+                        ? 'bg-emerald-600 text-white'
+                        : req.status === 'rejected'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-amber-400 text-slate-900'
+                    }`}
+                  >
+                    {req.status === 'approved'
+                      ? 'تمت الموافقة والتفعيل'
+                      : req.status === 'rejected'
+                      ? 'مرفوض'
+                      : 'قيد المراجعة'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-600 flex justify-between">
+                  <span>{req.billingCycle === 'annual' ? 'اشتراك سنوي' : 'اشتراك شهري'} (${req.amountUsd})</span>
+                  <span className="font-mono">{req.date}</span>
+                </div>
+                {req.status === 'approved' && (
+                  <div className="text-[11px] font-extrabold text-emerald-700">
+                    أنت الآن على باقة: {currentPlanLabel}
+                  </div>
+                )}
+                {req.status === 'rejected' && req.rejectReason && (
+                  <div className="text-[11px] font-bold text-rose-700">السبب: {req.rejectReason}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Billing & 11-Currency Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
@@ -761,11 +847,15 @@ export function SubscriptionPage() {
 
       {/* 3 Plan Cards */}
       <div className="grid md:grid-cols-3 gap-5">
-        {plans.map((plan) => (
+        {plans.map((plan) => {
+          const isCurrentPlan = sub.planId === plan.id;
+          return (
           <div
             key={plan.id}
             className={`bg-white rounded-3xl p-6 border flex flex-col justify-between transition ${
-              plan.popular
+              isCurrentPlan
+                ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-lg'
+                : plan.popular
                 ? 'border-blue-500 ring-2 ring-blue-500/15 shadow-lg'
                 : 'border-slate-200 shadow-xs'
             }`}
@@ -775,11 +865,18 @@ export function SubscriptionPage() {
                 <h3 className="text-lg font-black text-slate-900">
                   {lang === 'ar' ? plan.nameAr : plan.nameEn}
                 </h3>
-                {plan.popular && (
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-extrabold">
-                    {t('الأكثر طلباً', 'Popular')}
-                  </span>
-                )}
+                <div className="flex items-center gap-1">
+                  {isCurrentPlan && (
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold">
+                      {sub.status === 'active' ? t('باقتك الحالية (مفعّلة)', 'Current Active Plan') : t('باقتك الحالية', 'Current Plan')}
+                    </span>
+                  )}
+                  {!isCurrentPlan && plan.popular && (
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-extrabold">
+                      {t('الأكثر طلباً', 'Popular')}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="my-4">
@@ -821,15 +918,18 @@ export function SubscriptionPage() {
             <button
               onClick={() => openCheckout(plan)}
               className={`mt-6 w-full py-3 rounded-xl font-extrabold text-sm transition cursor-pointer ${
-                plan.popular
+                isCurrentPlan
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md'
+                  : plan.popular
                   ? 'gradient-brand-rtl text-white shadow-md'
                   : 'bg-slate-900 text-white hover:bg-slate-800'
               }`}
             >
-              {t('دفع واشتراك', 'Pay & Subscribe')}
+              {isCurrentPlan ? t('تجديد / تمديد الباقة الحالية', 'Renew Current Plan') : t('دفع واشتراك / ترقية', 'Pay & Subscribe')}
             </button>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
