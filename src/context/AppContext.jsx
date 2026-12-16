@@ -130,6 +130,16 @@ export function AppProvider({ children }) {
     user?.email && SUPER_ADMIN_EMAILS.includes(user.email.toLowerCase())
   );
 
+  // Company Admin (Owner / Admin role / Super Admin) — exclusively allowed to Edit/Delete invoices
+  const isCompanyAdmin = Boolean(
+    isSuperAdmin ||
+      (user &&
+        (user.uid === activeBusinessId ||
+          user.isOwner ||
+          user.roleId === 'role-admin' ||
+          String(user.roleName || '').includes('مدير')))
+  );
+
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() });
     setTimeout(() => {
@@ -701,6 +711,102 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم حذف جهة الاتصال' : 'Contact deleted', 'info');
   };
 
+  const getCustomerPortalId = useCallback(
+    (inv) => {
+      const bizId = activeBusinessId || user?.uid || 'elmghrabi';
+      const custKey =
+        inv?.customerId && inv.customerId !== 'walk-in'
+          ? inv.customerId
+          : `inv-${inv?.id || inv?.invoiceNumber || '0'}`;
+      return `${bizId}__${custKey}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+    },
+    [activeBusinessId, user?.uid]
+  );
+
+  const getCustomerPortalUrl = useCallback(
+    (inv) => {
+      const portalId = getCustomerPortalId(inv);
+      const base =
+        typeof window !== 'undefined'
+          ? window.location.origin + window.location.pathname
+          : 'https://etaar03-oss.github.io/ELMGHRABI/';
+      const cleanBase = base.endsWith('/') ? base : `${base}/`;
+      return `${cleanBase}?portal=${encodeURIComponent(portalId)}`;
+    },
+    [getCustomerPortalId]
+  );
+
+  const syncPublicCustomerPortal = useCallback(
+    async (refInvoice, overrideInvoices = null) => {
+      if (!isFirebaseConfigured || !db || !refInvoice) return;
+      try {
+        const portalId = getCustomerPortalId(refInvoice);
+        const allInvs = overrideInvoices || invoices;
+        const isRegisteredCust = refInvoice.customerId && refInvoice.customerId !== 'walk-in';
+        const custInvoices = isRegisteredCust
+          ? allInvs.filter((i) => i.customerId === refInvoice.customerId)
+          : allInvs.filter((i) => i.id === refInvoice.id);
+        const custInstallments = isRegisteredCust
+          ? installments.filter((p) => p.customerId === refInvoice.customerId)
+          : installments.filter((p) => p.invoiceNumber === refInvoice.invoiceNumber);
+
+        const totalAmount = custInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
+        const totalPaid = custInvoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+        const totalRemaining = Math.max(0, Math.round((totalAmount - totalPaid) * 100) / 100);
+        const matchedContact = contacts.find((c) => c.id === refInvoice.customerId);
+        const curObj = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
+
+        const snapshot = JSON.parse(
+          JSON.stringify({
+            portalId,
+            businessId: activeBusinessId || user?.uid || '',
+            businessName: settings.businessName || 'المغــــــربي كلاود',
+            businessPhone: settings.phone || '01124158545',
+            businessAddress: settings.address || '',
+            currencySymbol: curObj.symbol || 'ج.م',
+            customerId: refInvoice.customerId || 'walk-in',
+            customerName: matchedContact?.name || refInvoice.customerName || 'عميل نقدي',
+            customerPhone: matchedContact?.phone || refInvoice.customerPhone || '',
+            totalAmount,
+            totalPaid,
+            totalRemaining,
+            invoices: custInvoices.map((i) => ({
+              id: i.id,
+              invoiceNumber: i.invoiceNumber,
+              date: i.date,
+              paymentMethod: i.paymentMethod || 'نقدي',
+              status: i.status || 'paid',
+              total: Number(i.total || 0),
+              paidAmount: Number(i.paidAmount || 0),
+              items: (i.items || []).map((l) => ({
+                name: l.name,
+                qty: Number(l.qty || 1),
+                price: Number(l.price || 0),
+              })),
+            })),
+            installments: custInstallments,
+            updatedAt: new Date().toISOString(),
+          })
+        );
+        await setDoc(doc(db, 'publicCustomerPortals', portalId), snapshot, { merge: true });
+      } catch (err) {
+        console.warn('Public customer portal sync skipped:', err);
+      }
+    },
+    [
+      activeBusinessId,
+      user?.uid,
+      invoices,
+      installments,
+      contacts,
+      settings.businessName,
+      settings.phone,
+      settings.address,
+      settings.currency,
+      getCustomerPortalId,
+    ]
+  );
+
   const createInvoice = async (invoiceData) => {
     const invNum = `ELM-${new Date().getFullYear()}-${String(invoices.length + 1001)}`;
     const payload = {
@@ -721,13 +827,41 @@ export function AppProvider({ children }) {
       }
     }
 
+    syncPublicCustomerPortal(payload, [payload, ...invoices]);
     showToast(lang === 'ar' ? `تم إصدار الفاتورة ${payload.invoiceNumber}` : `Invoice ${payload.invoiceNumber} created`);
     return payload;
   };
 
   const updateInvoiceStatus = async (invoice, paidAmount, status) => {
-    await upsertItem('invoices', setInvoices, { ...invoice, paidAmount, status });
+    const updated = { ...invoice, paidAmount, status };
+    await upsertItem('invoices', setInvoices, updated);
+    const nextList = invoices.map((i) => (i.id === invoice.id ? updated : i));
+    syncPublicCustomerPortal(updated, nextList);
     showToast(lang === 'ar' ? 'تم تسجيل سند القبض وتحديث الفاتورة' : 'Invoice payment recorded');
+  };
+
+  const updateInvoice = async (updatedInvoice) => {
+    if (!isCompanyAdmin) {
+      showToast(lang === 'ar' ? 'تعديل الفواتير متاح للمدير فقط' : 'Only Admin can edit invoices', 'error');
+      return null;
+    }
+    const saved = await upsertItem('invoices', setInvoices, updatedInvoice);
+    const nextList = invoices.map((i) => (i.id === saved.id ? saved : i));
+    syncPublicCustomerPortal(saved, nextList);
+    showToast(lang === 'ar' ? `تم تعديل الفاتورة ${saved.invoiceNumber} بنجاح` : 'Invoice updated');
+    return saved;
+  };
+
+  const removeInvoice = async (invoice) => {
+    if (!isCompanyAdmin) {
+      showToast(lang === 'ar' ? 'حذف الفواتير متاح للمدير فقط' : 'Only Admin can delete invoices', 'error');
+      return false;
+    }
+    await deleteItem('invoices', setInvoices, invoice.id);
+    const nextList = invoices.filter((i) => i.id !== invoice.id);
+    syncPublicCustomerPortal(invoice, nextList);
+    showToast(lang === 'ar' ? `تم حذف الفاتورة ${invoice.invoiceNumber}` : 'Invoice deleted', 'info');
+    return true;
   };
 
   const createPurchase = async (purchaseData) => {
@@ -1045,6 +1179,8 @@ export function AppProvider({ children }) {
         t,
         user,
         isSuperAdmin,
+        isCompanyAdmin,
+        activeBusinessId,
         accountLockState,
         authMode,
         authLoading,
@@ -1081,6 +1217,10 @@ export function AppProvider({ children }) {
         removeContact,
         createInvoice,
         updateInvoiceStatus,
+        updateInvoice,
+        removeInvoice,
+        getCustomerPortalUrl,
+        syncPublicCustomerPortal,
         createPurchase,
         saveExpense,
         removeExpense,

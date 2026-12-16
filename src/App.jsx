@@ -28,6 +28,7 @@ import { InstallmentsPage } from './pages/InstallmentsPage';
 import { AddonModulesPage } from './pages/AddonModulesPage';
 import { BookingsPage } from './pages/BookingsPage';
 import { DigitalMenuPage } from './pages/DigitalMenuPage';
+import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
 
 const OPS_TABS = new Set([
@@ -366,6 +367,15 @@ function AppRouter() {
 }
 
 export default function App() {
+  const portalId =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('portal')
+      : null;
+
+  if (portalId) {
+    return <CustomerPortalPage portalId={portalId} />;
+  }
+
   return (
     <AppProvider>
       <AppRouter />

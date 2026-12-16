@@ -1,15 +1,107 @@
 import React, { useState } from 'react';
-import { Printer, CheckCircle2, Search, Download, Filter, RotateCcw } from 'lucide-react';
+import {
+  Printer,
+  CheckCircle2,
+  Search,
+  Download,
+  Filter,
+  RotateCcw,
+  Pencil,
+  Trash2,
+  MessageCircle,
+  X,
+  Save,
+  ShieldCheck,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
 
 export function SalesPage({ onSelectTab }) {
-  const { invoices, settings, updateInvoiceStatus, formatMoney, t } = useApp();
+  const {
+    invoices,
+    contacts,
+    settings,
+    isCompanyAdmin,
+    updateInvoiceStatus,
+    updateInvoice,
+    removeInvoice,
+    getCustomerPortalUrl,
+    syncPublicCustomerPortal,
+    formatMoney,
+    t,
+  } = useApp();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [showFilters, setShowFilters] = useState(true);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
+  const [editingInv, setEditingInv] = useState(null);
+
+  const handleShareCustomerWhatsApp = async (inv) => {
+    await syncPublicCustomerPortal(inv);
+    const portalUrl = getCustomerPortalUrl(inv);
+    const matchedContact = (contacts || []).find((c) => c.id === inv.customerId);
+    const phoneClean = (matchedContact?.phone || inv.customerPhone || '').replace(/[^0-9]/g, '');
+    const due = Math.max(0, Number(inv.total || 0) - Number(inv.paidAmount || 0));
+    const msg = encodeURIComponent(
+      `مرحباً ${inv.customerName || 'عميلنا العزيز'} 👋\n` +
+        `فاتورة رقم: ${inv.invoiceNumber}\n` +
+        `إجمالي الفاتورة: ${formatMoney(inv.total)}\n` +
+        `المدفوع: ${formatMoney(inv.paidAmount)}\n` +
+        `المتبقي: ${formatMoney(due)}\n` +
+        `━━━━━━━━━━━━━━\n` +
+        `افتح كشف حسابك بالكامل من الرابط:\n${portalUrl}`
+    );
+    const url = phoneClean ? `https://wa.me/${phoneClean}?text=${msg}` : `https://wa.me/?text=${msg}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editingInv) return;
+    const subtotal = (editingInv.items || []).reduce(
+      (s, l) => s + Number(l.qty || 0) * Number(l.price || 0),
+      0
+    );
+    const discount = Math.max(0, Number(editingInv.discount || 0));
+    const shipping = Math.max(0, Number(editingInv.shipping || 0));
+    const vatAmount = Math.max(0, Number(editingInv.vatAmount || 0));
+    const total = Math.max(0, Math.round((subtotal - discount + vatAmount + shipping) * 100) / 100);
+    const paidAmount = Math.max(0, Math.min(total, Number(editingInv.paidAmount || 0)));
+    const nextStatus =
+      editingInv.status === 'returned' || editingInv.status === 'quotation'
+        ? editingInv.status
+        : total - paidAmount <= 0.01
+        ? 'paid'
+        : paidAmount > 0
+        ? 'partial'
+        : 'unpaid';
+
+    await updateInvoice({
+      ...editingInv,
+      subtotal,
+      discount,
+      shipping,
+      vatAmount,
+      total,
+      paidAmount,
+      status: nextStatus,
+    });
+    setEditingInv(null);
+  };
+
+  const handleDeleteInvoice = async (inv) => {
+    if (
+      window.confirm(
+        t(
+          `هل أنت متأكد من حذف الفاتورة رقم ${inv.invoiceNumber} نهائياً؟`,
+          `Are you sure you want to permanently delete invoice ${inv.invoiceNumber}?`
+        )
+      )
+    ) {
+      await removeInvoice(inv);
+    }
+  };
 
   const filtered = invoices.filter((inv) => {
     const matchStatus = statusFilter === 'all' || inv.status === statusFilter;
@@ -136,7 +228,7 @@ export function SalesPage({ onSelectTab }) {
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-500">
               <tr>
-                <th className="px-3 py-3 text-center">{t('خيار', 'Action')}</th>
+                <th className="px-3 py-3 text-center">{t('الإجراءات', 'Actions')}</th>
                 <th className="px-3 py-3 text-start">{t('تاريخ', 'Date')}</th>
                 <th className="px-3 py-3 text-start">{t('الفاتورة رقم.', 'Invoice #')}</th>
                 <th className="px-3 py-3 text-start">{t('اسم العميل', 'Customer')}</th>
@@ -154,19 +246,26 @@ export function SalesPage({ onSelectTab }) {
                 return (
                   <tr key={inv.id} className="hover:bg-slate-50/70">
                     <td className="px-3 py-2.5">
-                      <div className="flex items-center justify-center gap-1">
+                      <div className="flex items-center justify-center gap-1 flex-wrap">
                         <button
                           onClick={() => setSelectedInvoice(inv)}
                           className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 cursor-pointer"
-                          title={t('طباعة', 'Print')}
+                          title={t('طباعة / باركود الفاتورة', 'Print / QR')}
                         >
                           <Printer className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleShareCustomerWhatsApp(inv)}
+                          className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                          title={t('مشاركة حساب العميل على واتساب', 'Share Customer Account on WhatsApp')}
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
                         </button>
                         {inv.status !== 'paid' && inv.status !== 'returned' && (
                           <button
                             onClick={() => updateInvoiceStatus(inv, inv.total, 'paid')}
-                            className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                            title={t('سند قبض / تحصيل', 'Mark Paid')}
+                            className="p-1.5 rounded-lg bg-teal-50 text-teal-700 hover:bg-teal-100 cursor-pointer"
+                            title={t('سند قبض / تحصيل كامل', 'Mark Paid')}
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
                           </button>
@@ -179,6 +278,29 @@ export function SalesPage({ onSelectTab }) {
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
+                        )}
+                        {isCompanyAdmin && (
+                          <>
+                            <button
+                              onClick={() =>
+                                setEditingInv({
+                                  ...inv,
+                                  items: (inv.items || []).map((l) => ({ ...l })),
+                                })
+                              }
+                              className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                              title={t('تعديل الفاتورة (للمدير فقط)', 'Edit Invoice (Admin Only)')}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteInvoice(inv)}
+                              className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                              title={t('حذف الفاتورة (للمدير فقط)', 'Delete Invoice (Admin Only)')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -237,6 +359,185 @@ export function SalesPage({ onSelectTab }) {
           </table>
         </div>
       </div>
+
+      {/* ADMIN-ONLY EDIT INVOICE MODAL */}
+      {editingInv && isCompanyAdmin && (() => {
+        const sub = (editingInv.items || []).reduce(
+          (s, l) => s + Number(l.qty || 0) * Number(l.price || 0),
+          0
+        );
+        const computedTotal = Math.max(
+          0,
+          Math.round(
+            (sub - Number(editingInv.discount || 0) + Number(editingInv.vatAmount || 0) + Number(editingInv.shipping || 0)) *
+              100
+          ) / 100
+        );
+        const computedDue = Math.max(0, Math.round((computedTotal - Number(editingInv.paidAmount || 0)) * 100) / 100);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <form
+              onSubmit={handleSaveEdit}
+              className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 text-xs my-auto max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-indigo-600" />
+                  {t('تعديل الفاتورة (صلاحية المدير):', 'Edit Invoice (Admin Only):')}{' '}
+                  <span className="font-mono text-blue-600">{editingInv.invoiceNumber}</span>
+                </h3>
+                <button type="button" onClick={() => setEditingInv(null)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-extrabold text-slate-600 mb-1">{t('اسم العميل', 'Customer')}</label>
+                  <input
+                    value={editingInv.customerName || ''}
+                    onChange={(e) => setEditingInv((p) => ({ ...p, customerName: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-extrabold text-slate-600 mb-1">{t('التاريخ', 'Date')}</label>
+                  <input
+                    type="date"
+                    value={editingInv.date || ''}
+                    onChange={(e) => setEditingInv((p) => ({ ...p, date: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-extrabold text-slate-600 mb-1">{t('طريقة الدفع', 'Method')}</label>
+                  <select
+                    value={editingInv.paymentMethod || 'نقدي'}
+                    onChange={(e) => setEditingInv((p) => ({ ...p, paymentMethod: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                  >
+                    <option value="نقدي">نقدي</option>
+                    <option value="بطاقة / شبكة">بطاقة / شبكة</option>
+                    <option value="تحويل بنكي">تحويل بنكي</option>
+                    <option value="آجل">آجل</option>
+                    <option value="بالتقسيط">بالتقسيط</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Editable Line Items */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600">
+                    <tr>
+                      <th className="px-2.5 py-2 text-start">{t('الصنف', 'Item')}</th>
+                      <th className="px-2 py-2 text-center w-20">{t('الكمية', 'Qty')}</th>
+                      <th className="px-2 py-2 text-center w-24">{t('السعر', 'Price')}</th>
+                      <th className="px-2.5 py-2 text-end w-24">{t('المجموع', 'Total')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(editingInv.items || []).map((line, idx) => (
+                      <tr key={idx}>
+                        <td className="px-2.5 py-2 font-bold">{line.name}</td>
+                        <td className="px-2 py-1.5">
+                          <input
+                            type="number"
+                            min="1"
+                            step="any"
+                            value={line.qty}
+                            onChange={(e) =>
+                              setEditingInv((p) => ({
+                                ...p,
+                                items: p.items.map((r, i) =>
+                                  i === idx ? { ...r, qty: Number(e.target.value) } : r
+                                ),
+                              }))
+                            }
+                            className="w-full px-2 py-1 rounded-lg border border-slate-200 text-center font-bold"
+                          />
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={line.price}
+                            onChange={(e) =>
+                              setEditingInv((p) => ({
+                                ...p,
+                                items: p.items.map((r, i) =>
+                                  i === idx ? { ...r, price: Number(e.target.value) } : r
+                                ),
+                              }))
+                            }
+                            className="w-full px-2 py-1 rounded-lg border border-slate-200 text-center font-bold"
+                          />
+                        </td>
+                        <td className="px-2.5 py-2 text-end font-black text-blue-700">
+                          {formatMoney(Number(line.qty || 0) * Number(line.price || 0))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-extrabold text-slate-600 mb-1">{t('الخصم', 'Discount')}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editingInv.discount || 0}
+                    onChange={(e) => setEditingInv((p) => ({ ...p, discount: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-extrabold text-slate-600 mb-1">{t('الشحن', 'Shipping')}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editingInv.shipping || 0}
+                    onChange={(e) => setEditingInv((p) => ({ ...p, shipping: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-extrabold text-emerald-700 mb-1">{t('المبلغ المدفوع', 'Paid Amount')}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editingInv.paidAmount ?? 0}
+                    onChange={(e) => setEditingInv((p) => ({ ...p, paidAmount: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50/40 font-black text-emerald-700"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 font-black">
+                <span>{t('الإجمالي الجديد:', 'New Total:')} <b className="text-blue-700">{formatMoney(computedTotal)}</b></span>
+                <span>{t('المدفوع:', 'Paid:')} <b className="text-emerald-700">{formatMoney(editingInv.paidAmount || 0)}</b></span>
+                <span>{t('المتبقي:', 'Remaining:')} <b className="text-rose-600">{formatMoney(computedDue)}</b></span>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" onClick={() => setEditingInv(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">
+                  {t('إلغاء', 'Cancel')}
+                </button>
+                <button type="submit" className="px-6 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold flex items-center gap-1.5 cursor-pointer">
+                  <Save className="w-4 h-4" />
+                  {t('حفظ تعديلات الفاتورة', 'Save Changes')}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       <InvoiceReceiptModal invoice={selectedInvoice} onClose={() => setSelectedInvoice(null)} />
     </div>

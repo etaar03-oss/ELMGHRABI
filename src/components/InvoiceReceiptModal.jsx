@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Printer, X } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Printer, X, MessageCircle, ExternalLink } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { QrCodeSvg } from './QrCodeSvg';
 import { useApp } from '../context/AppContext';
@@ -10,6 +10,7 @@ export function printThermalHtml({
   paperWidth = '80mm',
   formatMoney,
   installmentPlan = null,
+  portalUrl = '',
 }) {
   const is58 = paperWidth === '58mm';
   const isA4 = paperWidth === 'A4';
@@ -51,7 +52,8 @@ export function printThermalHtml({
     .join('');
 
   const qrData = encodeURIComponent(
-    `SELLER:${settings.businessName}|VAT:${settings.taxNumber}|INV:${invoice.invoiceNumber}|DATE:${invoice.date}|TOTAL:${invoice.total}|TAX:${invoice.vatAmount}`
+    portalUrl ||
+      `SELLER:${settings.businessName}|VAT:${settings.taxNumber}|INV:${invoice.invoiceNumber}|DATE:${invoice.date}|TOTAL:${invoice.total}|TAX:${invoice.vatAmount}`
   );
 
   const html = `<!doctype html>
@@ -138,8 +140,9 @@ export function printThermalHtml({
 
   <div class="divider"></div>
   <div class="qr-box">
-    <img src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${qrData}" width="${is58 ? 82 : 104}" height="${is58 ? 82 : 104}" alt="QR" />
-    <div style="margin-top:4px;font-size:${is58 ? '9px' : '10px'};font-weight:700;">${settings.invoiceFooter || 'شكراً لتعاملكم مع ELMGHRABI'}</div>
+    <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=${qrData}" width="${is58 ? 88 : 112}" height="${is58 ? 88 : 112}" alt="QR" />
+    <div style="margin-top:4px;font-size:${is58 ? '8.5px' : '9.5px'};font-weight:800;">امسح الباركود لفتح كشف حسابك ومعرفة المدفوع والمتبقي</div>
+    <div style="margin-top:3px;font-size:${is58 ? '9px' : '10px'};font-weight:700;">${settings.invoiceFooter || 'شكراً لتعاملكم مع المغــــــربي كلاود'}</div>
   </div>
 </body>
 </html>`;
@@ -170,10 +173,24 @@ export function printThermalHtml({
 }
 
 export function InvoiceReceiptModal({ invoice, onClose }) {
-  const { settings, installments, formatMoney, t } = useApp();
+  const {
+    settings,
+    installments,
+    contacts,
+    formatMoney,
+    getCustomerPortalUrl,
+    syncPublicCustomerPortal,
+    t,
+  } = useApp();
   const [paperWidth, setPaperWidth] = useState(
     () => localStorage.getItem('elmghrabi_paper_width') || settings.thermalPaperWidth || '80mm'
   );
+
+  useEffect(() => {
+    if (invoice) {
+      syncPublicCustomerPortal(invoice);
+    }
+  }, [invoice, syncPublicCustomerPortal]);
 
   if (!invoice) return null;
 
@@ -183,6 +200,8 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
   const matchedPlan = (installments || []).find(
     (p) => p.invoiceNumber && p.invoiceNumber === invoice.invoiceNumber
   );
+  const matchedContact = (contacts || []).find((c) => c.id === invoice.customerId);
+  const customerPhoneClean = (matchedContact?.phone || invoice.customerPhone || '').replace(/[^0-9]/g, '');
   const isInstallment = invoice.paymentMethod === 'بالتقسيط' || Boolean(matchedPlan);
   const isCredit =
     invoice.paymentMethod === 'آجل' ||
@@ -197,7 +216,8 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
     ? t('آجل (مدفوع جزئياً)', 'Partial Credit')
     : t('آجل بالكامل', 'Full Credit');
 
-  const qrPayload = `SELLER:${settings.businessName}|VAT:${settings.taxNumber}|INV:${invoice.invoiceNumber}|DATE:${invoice.date}|TOTAL:${invoice.total}|TAX:${invoice.vatAmount}`;
+  const portalUrl = getCustomerPortalUrl(invoice);
+  const qrPayload = portalUrl;
 
   const handleSelectPaper = (w) => {
     setPaperWidth(w);
@@ -211,7 +231,26 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
       paperWidth,
       formatMoney,
       installmentPlan: matchedPlan || null,
+      portalUrl,
     });
+  };
+
+  const handleShareWhatsApp = async () => {
+    await syncPublicCustomerPortal(invoice);
+    const msg = encodeURIComponent(
+      `مرحباً ${invoice.customerName || 'عميلنا العزيز'} 👋\n` +
+        `فاتورة رقم: ${invoice.invoiceNumber}\n` +
+        `من: ${settings.businessName || 'المغــــــربي كلاود'}\n` +
+        `━━━━━━━━━━━━━━\n` +
+        `إجمالي الفاتورة: ${formatMoney(totalNum)}\n` +
+        `المدفوع: ${formatMoney(paidNum)}\n` +
+        `المتبقي: ${formatMoney(remainingNum)}\n` +
+        `━━━━━━━━━━━━━━\n` +
+        `اضغط على الرابط التالي لفتح كشف حسابك بالكامل والاطلاع على الفواتير والمدفوع والمتبقي:\n` +
+        `${portalUrl}`
+    );
+    const target = customerPhoneClean ? `https://wa.me/${customerPhoneClean}?text=${msg}` : `https://wa.me/?text=${msg}`;
+    window.open(target, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -233,11 +272,29 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm cursor-pointer"
+              title={t('مشاركة رابط وباركود حساب العميل على واتساب', 'Share Customer Portal via WhatsApp')}
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              {t('مشاركة حساب العميل واتساب', 'WhatsApp Account')}
+            </button>
+            <a
+              href={portalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold"
+              title={t('معاينة صفحة حساب العميل', 'Open Customer Portal')}
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+            </a>
             <button
               type="button"
               onClick={handleThermalPrint}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold shadow-sm cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold shadow-sm cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               {t(`طباعة (${paperWidth})`, `Print (${paperWidth})`)}
@@ -388,7 +445,10 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
             </div>
 
             <div className="pt-2 border-t border-dashed border-slate-300 flex flex-col items-center gap-1.5 text-center">
-              <QrCodeSvg value={qrPayload} size={paperWidth === '58mm' ? 76 : 92} />
+              <QrCodeSvg value={qrPayload} size={paperWidth === '58mm' ? 84 : 100} />
+              <div className="text-[10px] font-extrabold text-blue-700">
+                {t('امسح الباركود لفتح كشف حساب العميل', 'Scan QR to open Customer Account')}
+              </div>
               <div className="text-[10px] font-bold text-slate-600">{settings.invoiceFooter}</div>
             </div>
           </div>

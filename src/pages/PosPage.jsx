@@ -42,6 +42,7 @@ export function PosPage({ onExitPos }) {
     invoices,
     settings,
     createInvoice,
+    getCustomerPortalUrl,
     saveContact,
     formatMoney,
     showToast,
@@ -244,7 +245,13 @@ export function PosPage({ onExitPos }) {
     setReceiptInvoice(created);
 
     if (settings.autoPrintPos && !isQuote && !isDraft) {
-      printThermalHtml({ invoice: created, settings, paperWidth, formatMoney });
+      printThermalHtml({
+        invoice: created,
+        settings,
+        paperWidth,
+        formatMoney,
+        portalUrl: getCustomerPortalUrl(created),
+      });
     }
   };
 

@@ -32,6 +32,12 @@ service cloud.firestore {
       );
     }
 
+    // Public read-only Customer Account Statement portals (opened via Invoice QR or WhatsApp)
+    match /publicCustomerPortals/{portalId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
     // Platform config (plans, pricing, tutorials, global announcements)
     match /platform/{docId} {
       allow read: if true;
