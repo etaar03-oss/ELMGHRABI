@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 
 export function PurchasesPage() {
   const { purchases, products, contacts, createPurchase, formatMoney, t } = useApp();
@@ -39,13 +40,43 @@ export function PurchasesPage() {
         <p className="text-xs sm:text-sm text-slate-500 font-semibold">
           {t('يتم إضافة الكميات المشتراة تلقائياً إلى رصيد المخزون.', 'Purchased quantities are automatically added to inventory stock.')}
         </p>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          {t('تسجيل فاتورة مشتريات', 'Record Purchase')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ExcelToolbar
+            filename={`ELMGHRABI-purchases-${new Date().toISOString().slice(0, 10)}.csv`}
+            headers={['المرجع', 'التاريخ', 'المورد', 'الصنف', 'الكمية', 'التكلفة', 'الإجمالي']}
+            rows={purchases.map((p) => [p.reference, p.date, p.supplierName, p.productName, p.qty, p.unitCost, p.total])}
+            templateHeaders={['المورد', 'الصنف', 'الكمية', 'التكلفة']}
+            templateSampleRow={['مورد النور', 'صنف تجريبي', 10, 50]}
+            onImportRows={async (parsed) => {
+              let count = 0;
+              for (const row of parsed) {
+                const supplierName = row['المورد'] || row._cols?.[0];
+                const productName = row['الصنف'] || row._cols?.[1];
+                if (!productName) continue;
+                const qty = Number(row['الكمية'] || row._cols?.[2] || 1);
+                const unitCost = Number(row['التكلفة'] || row._cols?.[3] || 0);
+                await createPurchase({
+                  supplierName: supplierName || 'مورد عام',
+                  productId: '',
+                  productName,
+                  qty,
+                  unitCost,
+                  total: qty * unitCost,
+                  status: 'paid',
+                });
+                count++;
+              }
+              return count;
+            }}
+          />
+          <button
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            {t('تسجيل فاتورة مشتريات', 'Record Purchase')}
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">

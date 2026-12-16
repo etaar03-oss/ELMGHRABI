@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 
 const BOOKING_STATUSES = [
   { id: 'new', ar: 'جديد', en: 'New', color: 'bg-sky-100 text-sky-700 border-sky-200', dot: '#0ea5e9' },
@@ -966,29 +967,50 @@ export function BookingsPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-black text-base text-slate-900">{t('قائمة الحجوزات', 'Bookings List')} ({filteredBookings.length})</h2>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  exportCsv(
-                    filteredBookings.map((b) => [
-                      b.bookingNo,
-                      `"${b.customerName}"`,
-                      b.customerPhone || '-',
-                      (b.startTime || '').replace('T', ' '),
-                      b.items?.length || 0,
-                      b.total || 0,
-                      getStatusMeta(b.status).ar,
-                      b.orderNo || '-',
-                      b.invoiceNo || '-',
-                    ]),
-                    ['رقم الحجز', 'زبون', 'الموبايل', 'يبدأ الحجز', 'الأصناف', 'المجموع', 'الحالة', 'الطلبية', 'الفاتورة'],
-                    `ELMGHRABI-Bookings-${todayStr}.csv`
-                  )
-                }
-                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" /> CSV
-              </button>
+              <ExcelToolbar
+                compact
+                filename={`ELMGHRABI-Bookings-${todayStr}.csv`}
+                headers={['رقم الحجز', 'العميل', 'الموبايل', 'يبدأ الحجز', 'الطاولة/الجناح', 'المجموع', 'الحالة']}
+                rows={filteredBookings.map((b) => [
+                  b.bookingNo,
+                  b.customerName,
+                  b.customerPhone || '',
+                  (b.startTime || '').replace('T', ' '),
+                  b.tableName || '',
+                  b.total || 0,
+                  getStatusMeta(b.status).ar,
+                ])}
+                templateHeaders={['العميل', 'الموبايل', 'الطاولة/الجناح', 'تاريخ البداية', 'المجموع']}
+                templateSampleRow={['عميل حجز', '01012345678', 'طاولة 1', `${todayStr} 14:00`, 300]}
+                onImportRows={async (parsed) => {
+                  let count = 0;
+                  for (const row of parsed) {
+                    const custName = row['العميل'] || row._cols?.[0];
+                    if (!custName) continue;
+                    const dt = (row['تاريخ البداية'] || row._cols?.[3] || `${todayStr}T12:00`).replace(' ', 'T');
+                    const totalVal = Number(row['المجموع'] || row._cols?.[4] || 0);
+                    await saveAddonRecord('bookings', {
+                      id: `bk-${Date.now()}-${count}`,
+                      bookingNo: `BK-${String(allBookings.length + 1001 + count)}`,
+                      source: 'bookings_module',
+                      branch: branches[0] || 'الفرع الرئيسي (BL0001)',
+                      customerId: 'walk-in',
+                      customerName: custName,
+                      customerPhone: row['الموبايل'] || row._cols?.[1] || '',
+                      tableName: row['الطاولة/الجناح'] || row._cols?.[2] || 'عام',
+                      status: modSettings.defaultBookingStatus || 'confirmed',
+                      startTime: dt,
+                      endTime: dt,
+                      date: dt.slice(0, 10),
+                      items: [{ name: 'حجز مستورد', qty: 1, price: totalVal }],
+                      total: totalVal,
+                      createdAt: todayStr,
+                    });
+                    count++;
+                  }
+                  return count;
+                }}
+              />
               <button type="button" onClick={() => window.print()} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1 cursor-pointer">
                 <Printer className="w-3.5 h-3.5" /> {t('طباعة', 'Print')}
               </button>

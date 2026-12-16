@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 
 export function SalesPage({ onSelectTab }) {
   const {
@@ -25,6 +26,7 @@ export function SalesPage({ onSelectTab }) {
     updateInvoiceStatus,
     updateInvoice,
     removeInvoice,
+    createInvoice,
     getCustomerPortalUrl,
     syncPublicCustomerPortal,
     formatMoney,
@@ -203,14 +205,48 @@ export function SalesPage({ onSelectTab }) {
       {/* Cash Cloud DataTable Export Toolbar + 10-Column Table with Totals Footer */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 no-print">
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={exportCsv}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-emerald-600" />
-              {t('تصدير CSV / Excel', 'Export CSV / Excel')}
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ExcelToolbar
+              compact
+              filename={`ELMGHRABI-sales-${new Date().toISOString().slice(0, 10)}.csv`}
+              headers={['رقم الفاتورة', 'التاريخ', 'العميل', 'الفرع', 'الحالة', 'طريقة الدفع', 'الإجمالي', 'المدفوع', 'المتبقي']}
+              rows={filtered.map((i) => [
+                i.invoiceNumber,
+                i.date,
+                i.customerName,
+                i.branchName || settings.branchName,
+                i.status,
+                i.paymentMethod,
+                i.total,
+                i.paidAmount,
+                Math.max(0, Number(i.total) - Number(i.paidAmount || 0)),
+              ])}
+              templateHeaders={['التاريخ', 'العميل', 'طريقة الدفع', 'الإجمالي', 'المدفوع']}
+              templateSampleRow={[new Date().toISOString().slice(0, 10), 'عميل نقدي', 'نقدي', 500, 500]}
+              onImportRows={async (parsed) => {
+                let count = 0;
+                for (const row of parsed) {
+                  const total = Number(row['الإجمالي'] || row._cols?.[3] || 0);
+                  if (!total) continue;
+                  const paid = Number(row['المدفوع'] ?? row._cols?.[4] ?? total);
+                  await createInvoice({
+                    date: row['التاريخ'] || row._cols?.[0] || new Date().toISOString().slice(0, 10),
+                    customerId: 'walk-in',
+                    customerName: row['العميل'] || row._cols?.[1] || 'عميل نقدي',
+                    paymentMethod: row['طريقة الدفع'] || row._cols?.[2] || 'نقدي',
+                    items: [{ productId: `imp-${count}`, name: 'مبيعات مستوردة من Excel', qty: 1, price: total }],
+                    subtotal: total,
+                    discount: 0,
+                    vatAmount: 0,
+                    total,
+                    paidAmount: Math.min(total, paid),
+                    status: paid >= total ? 'paid' : paid > 0 ? 'partial' : 'unpaid',
+                  });
+                  count++;
+                }
+                return count;
+              }}
+            />
             <button
               onClick={() => window.print()}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"

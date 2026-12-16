@@ -12,6 +12,7 @@ import {
   Search,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 
 export function AuditReconciliationReportPage() {
   const {
@@ -355,9 +356,22 @@ export function AuditReconciliationReportPage() {
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-2.5 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
             <span className="font-bold text-slate-400">←</span>
             <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-2.5 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
-            <button type="button" onClick={exportAuditCsv} className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1 cursor-pointer">
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" /> Excel
-            </button>
+            <button type="button" onClick={exportAuditCsv} className="hidden" />
+            <ExcelToolbar
+              compact
+              filename={`ELMGHRABI-Full-Audit-${dateFrom}-to-${dateTo}.csv`}
+              headers={['التاريخ', 'النوع', 'البند', 'المرجع', 'الجهة/الموظف', 'الطريقة', 'المبلغ', 'ملاحظة']}
+              rows={unifiedLedger.map((e) => [
+                e.date,
+                e.dir === 'in' ? 'قبض' : 'صرف',
+                e.category,
+                e.ref,
+                e.party,
+                e.method,
+                e.dir === 'in' ? e.amount : -e.amount,
+                e.note,
+              ])}
+            />
             <button type="button" onClick={printAuditReport} className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer">
               <Printer className="w-4 h-4" />
               {t('طباعة تقرير الجرد الشامل', 'Print Full Audit')}

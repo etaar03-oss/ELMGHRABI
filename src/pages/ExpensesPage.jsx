@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 
 export function ExpensesPage() {
   const { expenses, invoices, saveExpense, removeExpense, formatMoney, t } = useApp();
@@ -39,7 +40,29 @@ export function ExpensesPage() {
         </div>
       </div>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ExcelToolbar
+          filename={`ELMGHRABI-expenses-${new Date().toISOString().slice(0, 10)}.csv`}
+          headers={['التاريخ', 'التصنيف', 'البيان', 'طريقة الدفع', 'المبلغ']}
+          rows={expenses.map((e) => [e.date, e.category, e.description, e.paymentMethod, e.amount])}
+          templateSampleRow={[new Date().toISOString().slice(0, 10), 'إيجار ومرافق', 'فاتورة كهرباء', 'نقدي', 500]}
+          onImportRows={async (parsed) => {
+            let count = 0;
+            for (const row of parsed) {
+              const amount = Number(row['المبلغ'] || row._cols?.[4] || 0);
+              if (!amount) continue;
+              await saveExpense({
+                date: row['التاريخ'] || row._cols?.[0] || new Date().toISOString().slice(0, 10),
+                category: row['التصنيف'] || row._cols?.[1] || 'مصروفات عامة',
+                description: row['البيان'] || row._cols?.[2] || 'مصروف مستورد',
+                paymentMethod: row['طريقة الدفع'] || row._cols?.[3] || 'نقدي',
+                amount,
+              });
+              count++;
+            }
+            return count;
+          }}
+        />
         <button
           onClick={() => setModalOpen(true)}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"

@@ -130,7 +130,7 @@ export function AppProvider({ children }) {
     user?.email && SUPER_ADMIN_EMAILS.includes(user.email.toLowerCase())
   );
 
-  // Company Admin (Owner / Admin role / Super Admin) — exclusively allowed to Edit/Delete invoices
+  // Company Admin (Owner / Admin role / Super Admin) — exclusively allowed to Edit/Delete invoices & full Excel control
   const isCompanyAdmin = Boolean(
     isSuperAdmin ||
       (user &&
@@ -139,6 +139,24 @@ export function AppProvider({ children }) {
           user.roleId === 'role-admin' ||
           String(user.roleName || '').includes('مدير')))
   );
+
+  // Granular Role-based permission checker (Admin always allowed; staff checked against assigned Role)
+  const hasPermission = useCallback(
+    (permId) => {
+      if (isCompanyAdmin) return true;
+      const myRole = roles.find(
+        (r) =>
+          (user?.roleId && r.id === user.roleId) ||
+          (user?.roleName && r.name === user.roleName)
+      );
+      if (!myRole || !Array.isArray(myRole.permissions)) return false;
+      return myRole.permissions.includes(permId);
+    },
+    [isCompanyAdmin, roles, user?.roleId, user?.roleName]
+  );
+
+  const canExportExcel = hasPermission('excel.export') || hasPermission('others.export_buttons');
+  const canImportExcel = hasPermission('excel.import');
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() });
@@ -1214,6 +1232,9 @@ export function AppProvider({ children }) {
         user,
         isSuperAdmin,
         isCompanyAdmin,
+        hasPermission,
+        canExportExcel,
+        canImportExcel,
         activeBusinessId,
         accountLockState,
         authMode,

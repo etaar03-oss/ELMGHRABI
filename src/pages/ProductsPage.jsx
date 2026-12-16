@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Search, Pencil, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 
 const EMPTY_PRODUCT = {
   name: '',
@@ -63,13 +64,48 @@ export function ProductsPage() {
             className="w-full ps-10 pe-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm outline-none focus:border-blue-500"
           />
         </div>
-        <button
-          onClick={openNew}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl gradient-brand text-white text-sm font-extrabold shadow-sm hover:opacity-95 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          {t('إضافة منتج جديد', 'Add Product')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ExcelToolbar
+            filename={`ELMGHRABI-products-${new Date().toISOString().slice(0, 10)}.csv`}
+            headers={['الاسم', 'الباركود', 'التصنيف', 'المخزن', 'سعر التكلفة', 'سعر البيع', 'المخزون']}
+            rows={filtered.map((p) => [
+              p.name,
+              p.sku || '',
+              p.category || 'عام',
+              p.warehouse || 'المخزن الرئيسي',
+              p.costPrice || 0,
+              p.salePrice || 0,
+              p.stock || 0,
+            ])}
+            templateSampleRow={['صنف تجريبي', 'SKU-1001', 'عام', 'المخزن الرئيسي', 100, 150, 20]}
+            onImportRows={async (parsed) => {
+              let c = 0;
+              for (const row of parsed) {
+                const name = row['الاسم'] || row.name || row._cols?.[0];
+                if (!name) continue;
+                await saveProduct({
+                  name,
+                  sku: row['الباركود'] || row.sku || row._cols?.[1] || `SKU-${Date.now().toString().slice(-4)}-${c}`,
+                  category: row['التصنيف'] || row.category || row._cols?.[2] || 'عام',
+                  warehouse: row['المخزن'] || row.warehouse || row._cols?.[3] || 'المخزن الرئيسي',
+                  costPrice: Number(row['سعر التكلفة'] || row.costPrice || row._cols?.[4] || 0),
+                  salePrice: Number(row['سعر البيع'] || row.salePrice || row._cols?.[5] || 0),
+                  stock: Number(row['المخزون'] || row.stock || row._cols?.[6] || 0),
+                  minStock: 5,
+                });
+                c++;
+              }
+              return c;
+            }}
+          />
+          <button
+            onClick={openNew}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl gradient-brand text-white text-sm font-extrabold shadow-sm hover:opacity-95 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            {t('إضافة منتج جديد', 'Add Product')}
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">

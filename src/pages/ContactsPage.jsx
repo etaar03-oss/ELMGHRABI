@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, Pencil, MessageCircle, Search, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 
 const EMPTY_FORM = {
   id: '',
@@ -99,6 +100,32 @@ export function ContactsPage() {
               className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 bg-white text-xs outline-none focus:border-blue-500"
             />
           </div>
+          <ExcelToolbar
+            compact
+            filename={`ELMGHRABI-${tab}s-${new Date().toISOString().slice(0, 10)}.csv`}
+            headers={['الاسم', 'الهاتف', 'البريد', 'المدينة', 'العنوان', 'الرقم الضريبي', 'الرصيد']}
+            rows={list.map((c) => [c.name, c.phone || '', c.email || '', c.city || '', c.address || '', c.taxNumber || '', c.balance || 0])}
+            templateSampleRow={['شركة الأمل', '01012345678', 'info@example.com', 'القاهرة', 'مدينة نصر', '', 0]}
+            onImportRows={async (parsed) => {
+              let count = 0;
+              for (const row of parsed) {
+                const name = row['الاسم'] || row.name || row._cols?.[0];
+                if (!name) continue;
+                await saveContact({
+                  type: tab,
+                  name,
+                  phone: row['الهاتف'] || row.phone || row._cols?.[1] || '',
+                  email: row['البريد'] || row.email || row._cols?.[2] || '',
+                  city: row['المدينة'] || row.city || row._cols?.[3] || '',
+                  address: row['العنوان'] || row.address || row._cols?.[4] || '',
+                  taxNumber: row['الرقم الضريبي'] || row.taxNumber || row._cols?.[5] || '',
+                  balance: Number(row['الرصيد'] || row.balance || row._cols?.[6] || 0),
+                });
+                count++;
+              }
+              return count;
+            }}
+          />
           <button
             onClick={openAddModal}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"

@@ -6,6 +6,8 @@ export const PERMISSION_GROUPS = [
     hasSelectAll: true,
     items: [
       { id: 'others.export_buttons', label: 'عرض التصدير إلى الأزرار (csv / excel / print / pdf) على الجداول' },
+      { id: 'excel.export', label: 'تصدير البيانات إلى Excel في جميع الصفحات' },
+      { id: 'excel.import', label: 'استيراد البيانات من Excel في جميع الصفحات' },
     ],
   },
   {

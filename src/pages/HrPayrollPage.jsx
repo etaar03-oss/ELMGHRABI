@@ -20,6 +20,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 
 export function HrPayrollPage() {
   const {
@@ -1003,9 +1004,39 @@ export function HrPayrollPage() {
               <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
               <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('بحث باسم الموظف أو الوظيفة...', 'Search employees...')} className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200" />
             </div>
-            <button type="button" onClick={importFromStaffAccounts} className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold cursor-pointer">
-              {t('استيراد من حسابات المستخدمين', 'Import from System Users')}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <ExcelToolbar
+                compact
+                filename={`ELMGHRABI-employees-${todayStr}.csv`}
+                headers={['الاسم', 'الوظيفة', 'القسم', 'الهاتف', 'الراتب الأساسي', 'بداية الشيفت', 'نهاية الشيفت']}
+                rows={employees.map((e) => [e.name, e.jobTitle || '', e.department || '', e.phone || '', e.baseSalary || 0, e.shiftStart || '09:00', e.shiftEnd || '17:00'])}
+                templateSampleRow={['أحمد محمد', 'كاشير', 'المبيعات', '01012345678', 5000, '09:00', '17:00']}
+                onImportRows={async (parsed) => {
+                  let count = 0;
+                  for (const row of parsed) {
+                    const name = row['الاسم'] || row._cols?.[0];
+                    if (!name) continue;
+                    await saveAddonRecord('hr_employees', {
+                      id: `emp-${Date.now()}-${count}`,
+                      name,
+                      jobTitle: row['الوظيفة'] || row._cols?.[1] || 'موظف',
+                      department: row['القسم'] || row._cols?.[2] || 'عام',
+                      phone: row['الهاتف'] || row._cols?.[3] || '',
+                      baseSalary: Number(row['الراتب الأساسي'] || row._cols?.[4] || 0),
+                      shiftStart: row['بداية الشيفت'] || row._cols?.[5] || '09:00',
+                      shiftEnd: row['نهاية الشيفت'] || row._cols?.[6] || '17:00',
+                      hireDate: todayStr,
+                      status: 'active',
+                    });
+                    count++;
+                  }
+                  return count;
+                }}
+              />
+              <button type="button" onClick={importFromStaffAccounts} className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold cursor-pointer">
+                {t('استيراد من حسابات المستخدمين', 'Import from System Users')}
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
