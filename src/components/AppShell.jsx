@@ -84,6 +84,16 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const toggleGroup = (id) =>
     setOpenGroups((prev) => (prev[id] ? {} : { [id]: true }));
 
+  // Plan + Per-Account Individual Module Permission Check
+  const activePlanObj = plans.find((p) => p.id === settings.subscription?.planId);
+  const effectiveAllowedModules =
+    settings.subscription?.allowedModules ?? activePlanObj?.allowedModules;
+  const isModuleAllowed = (modId) => {
+    if (isSuperAdmin) return true;
+    if (!effectiveAllowedModules) return true;
+    return effectiveAllowedModules.includes(modId);
+  };
+
   // EXACT 1-to-1 Cash Cloud RTL Sidebar Structure (All 14 groups + 74 sub-items + Super Admin)
   const sidebarSections = useMemo(
     () => [
@@ -185,6 +195,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             label: t('المستخدمين', 'Users'),
             children: [
               { id: 'users', label: t('الموظفين', 'Employees') },
+              ...(isModuleAllowed('hr')
+                ? [{ id: 'hr-payroll', label: t('الرواتب والقبض والسلف والحضور', 'HR & Payroll') }]
+                : []),
               { id: 'sales-commission-agents', label: t('مندوبي المبيعات', 'Sales Agents') },
               { id: 'roles', label: t('الادوار والصلاحيات', 'Roles & Permissions') },
               { id: 'pos-register', label: t('تقرير مناوبة الموظفين', 'Staff Register Report') },
@@ -252,21 +265,24 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
         section: t('موديولات مضافة', 'Add-on Modules'),
         items: [
           ...MARKETPLACE_MODULES.filter((mod) => {
-            if (mod.id === 'emenu') return false;
+            if (mod.id === 'emenu' || mod.id === 'bookings' || mod.id === 'hr') return false;
             const isEnabled = (settings.subscription?.enabledModules || []).includes(mod.id);
             if (!isEnabled) return false;
-            if (isSuperAdmin) return true;
-            const activePlan = plans.find((p) => p.id === settings.subscription?.planId);
-            const allowedList =
-              settings.subscription?.allowedModules ?? activePlan?.allowedModules;
-            return !allowedList || allowedList.includes(mod.id);
+            return isModuleAllowed(mod.id);
           }).map((mod) => ({
             id: mod.id === 'installments' ? 'installments' : `addon-${mod.id}`,
             icon: mod.id === 'installments' ? CalendarClock : Store,
             label: mod.nameAr,
           })),
-          { id: 'bookings', icon: CalendarCheck2, label: t('حجوزات', 'Bookings') },
-          { id: 'emenu', icon: QrCode, label: t('المنيو الإلكتروني', 'Digital Menu') },
+          ...(isModuleAllowed('hr')
+            ? [{ id: 'hr-payroll', icon: Users, label: t('شؤون الموظفين والرواتب (HR)', 'HR & Payroll') }]
+            : []),
+          ...(isModuleAllowed('bookings')
+            ? [{ id: 'bookings', icon: CalendarCheck2, label: t('حجوزات', 'Bookings') }]
+            : []),
+          ...(isModuleAllowed('emenu')
+            ? [{ id: 'emenu', icon: QrCode, label: t('المنيو الإلكتروني', 'Digital Menu') }]
+            : []),
           { id: 'types-of-service', icon: ConciergeBell, label: t('خدمات إضافية', 'Types of Service') },
         ],
       },
@@ -286,7 +302,15 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
           ]
         : []),
     ],
-    [t, isSuperAdmin, pendingReqCount, settings.subscription?.enabledModules, settings.subscription?.planId, plans]
+    [
+      t,
+      isSuperAdmin,
+      pendingReqCount,
+      settings.subscription?.enabledModules,
+      settings.subscription?.allowedModules,
+      settings.subscription?.planId,
+      plans,
+    ]
   );
 
   const handleCalcPress = (key) => {

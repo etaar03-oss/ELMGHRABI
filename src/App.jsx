@@ -28,6 +28,7 @@ import { InstallmentsPage } from './pages/InstallmentsPage';
 import { AddonModulesPage } from './pages/AddonModulesPage';
 import { BookingsPage } from './pages/BookingsPage';
 import { DigitalMenuPage } from './pages/DigitalMenuPage';
+import { HrPayrollPage } from './pages/HrPayrollPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
 
@@ -114,6 +115,7 @@ const PAGE_TITLES = {
   installments: ['إدارة الأقساط', 'Installments'],
   bookings: ['الحجوزات', 'Bookings'],
   emenu: ['المنيو الإلكتروني', 'Digital Menu'],
+  'hr-payroll': ['شؤون الموظفين والرواتب (HR)', 'HR & Payroll'],
   purchases: ['المشتريات', 'Purchases'],
   'purchase-requisition': ['طلب شراء', 'Purchase Requisition'],
   'purchase-order': ['طلبية الشراء', 'Purchase Order'],
@@ -331,6 +333,8 @@ function AppRouter() {
         return <BookingsPage />;
       case 'emenu':
         return <DigitalMenuPage />;
+      case 'hr-payroll':
+        return <HrPayrollPage />;
       case 'purchases':
         return <PurchasesPage />;
       case 'contacts':
