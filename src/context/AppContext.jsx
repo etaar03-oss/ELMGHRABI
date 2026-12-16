@@ -1163,6 +1163,39 @@ export function AppProvider({ children }) {
         { subscription: JSON.parse(JSON.stringify(nextSub)) },
         { merge: true }
       );
+      // Keep approved upgrade requests synced with any plan/cycle change made in Tenants & Subscriptions
+      if (subPatch.planId || subPatch.billingCycle || subPatch.planName) {
+        const matchedApproved = subscriptionRequests.filter(
+          (r) =>
+            r.status === 'approved' &&
+            (r.tenantId === tenantId ||
+              (target?.email && r.email && r.email.toLowerCase() === target.email.toLowerCase()))
+        );
+        for (const r of matchedApproved) {
+          setDoc(
+            doc(db, 'subscriptionRequests', r.id),
+            {
+              approvedPlanId: nextSub.planId,
+              approvedPlanName: nextSub.planName,
+              billingCycle: nextSub.billingCycle || r.billingCycle || 'monthly',
+            },
+            { merge: true }
+          ).catch(() => {});
+        }
+      }
+    } else if (subPatch.planId || subPatch.billingCycle || subPatch.planName) {
+      setSubscriptionRequests((prev) =>
+        prev.map((r) =>
+          r.status === 'approved' && r.tenantId === tenantId
+            ? {
+                ...r,
+                approvedPlanId: nextSub.planId,
+                approvedPlanName: nextSub.planName,
+                billingCycle: nextSub.billingCycle || r.billingCycle || 'monthly',
+              }
+            : r
+        )
+      );
     }
     showToast(lang === 'ar' ? 'تم تحديث اشتراك المنشأة بنجاح' : 'Tenant subscription updated');
   };

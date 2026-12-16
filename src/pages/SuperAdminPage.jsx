@@ -180,6 +180,68 @@ export function SuperAdminPage() {
     });
   };
 
+  // Shared plan-activation badge helper used identically in Tab 1 (Tenants) & Tab 2 (Upgrade Requests)
+  const renderPlanTypeBadge = (sub, isExpired, hasApprovedReq, activePlanLabel) => {
+    const isSubActive = sub?.status === 'active' && !isExpired;
+    if (isSubActive) {
+      return (
+        <div className="inline-flex flex-col items-center gap-0.5">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-black shadow-2xs">
+            <CheckCircle2 className="w-3 h-3" />
+            {t('خطة مفعّلة باشتراك', 'Paid Subscription')}
+          </span>
+          <span className="text-[10px] font-extrabold text-emerald-700">
+            {activePlanLabel} ({sub.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
+          </span>
+          {(sub.convertedFromTrial || hasApprovedReq) && (
+            <span className="px-2 py-0.2 rounded bg-blue-50 text-blue-700 text-[9px] font-black">
+              {t('✓ تم التحويل من تجريبي لاشتراك', '✓ Upgraded from Trial')}
+            </span>
+          )}
+        </div>
+      );
+    }
+    if (sub?.status === 'trial') {
+      return (
+        <div className="inline-flex flex-col items-center gap-0.5">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-black">
+            <Clock className="w-3 h-3" />
+            {t('خطة تجريبية', 'Trial Plan')}
+          </span>
+          <span className="text-[10px] font-bold text-slate-500">
+            {t('فترة تجريبية مجانية (بدون اشتراك)', 'Free Trial — Not Subscribed')}
+          </span>
+        </div>
+      );
+    }
+    if (sub?.status === 'suspended') {
+      return (
+        <div className="inline-flex flex-col items-center gap-0.5">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 text-[11px] font-bold">
+            {t('حساب موقوف', 'Suspended')}
+          </span>
+          <span className="text-[10px] font-bold text-slate-400">
+            {sub.convertedFromTrial || sub.subscribedVia || hasApprovedReq
+              ? t('كان باشتراك', 'Was Subscribed')
+              : t('كان خطة تجريبية', 'Was Trial')}
+          </span>
+        </div>
+      );
+    }
+    return (
+      <div className="inline-flex flex-col items-center gap-0.5">
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">
+          {t('منتهية الصلاحية', 'Expired')}
+        </span>
+        <span className="text-[10px] font-bold text-slate-400">
+          {sub?.status === 'trial'
+            ? t('كانت خطة تجريبية', 'Was Trial Plan')
+            : t('كانت مفعّلة باشتراك', 'Was Paid Plan')}
+        </span>
+      </div>
+    );
+  };
+
   const handlePlanField = (idx, field, value) => {
     const isNumeric = ['monthlyUsd', 'annualUsd', 'maxBranches', 'maxUsers', 'maxPos'].includes(field);
     setEditingPlans((prev) =>
@@ -417,54 +479,7 @@ export function SuperAdminPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        {isSubscribed ? (
-                          <div className="inline-flex flex-col items-center gap-0.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-black shadow-2xs">
-                              <CheckCircle2 className="w-3 h-3" />
-                              {t('خطة مفعّلة باشتراك', 'Paid Subscription')}
-                            </span>
-                            <span className="text-[10px] font-extrabold text-emerald-700">
-                              {activePlanLabel} ({sub.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
-                            </span>
-                            {(sub.convertedFromTrial || hasApprovedReq) && (
-                              <span className="px-2 py-0.2 rounded bg-blue-50 text-blue-700 text-[9px] font-black">
-                                {t('✓ تم التحويل من تجريبي لاشتراك', '✓ Upgraded from Trial')}
-                              </span>
-                            )}
-                          </div>
-                        ) : sub.status === 'trial' ? (
-                          <div className="inline-flex flex-col items-center gap-0.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-black">
-                              <Clock className="w-3 h-3" />
-                              {t('خطة تجريبية', 'Trial Plan')}
-                            </span>
-                            <span className="text-[10px] font-bold text-slate-500">
-                              {t('فترة تجريبية مجانية (بدون اشتراك)', 'Free Trial — Not Subscribed')}
-                            </span>
-                          </div>
-                        ) : sub.status === 'suspended' ? (
-                          <div className="inline-flex flex-col items-center gap-0.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 text-[11px] font-bold">
-                              {t('حساب موقوف', 'Suspended')}
-                            </span>
-                            <span className="text-[10px] font-bold text-slate-400">
-                              {sub.convertedFromTrial || sub.subscribedVia || hasApprovedReq
-                                ? t('كان باشتراك', 'Was Subscribed')
-                                : t('كان خطة تجريبية', 'Was Trial')}
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="inline-flex flex-col items-center gap-0.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">
-                              {t('منتهية الصلاحية', 'Expired')}
-                            </span>
-                            <span className="text-[10px] font-bold text-slate-400">
-                              {sub.status === 'trial'
-                                ? t('كانت خطة تجريبية', 'Was Trial Plan')
-                                : t('كانت مفعّلة باشتراك', 'Was Paid Plan')}
-                            </span>
-                          </div>
-                        )}
+                        {renderPlanTypeBadge(sub, isTenantExpired, hasApprovedReq, activePlanLabel)}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span
@@ -610,17 +625,18 @@ export function SuperAdminPage() {
                   <thead className="bg-slate-50 text-slate-500">
                     <tr>
                       <th className="px-4 py-3 text-start">{t('المنشأة', 'Business')}</th>
-                      <th className="px-4 py-3 text-start">{t('الباقة (الحالية ← المطلوبة)', 'Plan')}</th>
-                      <th className="px-4 py-3 text-start">{t('مرجع الدفع', 'Payment Note')}</th>
+                      <th className="px-4 py-3 text-start">{t('الباقة ونظام الاشتراك بالمنشأة', 'Live Tenant Plan & Cycle')}</th>
+                      <th className="px-4 py-3 text-center">{t('نوع الخطة (اشتراك / تجريبية)', 'Plan Type (Paid / Trial)')}</th>
+                      <th className="px-4 py-3 text-start">{t('الباقة المطلوبة ومرجع الدفع', 'Requested Plan & Payment')}</th>
                       <th className="px-4 py-3 text-center">{t('المبلغ', 'Amount')}</th>
-                      <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
+                      <th className="px-4 py-3 text-center">{t('حالة الطلب', 'Request Status')}</th>
                       <th className="px-4 py-3 text-center">{t('إجراءات', 'Actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredReqs.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="p-8 text-center text-slate-400 font-bold">
+                        <td colSpan={7} className="p-8 text-center text-slate-400 font-bold">
                           {t('لا توجد طلبات اشتراك مطابقة حالياً', 'No matching subscription requests')}
                         </td>
                       </tr>
@@ -628,33 +644,76 @@ export function SuperAdminPage() {
                       filteredReqs.map((req) => {
                         const matchedTen =
                           allTenants.find((x) => x.id === req.tenantId) ||
-                          allTenants.find((x) => req.email && x.email && x.email.toLowerCase() === req.email.toLowerCase());
-                        const liveTenantPlan =
-                          plans.find((p) => p.id === matchedTen?.subscription?.planId)?.nameAr ||
-                          matchedTen?.subscription?.planName ||
-                          req.currentPlanName ||
-                          '—';
-                        const liveCycle = matchedTen?.subscription?.billingCycle;
+                          allTenants.find((x) => req.email && x.email && x.email.toLowerCase() === req.email.toLowerCase()) ||
+                          allTenants.find((x) => req.businessName && x.businessName === req.businessName);
+                        const liveSub = matchedTen?.subscription || {};
+                        const isLiveExpired =
+                          liveSub.status !== 'suspended' &&
+                          (liveSub.status === 'expired' ||
+                            (liveSub.endDate && new Date(`${liveSub.endDate}T23:59:59`).getTime() < Date.now()));
+                        const livePlanObj = plans.find((p) => p.id === liveSub.planId);
+                        const liveTenantPlan = livePlanObj?.nameAr || liveSub.planName || req.currentPlanName || 'الأساسية';
+                        const reqPlanObj = plans.find((p) => p.id === req.requestedPlanId);
+                        const reqPlanLabel = reqPlanObj?.nameAr || req.requestedPlanName;
+                        const hasApprovedForTen =
+                          req.status === 'approved' ||
+                          subscriptionRequests.some(
+                            (r) =>
+                              r.status === 'approved' &&
+                              matchedTen &&
+                              (r.tenantId === matchedTen.id ||
+                                (matchedTen.email && r.email && r.email.toLowerCase() === matchedTen.email.toLowerCase()))
+                          );
                         return (
                           <tr key={req.id} className="hover:bg-slate-50/70">
                             <td className="px-4 py-3">
                               <div className="font-black text-slate-900">{req.businessName}</div>
                               <div className="text-[11px] text-slate-500">{req.email} • {req.date}</div>
-                              <div className="text-[10px] font-bold text-slate-500 mt-0.5">
-                                {t('الباقة الحالية لدى العميل:', 'Live Plan:')}{' '}
-                                <span className="text-emerald-700 font-black">
-                                  {liveTenantPlan}
-                                  {liveCycle ? ` (${liveCycle === 'annual' ? 'سنوي' : 'شهري'})` : ''}
-                                </span>
-                              </div>
                             </td>
-                            <td className="px-4 py-3 font-bold text-blue-700">
-                              <div>{req.requestedPlanName} ({req.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})</div>
-                              {req.status === 'approved' && req.approvedPlanName && (
-                                <div className="text-[10px] font-black text-emerald-700 mt-0.5">✓ مفعّلة: {req.approvedPlanName}</div>
+                            <td className="px-4 py-3">
+                              {matchedTen ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <select
+                                    value={liveSub.planId || 'basic'}
+                                    onChange={(e) => handleChangePlan(matchedTen, e.target.value)}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold text-xs outline-none focus:border-blue-500"
+                                  >
+                                    {plans.map((p) => (
+                                      <option key={p.id} value={p.id}>
+                                        {p.nameAr}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <select
+                                    value={liveSub.billingCycle || 'monthly'}
+                                    onChange={(e) =>
+                                      adminUpdateTenantSubscription(matchedTen.id, { billingCycle: e.target.value })
+                                    }
+                                    className={`px-2 py-1.5 rounded-lg border text-[11px] font-extrabold outline-none cursor-pointer ${
+                                      liveSub.billingCycle === 'annual'
+                                        ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                                        : 'bg-blue-50 border-blue-200 text-blue-700'
+                                    }`}
+                                  >
+                                    <option value="monthly">{t('شهري', 'Monthly')}</option>
+                                    <option value="annual">{t('سنوي', 'Annual')}</option>
+                                  </select>
+                                </div>
+                              ) : (
+                                <span className="font-bold text-slate-600">{liveTenantPlan}</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              {matchedTen ? (
+                                renderPlanTypeBadge(liveSub, isLiveExpired, hasApprovedForTen, liveTenantPlan)
+                              ) : (
+                                <span className="text-[11px] font-bold text-slate-500">{req.currentPlanName || '—'}</span>
                               )}
                             </td>
                             <td className="px-4 py-3 text-slate-600">
+                              <div className="font-bold text-blue-700 mb-0.5">
+                                {reqPlanLabel} ({req.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
+                              </div>
                               <div className="font-bold text-slate-800">
                                 {req.country ? `${req.country} — ` : ''}{req.paymentMethod || 'تحويل محلي'}
                               </div>
