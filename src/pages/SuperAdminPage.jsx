@@ -355,6 +355,7 @@ export function SuperAdminPage() {
                 <tr>
                   <th className="px-4 py-3 text-start">{t('المنشأة والمالك', 'Business & Owner')}</th>
                   <th className="px-4 py-3 text-start">{t('الباقة ونظام الاشتراك', 'Plan & Billing Cycle')}</th>
+                  <th className="px-4 py-3 text-center">{t('الاشتراك بالباقة', 'Plan Subscription')}</th>
                   <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
                   <th className="px-4 py-3 text-center">{t('تاريخ الانتهاء', 'Expires')}</th>
                   <th className="px-4 py-3 text-center">{t('التحكم السريع', 'Quick Actions')}</th>
@@ -367,6 +368,15 @@ export function SuperAdminPage() {
                     sub.status !== 'suspended' &&
                     (sub.status === 'expired' ||
                       (sub.endDate && new Date(`${sub.endDate}T23:59:59`).getTime() < Date.now()));
+                  const matchedPlanObj = plans.find((p) => p.id === sub.planId);
+                  const activePlanLabel = matchedPlanObj?.nameAr || sub.planName || 'الأساسية';
+                  const hasApprovedReq = subscriptionRequests.some(
+                    (r) =>
+                      r.status === 'approved' &&
+                      (r.tenantId === ten.id ||
+                        (ten.email && r.email && r.email.toLowerCase() === ten.email.toLowerCase()))
+                  );
+                  const isSubscribed = sub.status === 'active' && !isTenantExpired;
                   return (
                     <tr key={ten.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
@@ -403,6 +413,36 @@ export function SuperAdminPage() {
                             <option value="annual">{t('سنوي', 'Annual')}</option>
                           </select>
                         </div>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {isSubscribed ? (
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-black shadow-2xs">
+                              <CheckCircle2 className="w-3 h-3" />
+                              {t('مشترك بالباقة', 'Subscribed')}
+                            </span>
+                            <span className="text-[10px] font-extrabold text-emerald-700">
+                              {activePlanLabel} ({sub.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
+                            </span>
+                            {(sub.convertedFromTrial || hasApprovedReq) && (
+                              <span className="px-2 py-0.2 rounded bg-blue-50 text-blue-700 text-[9px] font-black">
+                                {t('✓ مفعّل من طلب اشتراك', '✓ Via Upgrade Request')}
+                              </span>
+                            )}
+                          </div>
+                        ) : sub.status === 'trial' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+                            {t('تجريبي (غير مشترك)', 'Trial Only')}
+                          </span>
+                        ) : sub.status === 'suspended' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 text-[11px] font-bold">
+                            {t('اشتراك موقوف', 'Suspended')}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">
+                            {t('غير مجدّد / منتهي', 'Not Active')}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span

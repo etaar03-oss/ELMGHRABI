@@ -1179,6 +1179,7 @@ export function AppProvider({ children }) {
       allTenants.find((x) => req.email && x.email && x.email.toLowerCase() === req.email.toLowerCase()) ||
       allTenants.find((x) => req.businessName && x.businessName === req.businessName);
     const targetTenantId = fallbackTenant?.id || req.tenantId;
+    const wasTrial = fallbackTenant?.subscription?.status === 'trial';
 
     await adminUpdateTenantSubscription(targetTenantId, {
       planId: matchedPlan.id,
@@ -1194,6 +1195,9 @@ export function AppProvider({ children }) {
       allowedModules: Array.isArray(matchedPlan.allowedModules) ? matchedPlan.allowedModules : [],
       suspendReason: '',
       activatedAt: new Date().toISOString(),
+      convertedFromTrial: Boolean(wasTrial || fallbackTenant?.subscription?.convertedFromTrial),
+      subscribedVia: 'upgrade_request',
+      approvedRequestId: req.id,
     });
 
     const reqPatch = {
