@@ -76,7 +76,33 @@ export function StoreDashboardPage({ onSelectTab }) {
   const canDeleteOrder = hasPermission('sell.delete');
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const [tab, setTab] = useState('orders');
+  const [tab, setTab] = useState(() => {
+    try {
+      const target = localStorage.getItem('elmghrabi_store_initial_tab');
+      if (target) {
+        localStorage.removeItem('elmghrabi_store_initial_tab');
+        return target;
+      }
+    } catch {
+      // ignore
+    }
+    return 'orders';
+  });
+
+  useEffect(() => {
+    const onSwitchStoreTab = (e) => {
+      if (e?.detail) {
+        try {
+          localStorage.removeItem('elmghrabi_store_initial_tab');
+        } catch {
+          // ignore
+        }
+        setTab(e.detail);
+      }
+    };
+    window.addEventListener('elmghrabi-store-tab', onSwitchStoreTab);
+    return () => window.removeEventListener('elmghrabi-store-tab', onSwitchStoreTab);
+  }, []);
 
   // Store ID & Live Public Store URL
   const storeId = (user?.businessId || user?.uid || 'elmghrabi-main').replace(/[^a-zA-Z0-9_-]/g, '');

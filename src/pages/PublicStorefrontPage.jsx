@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Mail,
   Send,
+  Bell,
 } from 'lucide-react';
 import { db } from '../firebase';
 
@@ -72,6 +73,7 @@ export function PublicStorefrontPage({ storeId }) {
   const [contactTab, setContactTab] = useState('send'); // 'send' | 'history'
   const [contactForm, setContactForm] = useState({ name: '', phone: '', email: '', subject: '', message: '' });
   const [sentMsgCard, setSentMsgCard] = useState(null);
+  const [bellOpen, setBellOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -377,6 +379,21 @@ export function PublicStorefrontPage({ storeId }) {
     return 0;
   };
 
+  // Merge customer's contact messages with live merchant replies for Storefront Bell
+  const serverTrackedMsgs = Array.isArray(storeData.trackedMessages) ? storeData.trackedMessages : [];
+  const storefrontMsgMap = new Map();
+  myMsgs.forEach((m) => storefrontMsgMap.set(m.id, m));
+  serverTrackedMsgs.forEach((m) => {
+    if (storefrontMsgMap.has(m.id)) storefrontMsgMap.set(m.id, m);
+  });
+  const customerMergedMsgs = Array.from(storefrontMsgMap.values());
+  const customerMsgUpdates = customerMergedMsgs.filter((m) => m.replyNote || m.status === 'تم الرد' || m.status === 'قيد المتابعة');
+  const customerOrderUpdates = myOrders.map((o) => mergedTrackedMap.get(String(o.orderNo || '').toUpperCase()) || o);
+  const storefrontBellCount =
+    customerMsgUpdates.length +
+    customerOrderUpdates.length +
+    (storeData.theme?.announcementBar ? 1 : 0);
+
   return (
     <div className="min-h-screen bg-[#f4f7fa] text-slate-900 pb-24" dir="rtl">
       {storeData.theme?.announcementBar && (
@@ -401,6 +418,18 @@ export function PublicStorefrontPage({ storeId }) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setBellOpen(true)}
+              className="relative p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white backdrop-blur-xs cursor-pointer"
+              title="الإشعارات وردود المتجر"
+            >
+              <Bell className="w-4 h-4" />
+              {storefrontBellCount > 0 && (
+                <span className="min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center absolute -top-1 -end-1">
+                  {storefrontBellCount > 9 ? '9+' : storefrontBellCount}
+                </span>
+              )}
+            </button>
             <button
               onClick={() => setContactOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black backdrop-blur-xs cursor-pointer"
@@ -988,6 +1017,108 @@ export function PublicStorefrontPage({ storeId }) {
           </div>
         );
       })()}
+      {/* Customer Bell Notifications Modal inside Storefront */}
+      {bellOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden text-xs">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between text-white" style={{ background: `linear-gradient(135deg, ${accentCol}, ${primaryCol})` }}>
+              <div className="font-black text-base flex items-center gap-2">
+                <Bell className="w-5 h-5" />
+                إشعارات وتحديثات المتجر
+              </div>
+              <button onClick={() => setBellOpen(false)} className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {storeData.theme?.announcementBar && (
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 font-bold">
+                  📢 {storeData.theme.announcementBar}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="font-black text-slate-500 text-[11px] flex items-center justify-between">
+                  <span>ردود المتجر على رسائلك ({customerMergedMsgs.length})</span>
+                  <button
+                    onClick={() => {
+                      setBellOpen(false);
+                      setContactTab('history');
+                      setContactOpen(true);
+                    }}
+                    className="text-blue-600 hover:underline font-extrabold cursor-pointer"
+                  >
+                    رسائل التواصل
+                  </button>
+                </div>
+                {customerMergedMsgs.length === 0 ? (
+                  <div className="p-3 rounded-xl bg-slate-50 text-slate-400 text-center">لا توجد رسائل تواصل مرسلة بعد</div>
+                ) : (
+                  customerMergedMsgs.slice(0, 4).map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => {
+                        setBellOpen(false);
+                        setContactTab('history');
+                        setContactOpen(true);
+                      }}
+                      className="w-full text-start p-3 rounded-xl border border-slate-200 hover:bg-blue-50/50 space-y-1 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black text-slate-900">{m.subject}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                          m.status === 'تم الرد' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {m.status || 'جديد'}
+                        </span>
+                      </div>
+                      {m.replyNote && <div className="text-emerald-700 font-bold">✓ الرد: {m.replyNote}</div>}
+                    </button>
+                  ))
+                )}
+              </div>
+
+              <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                <div className="font-black text-slate-500 text-[11px] flex items-center justify-between">
+                  <span>تحديثات طلباتك ({customerOrderUpdates.length})</span>
+                  <button
+                    onClick={() => {
+                      setBellOpen(false);
+                      setTrackOpen(true);
+                    }}
+                    className="text-blue-600 hover:underline font-extrabold cursor-pointer"
+                  >
+                    تتبع الطلبات
+                  </button>
+                </div>
+                {customerOrderUpdates.length === 0 ? (
+                  <div className="p-3 rounded-xl bg-slate-50 text-slate-400 text-center">لا توجد طلبات مسجلة حالياً</div>
+                ) : (
+                  customerOrderUpdates.slice(0, 4).map((ord) => (
+                    <button
+                      key={ord.orderNo}
+                      onClick={() => {
+                        setBellOpen(false);
+                        setTrackQuery(ord.orderNo);
+                        setTrackOpen(true);
+                      }}
+                      className="w-full text-start p-3 rounded-xl border border-slate-200 hover:bg-emerald-50/50 flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <div>
+                        <div className="font-mono font-black text-blue-700">{ord.orderNo}</div>
+                        {ord.driver && <div className="text-[10px] text-slate-500">المندوب: {ord.driver}</div>}
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 font-black text-[10px]">
+                        {ord.status || 'تم الطلب'}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

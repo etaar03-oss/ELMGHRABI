@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Home,
   LayoutGrid,
@@ -37,6 +37,9 @@ import {
   Clock,
   Wrench,
   PlusCircle,
+  Mail,
+  ShoppingBag,
+  CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -53,6 +56,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     plans,
     invoices,
     expenses,
+    addonData,
     subscriptionRequests,
     globalAnnouncement,
     saveAddonRecord,
@@ -76,9 +80,59 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const [showClockModal, setShowClockModal] = useState(false);
   const [clockNote, setClockNote] = useState('');
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showBellMenu, setShowBellMenu] = useState(false);
+  const bellWrapRef = useRef(null);
   const [showProfitModal, setShowProfitModal] = useState(false);
 
   const pendingReqCount = subscriptionRequests.filter((r) => r.status === 'pending').length;
+  const storeMessages = useMemo(() => addonData?.store_messages || [], [addonData?.store_messages]);
+  const storeOrders = useMemo(() => addonData?.store_orders || [], [addonData?.store_orders]);
+  const unreadStoreMsgs = useMemo(
+    () => storeMessages.filter((m) => (m.status || 'جديد') === 'جديد'),
+    [storeMessages]
+  );
+  const newStoreOrders = useMemo(
+    () => storeOrders.filter((o) => (o.status || 'تم الطلب') === 'تم الطلب'),
+    [storeOrders]
+  );
+  const customerSubNotifs = useMemo(
+    () => (isSuperAdmin ? [] : subscriptionRequests.filter((r) => r.status === 'approved' || r.status === 'rejected')),
+    [isSuperAdmin, subscriptionRequests]
+  );
+  const totalBellCount =
+    unreadStoreMsgs.length +
+    newStoreOrders.length +
+    (isSuperAdmin ? pendingReqCount : customerSubNotifs.length + (globalAnnouncement ? 1 : 0));
+
+  useEffect(() => {
+    if (!showBellMenu) return undefined;
+    const onPointerDown = (e) => {
+      if (bellWrapRef.current?.contains(e.target)) return;
+      setShowBellMenu(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowBellMenu(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showBellMenu]);
+
+  const openStoreSection = (subTab) => {
+    setShowBellMenu(false);
+    try {
+      localStorage.setItem('elmghrabi_store_initial_tab', subTab);
+    } catch {
+      // ignore
+    }
+    onSelectTab('addon-ecommerce');
+    window.dispatchEvent(new CustomEvent('elmghrabi-store-tab', { detail: subTab }));
+  };
 
   const todayStr = new Date().toLocaleDateString('en-GB').replace(/\//g, '-');
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -838,16 +892,175 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               <span>{t('الدعم الفني', 'Support')}</span>
             </a>
 
-            {/* Bell */}
-            <button
-              onClick={() => onSelectTab(isSuperAdmin ? 'superadmin' : 'subscription')}
-              className="relative p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
-            >
-              <Bell className="w-4 h-4" />
-              {pendingReqCount > 0 && isSuperAdmin && (
-                <span className="w-2 h-2 rounded-full bg-rose-400 absolute top-1 end-1" />
+            {/* Bell Notifications Center (Store Messages, Store Orders & Subscription Updates) */}
+            <div className="relative" ref={bellWrapRef}>
+              <button
+                onClick={() => {
+                  setShowBellMenu((p) => !p);
+                  setShowUserMenu(false);
+                  setShowQuickCreate(false);
+                  setShowSyncApps(false);
+                  setShowCalHelp(false);
+                }}
+                className="relative p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+                title={t('الإشعارات ورسائل المتجر', 'Notifications & Store Messages')}
+              >
+                <Bell className="w-4 h-4" />
+                {totalBellCount > 0 && (
+                  <span className="min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center absolute -top-0.5 -end-0.5 shadow-xs">
+                    {totalBellCount > 9 ? '9+' : totalBellCount}
+                  </span>
+                )}
+              </button>
+
+              {showBellMenu && (
+                <div className="absolute top-11 end-0 w-80 max-w-[calc(100vw-24px)] bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50 text-xs">
+                  <div className="px-4 py-3 gradient-brand-rtl text-white flex items-center justify-between">
+                    <div className="font-black flex items-center gap-1.5">
+                      <Bell className="w-4 h-4" />
+                      {t('مركز الإشعارات ورسائل المتجر', 'Notifications & Store Messages')}
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-black">
+                      {totalBellCount}
+                    </span>
+                  </div>
+
+                  <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+                    {/* 1. Store Contact Messages */}
+                    <div className="p-2.5 space-y-1.5">
+                      <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">
+                        <span className="flex items-center gap-1">
+                          <Mail className="w-3.5 h-3.5 text-blue-600" />
+                          {t('رسائل تواصل المتجر', 'Store Messages')}
+                        </span>
+                        <button
+                          onClick={() => openStoreSection('messages')}
+                          className="text-blue-600 hover:underline font-extrabold cursor-pointer"
+                        >
+                          {t('فتح الكل', 'View all')} ({storeMessages.length})
+                        </button>
+                      </div>
+                      {storeMessages.length === 0 ? (
+                        <div className="px-2 py-2 text-[11px] text-slate-400 text-center">
+                          {t('لا توجد رسائل متجر واردة حالياً', 'No store messages yet')}
+                        </div>
+                      ) : (
+                        storeMessages.slice(0, 4).map((m) => (
+                          <button
+                            key={m.id}
+                            onClick={() => openStoreSection('messages')}
+                            className="w-full text-start p-2 rounded-xl hover:bg-blue-50/70 flex items-start gap-2 transition cursor-pointer"
+                          >
+                            <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${(m.status || 'جديد') === 'جديد' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-black text-slate-900 truncate">{m.name}</span>
+                                <span className="text-[10px] font-mono text-slate-400 shrink-0">{m.date}</span>
+                              </div>
+                              <div className="text-[11px] font-bold text-blue-700 truncate">{m.subject}</div>
+                              {m.message && <div className="text-[10px] text-slate-500 truncate">{m.message}</div>}
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+
+                    {/* 2. New Store Orders */}
+                    {newStoreOrders.length > 0 && (
+                      <div className="p-2.5 space-y-1.5">
+                        <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">
+                          <span className="flex items-center gap-1">
+                            <ShoppingBag className="w-3.5 h-3.5 text-emerald-600" />
+                            {t('طلبات متجر جديدة', 'New Store Orders')} ({newStoreOrders.length})
+                          </span>
+                          <button
+                            onClick={() => openStoreSection('orders')}
+                            className="text-emerald-600 hover:underline font-extrabold cursor-pointer"
+                          >
+                            {t('الطلبات', 'Orders')}
+                          </button>
+                        </div>
+                        {newStoreOrders.slice(0, 3).map((ord) => (
+                          <button
+                            key={ord.id}
+                            onClick={() => openStoreSection('orders')}
+                            className="w-full text-start p-2 rounded-xl hover:bg-emerald-50/70 flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-black text-slate-900 truncate">{ord.customerName}</div>
+                              <div className="text-[10px] font-mono text-blue-700">{ord.orderNo}</div>
+                            </div>
+                            <span className="font-black text-emerald-700 shrink-0">{formatMoney(ord.total || 0)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* 3. Admin Upgrade Requests OR Customer Subscription Updates */}
+                    {isSuperAdmin ? (
+                      pendingReqCount > 0 && (
+                        <div className="p-2.5">
+                          <button
+                            onClick={() => {
+                              setShowBellMenu(false);
+                              onSelectTab('superadmin');
+                            }}
+                            className="w-full p-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 flex items-center justify-between text-amber-900 font-extrabold cursor-pointer"
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <ShieldCheck className="w-4 h-4 text-amber-600" />
+                              {t(`يوجد ${pendingReqCount} طلب ترقية بانتظار التفعيل`, `${pendingReqCount} pending upgrade requests`)}
+                            </span>
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )
+                    ) : (
+                      <div className="p-2.5 space-y-1.5">
+                        <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">
+                          <span className="flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            {t('حالة باقتك والاشتراك', 'Plan & Subscription')}
+                          </span>
+                          <button
+                            onClick={() => {
+                              setShowBellMenu(false);
+                              onSelectTab('subscription');
+                            }}
+                            className="text-blue-600 hover:underline font-extrabold cursor-pointer"
+                          >
+                            {t('تفاصيل الباقة', 'Details')}
+                          </button>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setShowBellMenu(false);
+                            onSelectTab('subscription');
+                          }}
+                          className="w-full text-start p-2 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/70 border border-emerald-200 cursor-pointer"
+                        >
+                          <div className="font-black text-emerald-900">
+                            {activePlanObj?.nameAr || settings.subscription?.planName || 'الخطة الحالية'} (
+                            {settings.subscription?.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
+                          </div>
+                          <div className="text-[10px] text-emerald-700 font-bold mt-0.5">
+                            {settings.subscription?.status === 'active'
+                              ? t('الاشتراك نشط ومفعّل', 'Subscription Active')
+                              : t('اضغط لعرض التفاصيل أو الترقية', 'Click to view or upgrade')}
+                          </div>
+                        </button>
+                        {globalAnnouncement && (
+                          <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-start gap-1.5">
+                            <Megaphone className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                            <span>{globalAnnouncement}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
-            </button>
+            </div>
 
             {/* User Profile Menu */}
             <div className="relative">
