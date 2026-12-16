@@ -4,7 +4,13 @@ import { BrandLogo } from './BrandLogo';
 import { QrCodeSvg } from './QrCodeSvg';
 import { useApp } from '../context/AppContext';
 
-export function printThermalHtml({ invoice, settings, paperWidth = '80mm', formatMoney }) {
+export function printThermalHtml({
+  invoice,
+  settings,
+  paperWidth = '80mm',
+  formatMoney,
+  installmentPlan = null,
+}) {
   const is58 = paperWidth === '58mm';
   const isA4 = paperWidth === 'A4';
   const pageCss = isA4
@@ -12,6 +18,24 @@ export function printThermalHtml({ invoice, settings, paperWidth = '80mm', forma
     : `@page { size: ${paperWidth} auto; margin: 0mm; }`;
   const bodyWidth = isA4 ? '100%' : is58 ? '54mm' : '76mm';
   const fontSize = isA4 ? '13px' : is58 ? '10px' : '11.5px';
+
+  const totalNum = Number(invoice.total || 0);
+  const paidNum = Number(invoice.paidAmount ?? totalNum);
+  const remainingNum = Math.max(0, Math.round((totalNum - paidNum) * 100) / 100);
+  const isInstallment =
+    invoice.paymentMethod === 'بالتقسيط' || Boolean(installmentPlan);
+  const isCredit =
+    invoice.paymentMethod === 'آجل' ||
+    invoice.status === 'unpaid' ||
+    invoice.status === 'partial' ||
+    remainingNum > 0;
+  const paymentStatusLabel = isInstallment
+    ? 'بالتقسيط'
+    : remainingNum <= 0
+    ? 'مدفوعة بالكامل'
+    : paidNum > 0
+    ? 'آجل (مدفوع جزئياً)'
+    : 'آجل بالكامل';
 
   const itemsRows = (invoice.items || [])
     .map(
@@ -71,7 +95,8 @@ export function printThermalHtml({ invoice, settings, paperWidth = '80mm', forma
   <div class="row"><span>رقم الفاتورة:</span><span class="bold">${invoice.invoiceNumber}</span></div>
   <div class="row"><span>التاريخ:</span><span>${invoice.date}</span></div>
   <div class="row"><span>العميل:</span><span class="bold">${invoice.customerName || 'عميل نقدي'}</span></div>
-  <div class="row"><span>طريقة الدفع:</span><span>${invoice.paymentMethod || 'نقدي'}</span></div>
+  <div class="row"><span>طريقة الدفع:</span><span class="bold">${invoice.paymentMethod || 'نقدي'}</span></div>
+  <div class="row"><span>حالة السداد:</span><span class="bold">${paymentStatusLabel}</span></div>
 
   <div class="divider"></div>
 
@@ -93,15 +118,23 @@ export function printThermalHtml({ invoice, settings, paperWidth = '80mm', forma
   ${Number(invoice.shipping) > 0 ? `<div class="row"><span>الشحن والتوصيل:</span><span>${formatMoney(invoice.shipping)}</span></div>` : ''}
   <div class="row"><span>الضريبة (${settings.vatRate || 0}%):</span><span>${formatMoney(invoice.vatAmount)}</span></div>
   <div class="divider"></div>
-  <div class="row grand"><span>الإجمالي النهائي:</span><span>${formatMoney(invoice.total)}</span></div>
-  <div class="row"><span>المدفوع:</span><span>${formatMoney(invoice.paidAmount ?? invoice.total)}</span></div>
-  ${
-    Number(invoice.total) - Number(invoice.paidAmount ?? invoice.total) > 0
-      ? `<div class="row bold"><span>المتبقي:</span><span>${formatMoney(
-          Number(invoice.total) - Number(invoice.paidAmount ?? invoice.total)
-        )}</span></div>`
-      : ''
-  }
+  <div class="row grand"><span>إجمالي الفاتورة:</span><span>${formatMoney(totalNum)}</span></div>
+  <div style="border:1px solid #000;border-radius:4px;padding:4px 6px;margin:4px 0;">
+    <div class="row bold"><span>${isInstallment ? 'المقدم المدفوع:' : 'المبلغ المدفوع:'}</span><span>${formatMoney(paidNum)}</span></div>
+    ${
+      isCredit || isInstallment || remainingNum > 0
+        ? `<div class="row bold" style="font-size:${isA4 ? '14px' : is58 ? '11.5px' : '13px'};"><span>المبلغ المتبقي (${isInstallment ? 'تقسيط' : 'آجل'}):</span><span>${formatMoney(remainingNum)}</span></div>`
+        : ''
+    }
+    ${
+      installmentPlan
+        ? `<div class="divider"></div>
+           <div class="row"><span>عدد الأقساط:</span><span class="bold">${installmentPlan.months} شهر</span></div>
+           <div class="row"><span>القسط الشهري:</span><span class="bold">${formatMoney(installmentPlan.monthlyAmount)}</span></div>
+           <div class="row"><span>إجمالي الممول:</span><span class="bold">${formatMoney(installmentPlan.financedAmount)}</span></div>`
+        : ''
+    }
+  </div>
 
   <div class="divider"></div>
   <div class="qr-box">
@@ -137,12 +170,32 @@ export function printThermalHtml({ invoice, settings, paperWidth = '80mm', forma
 }
 
 export function InvoiceReceiptModal({ invoice, onClose }) {
-  const { settings, formatMoney, t } = useApp();
+  const { settings, installments, formatMoney, t } = useApp();
   const [paperWidth, setPaperWidth] = useState(
     () => localStorage.getItem('elmghrabi_paper_width') || settings.thermalPaperWidth || '80mm'
   );
 
   if (!invoice) return null;
+
+  const totalNum = Number(invoice.total || 0);
+  const paidNum = Number(invoice.paidAmount ?? totalNum);
+  const remainingNum = Math.max(0, Math.round((totalNum - paidNum) * 100) / 100);
+  const matchedPlan = (installments || []).find(
+    (p) => p.invoiceNumber && p.invoiceNumber === invoice.invoiceNumber
+  );
+  const isInstallment = invoice.paymentMethod === 'بالتقسيط' || Boolean(matchedPlan);
+  const isCredit =
+    invoice.paymentMethod === 'آجل' ||
+    invoice.status === 'unpaid' ||
+    invoice.status === 'partial' ||
+    remainingNum > 0;
+  const paymentStatusLabel = isInstallment
+    ? t('بالتقسيط', 'Installments')
+    : remainingNum <= 0
+    ? t('مدفوعة بالكامل', 'Fully Paid')
+    : paidNum > 0
+    ? t('آجل (مدفوع جزئياً)', 'Partial Credit')
+    : t('آجل بالكامل', 'Full Credit');
 
   const qrPayload = `SELLER:${settings.businessName}|VAT:${settings.taxNumber}|INV:${invoice.invoiceNumber}|DATE:${invoice.date}|TOTAL:${invoice.total}|TAX:${invoice.vatAmount}`;
 
@@ -152,7 +205,13 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
   };
 
   const handleThermalPrint = () => {
-    printThermalHtml({ invoice, settings, paperWidth, formatMoney });
+    printThermalHtml({
+      invoice,
+      settings,
+      paperWidth,
+      formatMoney,
+      installmentPlan: matchedPlan || null,
+    });
   };
 
   return (
@@ -228,6 +287,20 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
                 <span className="text-slate-500">{t('الدفع:', 'Method:')}</span>
                 <span className="font-bold">{invoice.paymentMethod}</span>
               </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">{t('حالة السداد:', 'Status:')}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                    isInstallment
+                      ? 'bg-indigo-100 text-indigo-700'
+                      : remainingNum > 0
+                      ? 'bg-rose-100 text-rose-700'
+                      : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  {paymentStatusLabel}
+                </span>
+              </div>
             </div>
 
             <table className="w-full text-[11px] border-t border-dashed border-slate-300">
@@ -260,13 +333,57 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
                   <span>- {formatMoney(invoice.discount)}</span>
                 </div>
               )}
+              {Number(invoice.shipping) > 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>{t('الشحن والتوصيل', 'Shipping')}</span>
+                  <span>{formatMoney(invoice.shipping)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-slate-600">
                 <span>{t('الضريبة', 'VAT')} ({settings.vatRate}%)</span>
                 <span>{formatMoney(invoice.vatAmount)}</span>
               </div>
               <div className="flex justify-between text-sm font-black text-slate-900 pt-1.5 border-t border-slate-200">
-                <span>{t('الإجمالي النهائي', 'Grand Total')}</span>
-                <span className="text-blue-600">{formatMoney(invoice.total)}</span>
+                <span>{t('إجمالي الفاتورة', 'Invoice Total')}</span>
+                <span className="text-blue-600">{formatMoney(totalNum)}</span>
+              </div>
+
+              {/* Detailed Payment Breakdown Box (Always shows Paid & Remaining for Credit / Installment) */}
+              <div
+                className={`mt-2 p-2.5 rounded-xl border space-y-1 ${
+                  isCredit || isInstallment
+                    ? 'bg-amber-50/70 border-amber-200'
+                    : 'bg-emerald-50/60 border-emerald-200'
+                }`}
+              >
+                <div className="flex justify-between font-extrabold text-emerald-700">
+                  <span>{isInstallment ? t('المقدم المدفوع:', 'Down Payment:') : t('المبلغ المدفوع:', 'Paid Amount:')}</span>
+                  <span>{formatMoney(paidNum)}</span>
+                </div>
+                {(isCredit || isInstallment || remainingNum > 0) && (
+                  <div className="flex justify-between font-black text-rose-600 text-xs pt-1 border-t border-amber-200/70">
+                    <span>
+                      {isInstallment ? t('المتبقي للتقسيط:', 'Remaining (Installments):') : t('المبلغ المتبقي (آجل):', 'Remaining (Credit):')}
+                    </span>
+                    <span>{formatMoney(remainingNum)}</span>
+                  </div>
+                )}
+                {matchedPlan && (
+                  <div className="pt-1.5 mt-1 border-t border-dashed border-amber-300 space-y-0.5 text-[10px] text-indigo-900 font-bold">
+                    <div className="flex justify-between">
+                      <span>{t('عدد الأقساط:', 'Months:')}</span>
+                      <span>{matchedPlan.months} {t('شهور', 'mo')}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>{t('قيمة القسط الشهري:', 'Monthly Installment:')}</span>
+                      <span className="font-black">{formatMoney(matchedPlan.monthlyAmount)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>{t('الإجمالي المموّل:', 'Total Financed:')}</span>
+                      <span className="font-black">{formatMoney(matchedPlan.financedAmount)}</span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
