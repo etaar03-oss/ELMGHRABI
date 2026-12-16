@@ -235,6 +235,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               { id: 'payments-report', label: t('تقرير المقبوضات', 'Receipts Report') },
               { id: 'customer-groups', label: t('تقرير مجموعات العملاء', 'Customer Groups Report') },
               { id: 'tax-report', label: t('تقرير وملخص الضريبة', 'Tax Summary Report') },
+              { id: 'audit-report', label: t('تقرير الموظفين والقبض والصرف والجرد', 'Staff, Cash & Audit Report') },
               { id: 'activity-log', label: t('سجل نشاطات الموظفين', 'Activity Log') },
             ],
           },

@@ -27,6 +27,8 @@ export function ManagementSuitePage({ mode }) {
     contacts,
     roles,
     staffMembers,
+    addonData,
+    user,
     settings,
     saveCheck,
     removeCheck,
@@ -994,19 +996,134 @@ export function ManagementSuitePage({ mode }) {
   }
 
   // =========================================================================
-  // 12. /reports/activity-log — سجل نشاطات الموظفين (Exact 5 Columns)
+  // 12. /reports/activity-log — سجل نشاطات الموظفين والمستخدمين (مع الطباعة والتصدير)
   // =========================================================================
+  const actorLabel = user?.displayName || user?.email || 'admin';
   const logs = [
-    ...invoices.map((i) => ({ date: i.date, subject: 'مبيعات', action: 'إصدار فاتورة', by: 'admin', note: `${i.invoiceNumber} — ${i.customerName} (${formatMoney(i.total)})` })),
-    ...purchases.map((p) => ({ date: p.date, subject: 'مشتريات', action: 'تسجيل شراء', by: 'admin', note: `${p.reference} — ${p.supplierName}` })),
-    ...expenses.map((e) => ({ date: e.date, subject: 'مصاريف', action: 'إضافة مصروف', by: 'admin', note: `${e.category}: ${e.description}` })),
-  ];
+    ...invoices.map((i) => ({
+      date: i.date,
+      subject: 'مبيعات',
+      action: 'إصدار فاتورة',
+      by: i.commissionAgent || actorLabel,
+      note: `${i.invoiceNumber} — ${i.customerName} (الإجمالي: ${formatMoney(i.total)} / المدفوع: ${formatMoney(i.paidAmount)})`,
+    })),
+    ...purchases.map((p) => ({
+      date: p.date,
+      subject: 'مشتريات',
+      action: 'تسجيل شراء',
+      by: actorLabel,
+      note: `${p.reference || p.id} — ${p.supplierName || 'مورد'} (${formatMoney(p.total)})`,
+    })),
+    ...expenses.map((e) => ({
+      date: e.date,
+      subject: 'مصاريف',
+      action: 'صرف مصروف',
+      by: actorLabel,
+      note: `${e.category}: ${e.description} (${formatMoney(e.amount)})`,
+    })),
+    ...((addonData?.hr_payroll || []).map((p) => ({
+      date: p.paidDate,
+      subject: 'رواتب وقبض',
+      action: 'صرف راتب موظف',
+      by: actorLabel,
+      note: `موظف: ${p.employeeName} — شهر ${p.month} (${formatMoney(p.netPaid)})`,
+    }))),
+    ...((addonData?.hr_advances || []).map((a) => ({
+      date: a.date,
+      subject: 'سلف الموظفين',
+      action: 'صرف سلفة',
+      by: actorLabel,
+      note: `موظف: ${a.employeeName} (${formatMoney(a.amount)}) ${a.note ? `— ${a.note}` : ''}`,
+    }))),
+    ...((addonData?.hr_attendance || []).map((a) => ({
+      date: a.date,
+      subject: 'حضور وانصراف',
+      action: a.status === 'absent' ? 'غياب' : a.status === 'late' ? 'تأخير' : 'حضور',
+      by: a.employeeName,
+      note: `دخول: ${a.checkIn || '—'} / انصراف: ${a.checkOut || '—'} (${a.hours || 0} ساعة)`,
+    }))),
+    ...((addonData?.bookings || [])
+      .filter((b) => b.id !== 'bookings-module-settings')
+      .map((b) => ({
+        date: b.date || b.createdAt,
+        subject: 'الحجوزات',
+        action: 'تسجيل حجز',
+        by: actorLabel,
+        note: `${b.bookingNo} — ${b.customerName} (${formatMoney(b.total)})`,
+      }))),
+  ].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+  const handlePrintActivityLog = () => {
+    const win = window.open('', '_blank', 'width=900,height=780');
+    if (!win) return;
+    const rowsHtml = logs
+      .map(
+        (l, idx) => `<tr>
+          <td style="text-align:center">${idx + 1}</td>
+          <td style="font-family:monospace">${l.date || '—'}</td>
+          <td style="font-weight:bold">${l.subject}</td>
+          <td style="text-align:center">${l.action}</td>
+          <td style="text-align:center">${l.by}</td>
+          <td>${l.note}</td>
+        </tr>`
+      )
+      .join('');
+    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8" />
+      <title>سجل نشاط المستخدمين - ${settings.businessName || 'المغــــــربي كلاود'}</title>
+      <style>
+        body{font-family:Tahoma,Arial,sans-serif;padding:20px;color:#0f172a;font-size:12px}
+        h1{margin:0 0 4px;font-size:19px} .sub{color:#64748b;margin-bottom:14px;font-size:11px}
+        table{width:100%;border-collapse:collapse}
+        th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:right;font-size:11px}
+        th{background:#f1f5f9;font-weight:bold}
+      </style></head><body>
+      <h1>${settings.businessName || 'المغــــــربي كلاود'} — سجل نشاط المستخدمين والموظفين</h1>
+      <div class="sub">إجمالي الحركات: ${logs.length} حركة | تاريخ الطباعة: ${new Date().toLocaleString('ar-EG')}</div>
+      <table>
+        <thead><tr><th>#</th><th>التاريخ</th><th>نوع الموضوع</th><th>الإجراء</th><th>بواسطة</th><th>التفاصيل والملاحظة</th></tr></thead>
+        <tbody>${rowsHtml || '<tr><td colspan="6" style="text-align:center">لا توجد حركات مسجلة</td></tr>'}</tbody>
+      </table>
+      <script>window.onload=()=>setTimeout(()=>window.print(),300);</script></body></html>`);
+    win.document.close();
+  };
+
+  const handleExportActivityCsv = () => {
+    const headers = ['التاريخ', 'نوع الموضوع', 'الإجراء', 'بواسطة', 'التفاصيل'];
+    const rows = logs.map((l) => [l.date || '', `"${l.subject}"`, `"${l.action}"`, `"${l.by}"`, `"${l.note}"`]);
+    const csv = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `ELMGHRABI-Activity-Log-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+  };
+
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
-        <Activity className="w-5 h-5 text-blue-600" />
-        {t('سجل نشاطات الموظفين', 'Staff Activity Log')}
-      </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+          <Activity className="w-5 h-5 text-blue-600" />
+          {t('سجل نشاطات الموظفين والمستخدمين', 'Staff & Users Activity Log')} ({logs.length})
+        </h1>
+        <div className="flex items-center gap-2 no-print">
+          <button
+            type="button"
+            onClick={handleExportActivityCsv}
+            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-extrabold cursor-pointer"
+          >
+            {t('تصدير CSV', 'Export CSV')}
+          </button>
+          <button
+            type="button"
+            onClick={handlePrintActivityLog}
+            className="px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            {t('طباعة سجل نشاط المستخدمين', 'Print Activity Log')}
+          </button>
+        </div>
+      </div>
+
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="bg-slate-50 text-slate-500">
@@ -1019,15 +1136,23 @@ export function ManagementSuitePage({ mode }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {logs.map((l, idx) => (
-              <tr key={idx}>
-                <td className="px-4 py-2.5 font-mono text-slate-500">{l.date}</td>
-                <td className="px-4 py-2.5 font-extrabold text-blue-600">{l.subject}</td>
-                <td className="px-4 py-2.5 text-center"><span className="px-2 py-0.5 rounded bg-slate-100 font-bold">{l.action}</span></td>
-                <td className="px-4 py-2.5 text-center font-mono font-bold">{l.by}</td>
-                <td className="px-4 py-2.5 text-slate-700">{l.note}</td>
+            {logs.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="p-8 text-center text-slate-400 font-bold">
+                  {t('لا توجد نشاطات مسجلة بعد', 'No activity logged yet')}
+                </td>
               </tr>
-            ))}
+            ) : (
+              logs.map((l, idx) => (
+                <tr key={idx} className="hover:bg-slate-50">
+                  <td className="px-4 py-2.5 font-mono text-slate-500">{l.date}</td>
+                  <td className="px-4 py-2.5 font-extrabold text-blue-600">{l.subject}</td>
+                  <td className="px-4 py-2.5 text-center"><span className="px-2 py-0.5 rounded bg-slate-100 font-bold">{l.action}</span></td>
+                  <td className="px-4 py-2.5 text-center font-mono font-bold">{l.by}</td>
+                  <td className="px-4 py-2.5 text-slate-700">{l.note}</td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
