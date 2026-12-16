@@ -597,7 +597,7 @@ export function AppProvider({ children }) {
 
   const upsertItem = async (colName, setter, item) => {
     const id = item.id || `${colName.slice(0, 3)}-${Date.now()}`;
-    const payload = { ...item, id };
+    const payload = JSON.parse(JSON.stringify({ ...item, id }));
     const bizId = activeBusinessId || user?.uid;
     if (authMode === 'firebase' && db && bizId) {
       await setDoc(doc(db, 'businesses', bizId, colName, id), payload, { merge: true });
@@ -962,36 +962,32 @@ export function AppProvider({ children }) {
   const saveAddonRecord = async (moduleKey, record) => {
     const id = record.id || `${moduleKey}-${Date.now()}`;
     const cleanRec = JSON.parse(JSON.stringify({ ...record, id }));
-    let nextArr = [];
-    setAddonData((prev) => {
-      const currArr = Array.isArray(prev[moduleKey]) ? prev[moduleKey] : [];
-      const exists = currArr.some((item) => item.id === id);
-      nextArr = exists
-        ? currArr.map((item) => (item.id === id ? cleanRec : item))
-        : [cleanRec, ...currArr];
-      const merged = { ...prev, [moduleKey]: nextArr };
-      if (authMode !== 'firebase') saveLocal('addonData', merged);
-      return merged;
-    });
+    const currArr = Array.isArray(addonData[moduleKey]) ? addonData[moduleKey] : [];
+    const exists = currArr.some((item) => item.id === id);
+    const nextArr = exists
+      ? currArr.map((item) => (item.id === id ? cleanRec : item))
+      : [cleanRec, ...currArr];
+    const merged = { ...addonData, [moduleKey]: nextArr };
+    setAddonData(merged);
     const bizId = activeBusinessId || user?.uid;
     if (authMode === 'firebase' && db && bizId) {
       await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), { [moduleKey]: nextArr }, { merge: true });
+    } else {
+      saveLocal('addonData', merged);
     }
     return cleanRec;
   };
 
   const removeAddonRecord = async (moduleKey, recordId) => {
-    let nextArr = [];
-    setAddonData((prev) => {
-      const currArr = Array.isArray(prev[moduleKey]) ? prev[moduleKey] : [];
-      nextArr = currArr.filter((item) => item.id !== recordId);
-      const merged = { ...prev, [moduleKey]: nextArr };
-      if (authMode !== 'firebase') saveLocal('addonData', merged);
-      return merged;
-    });
+    const currArr = Array.isArray(addonData[moduleKey]) ? addonData[moduleKey] : [];
+    const nextArr = currArr.filter((item) => item.id !== recordId);
+    const merged = { ...addonData, [moduleKey]: nextArr };
+    setAddonData(merged);
     const bizId = activeBusinessId || user?.uid;
     if (authMode === 'firebase' && db && bizId) {
       await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), { [moduleKey]: nextArr }, { merge: true });
+    } else {
+      saveLocal('addonData', merged);
     }
   };
 

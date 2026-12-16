@@ -289,41 +289,55 @@ export function BookingsPage() {
       showToast(t(`تم تحويل هذا الحجز مسبقاً إلى فاتورة رقم ${bk.invoiceNo}`, `Already converted to ${bk.invoiceNo}`), 'info');
       return;
     }
-    const createdInv = await createInvoice({
-      date: new Date().toISOString().slice(0, 10),
-      customerId: bk.customerId || 'walk-in',
-      customerName: bk.customerName,
-      customerPhone: bk.customerPhone || '',
-      branchName: bk.branch,
-      source: 'bookings_module',
-      bookingNo: bk.bookingNo,
-      orderNo: bk.orderNo,
-      items: (bk.items || []).map((i) => ({
-        productId: i.productId || `srv-${Date.now()}`,
-        name: i.name,
-        qty: Number(i.qty || 1),
-        price: Number(i.price || 0),
-      })),
-      subtotal: Number(bk.total || 0),
-      discount: 0,
-      vatAmount: 0,
-      total: Number(bk.total || 0),
-      paidAmount: Number(bk.total || 0),
-      paymentMethod: 'نقدي',
-      sellNote: `${t('محوّل من حجز رقم', 'Converted from Booking')} ${bk.bookingNo} — ${modSettings.printFooterText}`,
-      status: 'paid',
-    });
+    try {
+      const createdInv = await createInvoice({
+        date: new Date().toISOString().slice(0, 10),
+        customerId: bk.customerId || 'walk-in',
+        customerName: bk.customerName || t('عميل نقدي', 'Walk-In Customer'),
+        customerPhone: bk.customerPhone || '',
+        branchName: bk.branch || settings.branchName || 'الفرع الرئيسي (BL0001)',
+        source: 'bookings_module',
+        bookingNo: bk.bookingNo || '',
+        orderNo: bk.orderNo || '',
+        items: (bk.items || []).map((i) => ({
+          productId: i.productId || `srv-${Date.now()}`,
+          name: i.name || 'خدمة حجز',
+          qty: Number(i.qty || 1),
+          price: Number(i.price || 0),
+        })),
+        subtotal: Number(bk.total || 0),
+        discount: 0,
+        vatAmount: 0,
+        total: Number(bk.total || 0),
+        paidAmount: Number(bk.total || 0),
+        paymentMethod: 'نقدي',
+        sellNote: `${t('محوّل من حجز رقم', 'Converted from Booking')} ${bk.bookingNo || ''} — ${modSettings.printFooterText || ''}`,
+        status: 'paid',
+      });
 
-    await saveAddonRecord('bookings', {
-      ...bk,
-      status: 'invoiced',
-      orderStatus: 'completed',
-      invoiceId: createdInv.id,
-      invoiceNo: createdInv.invoiceNumber,
-      invoicePaymentStatus: 'paid',
-    });
-    setInspectBooking(null);
-    setReceiptInvoice(createdInv);
+      await saveAddonRecord('bookings', {
+        ...bk,
+        status: 'invoiced',
+        orderStatus: 'completed',
+        invoiceId: createdInv.id,
+        invoiceNo: createdInv.invoiceNumber,
+        invoicePaymentStatus: 'paid',
+      });
+      setInspectBooking(null);
+      setReceiptInvoice(createdInv);
+      showToast(
+        t(
+          `تم تحويل الحجز وحفظ الفاتورة ${createdInv.invoiceNumber} في المبيعات وتبويب الفواتير بنجاح!`,
+          `Converted & saved invoice ${createdInv.invoiceNumber}!`
+        )
+      );
+    } catch (err) {
+      console.error('Convert booking to invoice error:', err);
+      showToast(
+        t(`تعذر حفظ الفاتورة: ${err?.message || 'حاول مرة أخرى'}`, `Failed to save invoice`),
+        'error'
+      );
+    }
   };
 
   const printBookingSlip = (bk) => {
@@ -452,8 +466,44 @@ export function BookingsPage() {
   }, [bookings, ordFrom, ordTo, ordSearch]);
 
   const filteredInvoices = useMemo(() => {
-    return bookings.filter((b) => {
-      if (!b.invoiceNo) return false;
+    // Combine bookings with invoiceNo + actual saved invoices from bookings_module (deduplicated)
+    const map = new Map();
+    bookings
+      .filter((b) => Boolean(b.invoiceNo))
+      .forEach((b) => {
+        map.set(b.invoiceNo, {
+          id: b.id,
+          invoiceNo: b.invoiceNo,
+          bookingNo: b.bookingNo || '—',
+          orderNo: b.orderNo || '—',
+          customerId: b.customerId || 'walk-in',
+          customerName: b.customerName,
+          customerPhone: b.customerPhone || '',
+          date: b.date,
+          total: b.total,
+          items: b.items || [],
+        });
+      });
+    (invoices || [])
+      .filter((inv) => inv.source === 'bookings_module' || Boolean(inv.bookingNo))
+      .forEach((inv) => {
+        if (!map.has(inv.invoiceNumber)) {
+          map.set(inv.invoiceNumber, {
+            id: inv.id,
+            invoiceNo: inv.invoiceNumber,
+            bookingNo: inv.bookingNo || '—',
+            orderNo: inv.orderNo || '—',
+            customerId: inv.customerId || 'walk-in',
+            customerName: inv.customerName,
+            customerPhone: inv.customerPhone || '',
+            date: inv.date,
+            total: inv.total,
+            items: inv.items || [],
+          });
+        }
+      });
+
+    return Array.from(map.values()).filter((b) => {
       if (invFrom && (b.date || '') < invFrom) return false;
       if (invTo && (b.date || '') > invTo) return false;
       if (invSearch.trim()) {
@@ -462,7 +512,7 @@ export function BookingsPage() {
       }
       return true;
     });
-  }, [bookings, invFrom, invTo, invSearch]);
+  }, [bookings, invoices, invFrom, invTo, invSearch]);
 
   const exportCsv = (rows, headers, filename) => {
     const csv = '\uFEFF' + [headers, ...rows].map((r) => r.join(',')).join('\n');
