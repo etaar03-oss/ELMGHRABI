@@ -34,6 +34,8 @@ import { EquityPartnersPage } from './pages/EquityPartnersPage';
 import { AccountingSuitePage } from './pages/AccountingSuitePage';
 import { VouchersAndChequesPage } from './pages/VouchersAndChequesPage';
 import { InventoryOpsPage } from './pages/InventoryOpsPage';
+import { UsersManagementSuitePage } from './pages/UsersManagementSuitePage';
+import { AdditionalReportsSuitePage } from './pages/AdditionalReportsSuitePage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
@@ -72,13 +74,23 @@ const ACCOUNTING_TABS = new Set([
 
 const VOUCHERS_CHEQUES_TABS = new Set(['vouchers', 'cheques', 'checks']);
 
-const MANAGEMENT_TABS = new Set([
-  'users',
-  'sales-commission-agents',
-  'equity-partners',
-  'partners',
+const USERS_SUITE_TABS = new Set(['users', 'sales-commission-agents', 'sales-rep-report']);
+
+const ADDITIONAL_REPORTS_TABS = new Set([
+  'stock-report',
+  'stock-adjustment-report',
+  'trending-products',
+  'items-report',
+  'purchase-payments-report',
+  'sell-payments-report',
+  'customer-group-report',
   'tax-report',
   'activity-log',
+]);
+
+const MANAGEMENT_TABS = new Set([
+  'equity-partners',
+  'partners',
 ]);
 
 const SYSTEM_TABS = new Set([
@@ -171,12 +183,17 @@ const PAGE_TITLES = {
   // Reports & Imports
   reports: ['التقارير المالية والمبيعات', 'Reports'],
   'stock-report': ['تقرير المخزون', 'Stock Report'],
+  'stock-adjustment-report': ['تقرير الجرد المخزني', 'Stock Adjustment Report'],
   'trending-products': ['الأصناف الشائعة', 'Trending Products'],
+  'items-report': ['تقرير حركة الأصناف', 'Items Report'],
+  'purchase-payments-report': ['تقرير المدفوعات', 'Purchase Payments Report'],
+  'sell-payments-report': ['تقرير المقبوضات', 'Sell Payments Report'],
+  'customer-group-report': ['تقرير مجموعات العملاء', 'Customer Groups Report'],
+  'tax-report': ['تقرير وملخص الضريبة', 'Tax Summary Report'],
+  'activity-log': ['سجل نشاطات الموظفين', 'Activity Log'],
   'payments-report': ['تقرير المدفوعات والمقبوضات', 'Payments Report'],
   'contacts-report': ['تقرير الموردين والعملاء', 'Contacts Report'],
   'sales-rep-report': ['تقرير مندوبي المبيعات', 'Sales Rep Report'],
-  'tax-report': ['تقرير وملخص الضريبة', 'Tax Summary Report'],
-  'activity-log': ['سجل نشاطات الموظفين', 'Activity Log'],
   'import-sales': ['استيراد المبيعات', 'Import Sales'],
   'import-products': ['استيراد الأصناف', 'Import Products'],
   'import-contacts': ['استيراد العملاء والموردين', 'Import Contacts'],
@@ -316,6 +333,12 @@ function AppRouter() {
     }
     if (OPS_TABS.has(activeTab)) {
       return <OperationsModulesPage mode={activeTab} onSelectTab={guardedSelectTab} />;
+    }
+    if (USERS_SUITE_TABS.has(activeTab)) {
+      return <UsersManagementSuitePage mode={activeTab} onSelectTab={guardedSelectTab} />;
+    }
+    if (ADDITIONAL_REPORTS_TABS.has(activeTab)) {
+      return <AdditionalReportsSuitePage mode={activeTab} onSelectTab={guardedSelectTab} />;
     }
     if (ACCOUNTING_TABS.has(activeTab)) {
       return <AccountingSuitePage mode={activeTab} onSelectTab={guardedSelectTab} />;
