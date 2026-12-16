@@ -114,7 +114,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             children: [
               { id: 'sales-create', label: t('اضافة مبيعات', 'Add Sale') },
               { id: 'sales', label: t('كل المبيعات', 'All Sales') },
-              { id: 'pos-register', label: t('سجل الكاشير', 'POS Register') },
+              { id: 'pos-register', label: t('إدارة وتقرير الشيفتات', 'Shifts & POS Register') },
               { id: 'pos', label: t('الكاشير', 'POS') },
               { id: 'quotations', label: t('عروض الاسعار', 'Quotations') },
               { id: 'sell-return', label: t('مرجع المبيعات', 'Sales Return') },
@@ -200,7 +200,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                 : []),
               { id: 'sales-commission-agents', label: t('مندوبي المبيعات', 'Sales Agents') },
               { id: 'roles', label: t('الادوار والصلاحيات', 'Roles & Permissions') },
-              { id: 'pos-register', label: t('تقرير مناوبة الموظفين', 'Staff Register Report') },
+              { id: 'pos-register', label: t('تقرير حركة الشيفتات والمناوبات', 'Shifts & Staff Register') },
               { id: 'sales-rep-report', label: t('تقرير مندوبي المبيعات', 'Sales Rep Report') },
             ],
           },

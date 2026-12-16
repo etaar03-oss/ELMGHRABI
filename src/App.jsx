@@ -30,6 +30,8 @@ import { BookingsPage } from './pages/BookingsPage';
 import { DigitalMenuPage } from './pages/DigitalMenuPage';
 import { HrPayrollPage } from './pages/HrPayrollPage';
 import { AuditReconciliationReportPage } from './pages/AuditReconciliationReportPage';
+import { EquityPartnersPage } from './pages/EquityPartnersPage';
+import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
 
@@ -106,7 +108,7 @@ const PAGE_TITLES = {
   index: ['الرئيسية', 'Home'],
   dashboard: ['لوحة المتابعة', 'Dashboard'],
   pos: ['الكاشير (POS)', 'POS Cashier'],
-  'pos-register': ['سجل الكاشير', 'POS Register'],
+  'pos-register': ['إدارة وتقرير حركة الشيفتات', 'Shift Management & Z-Report'],
   'sales-create': ['إضافة مبيعات', 'Add Sale'],
   sales: ['كل المبيعات', 'All Sales'],
   quotations: ['عروض الأسعار', 'Quotations'],
@@ -297,12 +299,13 @@ function AppRouter() {
     if (OPS_TABS.has(activeTab)) {
       return <OperationsModulesPage mode={activeTab} onSelectTab={guardedSelectTab} />;
     }
+    if (activeTab === 'equity-partners' || activeTab === 'partners') {
+      return <EquityPartnersPage />;
+    }
     if (MANAGEMENT_TABS.has(activeTab)) {
       const normalized =
         activeTab === 'checks'
           ? 'cheques'
-          : activeTab === 'partners'
-          ? 'equity-partners'
           : activeTab;
       return <ManagementSuitePage mode={normalized} />;
     }
@@ -310,7 +313,7 @@ function AppRouter() {
       return <SystemSuitePage mode={activeTab} />;
     }
     if (activeTab === 'pos-register') {
-      return <AdminFinanceModulesPage mode="pos-register" />;
+      return <ShiftManagementPage />;
     }
     if (EXTENDED_TABS.has(activeTab)) {
       return <ExtendedReportsAndImportsPage mode={activeTab} onSelectTab={guardedSelectTab} />;
