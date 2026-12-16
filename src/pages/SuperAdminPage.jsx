@@ -175,6 +175,8 @@ export function SuperAdminPage() {
       maxPos: Number(plan.maxPos || 1),
       allowedModules: Array.isArray(plan.allowedModules) ? plan.allowedModules : [],
       status: 'active',
+      subscribedVia: 'admin_panel',
+      activatedAt: new Date().toISOString(),
     });
   };
 
@@ -355,7 +357,7 @@ export function SuperAdminPage() {
                 <tr>
                   <th className="px-4 py-3 text-start">{t('المنشأة والمالك', 'Business & Owner')}</th>
                   <th className="px-4 py-3 text-start">{t('الباقة ونظام الاشتراك', 'Plan & Billing Cycle')}</th>
-                  <th className="px-4 py-3 text-center">{t('الاشتراك بالباقة', 'Plan Subscription')}</th>
+                  <th className="px-4 py-3 text-center">{t('نوع الخطة (اشتراك / تجريبية)', 'Plan Type (Paid / Trial)')}</th>
                   <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
                   <th className="px-4 py-3 text-center">{t('تاريخ الانتهاء', 'Expires')}</th>
                   <th className="px-4 py-3 text-center">{t('التحكم السريع', 'Quick Actions')}</th>
@@ -419,29 +421,49 @@ export function SuperAdminPage() {
                           <div className="inline-flex flex-col items-center gap-0.5">
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-black shadow-2xs">
                               <CheckCircle2 className="w-3 h-3" />
-                              {t('مشترك بالباقة', 'Subscribed')}
+                              {t('خطة مفعّلة باشتراك', 'Paid Subscription')}
                             </span>
                             <span className="text-[10px] font-extrabold text-emerald-700">
                               {activePlanLabel} ({sub.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
                             </span>
                             {(sub.convertedFromTrial || hasApprovedReq) && (
                               <span className="px-2 py-0.2 rounded bg-blue-50 text-blue-700 text-[9px] font-black">
-                                {t('✓ مفعّل من طلب اشتراك', '✓ Via Upgrade Request')}
+                                {t('✓ تم التحويل من تجريبي لاشتراك', '✓ Upgraded from Trial')}
                               </span>
                             )}
                           </div>
                         ) : sub.status === 'trial' ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
-                            {t('تجريبي (غير مشترك)', 'Trial Only')}
-                          </span>
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-black">
+                              <Clock className="w-3 h-3" />
+                              {t('خطة تجريبية', 'Trial Plan')}
+                            </span>
+                            <span className="text-[10px] font-bold text-slate-500">
+                              {t('فترة تجريبية مجانية (بدون اشتراك)', 'Free Trial — Not Subscribed')}
+                            </span>
+                          </div>
                         ) : sub.status === 'suspended' ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 text-[11px] font-bold">
-                            {t('اشتراك موقوف', 'Suspended')}
-                          </span>
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 text-[11px] font-bold">
+                              {t('حساب موقوف', 'Suspended')}
+                            </span>
+                            <span className="text-[10px] font-bold text-slate-400">
+                              {sub.convertedFromTrial || sub.subscribedVia || hasApprovedReq
+                                ? t('كان باشتراك', 'Was Subscribed')
+                                : t('كان خطة تجريبية', 'Was Trial')}
+                            </span>
+                          </div>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">
-                            {t('غير مجدّد / منتهي', 'Not Active')}
-                          </span>
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">
+                              {t('منتهية الصلاحية', 'Expired')}
+                            </span>
+                            <span className="text-[10px] font-bold text-slate-400">
+                              {sub.status === 'trial'
+                                ? t('كانت خطة تجريبية', 'Was Trial Plan')
+                                : t('كانت مفعّلة باشتراك', 'Was Paid Plan')}
+                            </span>
+                          </div>
                         )}
                       </td>
                       <td className="px-4 py-3 text-center">
