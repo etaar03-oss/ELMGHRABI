@@ -1170,6 +1170,7 @@ export function AppProvider({ children }) {
   // Super Admin actions
   const adminUpdateTenantSubscription = async (tenantId, subPatch) => {
     const target = allTenants.find((x) => x.id === tenantId);
+    const wasTrial = target?.subscription?.status === 'trial';
     const nextSub = { ...DEFAULT_SETTINGS.subscription, billingCycle: 'monthly', ...(target?.subscription || {}), ...subPatch };
     setAllTenants((prev) =>
       prev.map((item) => (item.id === tenantId ? { ...item, subscription: nextSub } : item))
@@ -1203,19 +1204,127 @@ export function AppProvider({ children }) {
           ).catch(() => {});
         }
       }
-    } else if (subPatch.planId || subPatch.billingCycle || subPatch.planName) {
-      setSubscriptionRequests((prev) =>
-        prev.map((r) =>
-          r.status === 'approved' && r.tenantId === tenantId
-            ? {
-                ...r,
-                approvedPlanId: nextSub.planId,
-                approvedPlanName: nextSub.planName,
-                billingCycle: nextSub.billingCycle || r.billingCycle || 'monthly',
-              }
-            : r
-        )
-      );
+      // If a trial account is activated directly from Tab 1, ensure an 'approved' entry exists in subscriptionRequests
+      if (subPatch.status === 'active' && target && (wasTrial || target?.subscription?.status !== 'active')) {
+        const existingPending = subscriptionRequests.find(
+          (r) =>
+            r.status === 'pending' &&
+            (r.tenantId === tenantId ||
+              (target.email && r.email && r.email.toLowerCase() === target.email.toLowerCase()))
+        );
+        const existingApproved = subscriptionRequests.find(
+          (r) =>
+            r.status === 'approved' &&
+            (r.tenantId === tenantId ||
+              (target.email && r.email && r.email.toLowerCase() === target.email.toLowerCase()))
+        );
+        if (existingPending) {
+          setDoc(
+            doc(db, 'subscriptionRequests', existingPending.id),
+            {
+              status: 'approved',
+              approvedPlanId: nextSub.planId,
+              approvedPlanName: nextSub.planName,
+              billingCycle: nextSub.billingCycle || existingPending.billingCycle || 'monthly',
+              approvedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          ).catch(() => {});
+        } else if (!existingApproved) {
+          const planObj = plans.find((p) => p.id === nextSub.planId);
+          const amt =
+            nextSub.billingCycle === 'annual'
+              ? Number(planObj?.annualUsd || 0)
+              : Number(planObj?.monthlyUsd || 0);
+          const autoReq = {
+            id: `req-act-${tenantId}`,
+            tenantId,
+            businessName: target.businessName || 'منشأة مفعّلة',
+            email: target.email || '',
+            phone: target.phone || '',
+            currentPlanId: target?.subscription?.planId || 'basic',
+            currentPlanName: target?.subscription?.planName || 'فترة تجريبية',
+            requestedPlanId: nextSub.planId || 'basic',
+            requestedPlanName: nextSub.planName || planObj?.nameAr || 'الأساسية',
+            approvedPlanId: nextSub.planId || 'basic',
+            approvedPlanName: nextSub.planName || planObj?.nameAr || 'الأساسية',
+            billingCycle: nextSub.billingCycle || 'monthly',
+            amountUsd: amt,
+            paymentMethod: 'تفعيل مباشر من الإدارة',
+            paymentNote: wasTrial ? 'ترقية وتفعيل من الفترة التجريبية' : 'تفعيل اشتراك من لوحة الإدارة',
+            date: new Date().toISOString().slice(0, 10),
+            requestedAt: new Date().toISOString(),
+            approvedAt: new Date().toISOString(),
+            status: 'approved',
+          };
+          setDoc(doc(db, 'subscriptionRequests', autoReq.id), JSON.parse(JSON.stringify(autoReq))).catch(() => {});
+        }
+      }
+    } else {
+      if (subPatch.planId || subPatch.billingCycle || subPatch.planName) {
+        setSubscriptionRequests((prev) =>
+          prev.map((r) =>
+            r.status === 'approved' && r.tenantId === tenantId
+              ? {
+                  ...r,
+                  approvedPlanId: nextSub.planId,
+                  approvedPlanName: nextSub.planName,
+                  billingCycle: nextSub.billingCycle || r.billingCycle || 'monthly',
+                }
+              : r
+          )
+        );
+      }
+      if (subPatch.status === 'active' && target && (wasTrial || target?.subscription?.status !== 'active')) {
+        const planObj = plans.find((p) => p.id === nextSub.planId);
+        const amt =
+          nextSub.billingCycle === 'annual'
+            ? Number(planObj?.annualUsd || 0)
+            : Number(planObj?.monthlyUsd || 0);
+        setSubscriptionRequests((prev) => {
+          const hasPending = prev.some((r) => r.status === 'pending' && r.tenantId === tenantId);
+          if (hasPending) {
+            return prev.map((r) =>
+              r.status === 'pending' && r.tenantId === tenantId
+                ? {
+                    ...r,
+                    status: 'approved',
+                    approvedPlanId: nextSub.planId,
+                    approvedPlanName: nextSub.planName,
+                    billingCycle: nextSub.billingCycle || r.billingCycle || 'monthly',
+                    approvedAt: new Date().toISOString(),
+                  }
+                : r
+            );
+          }
+          const hasApproved = prev.some((r) => r.status === 'approved' && r.tenantId === tenantId);
+          if (hasApproved) return prev;
+          return [
+            {
+              id: `req-act-${tenantId}`,
+              tenantId,
+              businessName: target.businessName || 'منشأة مفعّلة',
+              email: target.email || '',
+              phone: target.phone || '',
+              currentPlanId: target?.subscription?.planId || 'basic',
+              currentPlanName: target?.subscription?.planName || 'فترة تجريبية',
+              requestedPlanId: nextSub.planId || 'basic',
+              requestedPlanName: nextSub.planName || planObj?.nameAr || 'الأساسية',
+              approvedPlanId: nextSub.planId || 'basic',
+              approvedPlanName: nextSub.planName || planObj?.nameAr || 'الأساسية',
+              billingCycle: nextSub.billingCycle || 'monthly',
+              amountUsd: amt,
+              paymentMethod: 'تفعيل مباشر من الإدارة',
+              paymentNote: wasTrial ? 'ترقية وتفعيل من الفترة التجريبية' : 'تفعيل اشتراك من لوحة الإدارة',
+              date: new Date().toISOString().slice(0, 10),
+              requestedAt: new Date().toISOString(),
+              approvedAt: new Date().toISOString(),
+              status: 'approved',
+            },
+            ...prev,
+          ];
+        });
+      }
     }
     showToast(lang === 'ar' ? 'تم تحديث اشتراك المنشأة بنجاح' : 'Tenant subscription updated');
   };

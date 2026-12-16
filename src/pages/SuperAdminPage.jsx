@@ -154,18 +154,74 @@ export function SuperAdminPage() {
     );
   });
 
-  const handleExtendDays = (tenant, days) => {
+  const isPaidActiveTenant = (ten) => {
+    const sub = ten?.subscription || {};
+    return sub.status === 'active' || Boolean(sub.convertedFromTrial || sub.subscribedVia);
+  };
+
+  // Tab 1 strictly displays Trial / Non-subscribed accounts only
+  const trialTenants = filteredTenants.filter((ten) => !isPaidActiveTenant(ten));
+
+  // Tab 2 combines all subscriptionRequests + any active paid tenants not already listed in subscriptionRequests
+  const combinedRequests = React.useMemo(() => {
+    const base = [...subscriptionRequests];
+    allTenants.forEach((ten) => {
+      if (!isPaidActiveTenant(ten)) return;
+      const alreadyListed = base.some(
+        (r) =>
+          r.tenantId === ten.id ||
+          (ten.email && r.email && r.email.toLowerCase() === ten.email.toLowerCase()) ||
+          (ten.businessName && r.businessName && r.businessName === ten.businessName)
+      );
+      if (!alreadyListed) {
+        const sub = ten.subscription || {};
+        const pObj = plans.find((p) => p.id === sub.planId);
+        const cycle = sub.billingCycle === 'annual' ? 'annual' : 'monthly';
+        base.push({
+          id: `active-ten-${ten.id}`,
+          tenantId: ten.id,
+          businessName: ten.businessName || 'منشأة مفعّلة',
+          email: ten.email || '',
+          phone: ten.phone || '',
+          currentPlanId: sub.planId || 'basic',
+          currentPlanName: pObj?.nameAr || sub.planName || 'الأساسية',
+          requestedPlanId: sub.planId || 'basic',
+          requestedPlanName: pObj?.nameAr || sub.planName || 'الأساسية',
+          approvedPlanId: sub.planId || 'basic',
+          approvedPlanName: pObj?.nameAr || sub.planName || 'الأساسية',
+          billingCycle: cycle,
+          amountUsd: cycle === 'annual' ? Number(pObj?.annualUsd || 0) : Number(pObj?.monthlyUsd || 0),
+          paymentMethod: 'اشتراك مفعّل',
+          paymentNote: 'منشأة مشتركة ومفعّلة بالباقة',
+          date: sub.startDate || '',
+          status: 'approved',
+          isSynthesizedTenant: true,
+        });
+      }
+    });
+    return base;
+  }, [subscriptionRequests, allTenants, plans]);
+
+  const handleExtendDays = async (tenant, days) => {
+    const wasNonPaid = !isPaidActiveTenant(tenant);
     const currentEnd = tenant.subscription?.endDate
       ? new Date(tenant.subscription.endDate)
       : new Date();
     const base = currentEnd > new Date() ? currentEnd : new Date();
     const nextEnd = new Date(base.getTime() + days * 86400000).toISOString().slice(0, 10);
-    adminUpdateTenantSubscription(tenant.id, {
+    await adminUpdateTenantSubscription(tenant.id, {
       status: 'active',
       endDate: nextEnd,
       billingCycle: days >= 365 ? 'annual' : 'monthly',
       cycleManuallySet: true,
+      convertedFromTrial: Boolean(wasNonPaid || tenant.subscription?.convertedFromTrial),
+      subscribedVia: tenant.subscription?.subscribedVia || 'admin_panel',
+      activatedAt: new Date().toISOString(),
     });
+    if (wasNonPaid) {
+      setActiveSubTab('requests');
+      setReqFilter('all');
+    }
   };
 
   // Resolve exact billing cycle consistently across Tab 1 (Tenants) and Tab 2 (Upgrade Requests)
@@ -184,10 +240,11 @@ export function SuperAdminPage() {
     return sub?.billingCycle || 'monthly';
   };
 
-  const handleChangePlan = (tenant, planId) => {
+  const handleChangePlan = async (tenant, planId) => {
     const plan = plans.find((p) => p.id === planId);
     if (!plan) return;
-    adminUpdateTenantSubscription(tenant.id, {
+    const wasNonPaid = !isPaidActiveTenant(tenant);
+    await adminUpdateTenantSubscription(tenant.id, {
       planId: plan.id,
       planName: plan.nameAr,
       planNameEn: plan.nameEn || plan.nameAr,
@@ -196,9 +253,14 @@ export function SuperAdminPage() {
       maxPos: Number(plan.maxPos || 1),
       allowedModules: Array.isArray(plan.allowedModules) ? plan.allowedModules : [],
       status: 'active',
+      convertedFromTrial: Boolean(wasNonPaid || tenant.subscription?.convertedFromTrial),
       subscribedVia: 'admin_panel',
       activatedAt: new Date().toISOString(),
     });
+    if (wasNonPaid) {
+      setActiveSubTab('requests');
+      setReqFilter('all');
+    }
   };
 
   // Shared plan-activation badge helper used identically in Tab 1 (Tenants) & Tab 2 (Upgrade Requests)
@@ -392,11 +454,11 @@ export function SuperAdminPage() {
       {/* Sub-navigation Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
-          { id: 'tenants', icon: Building2, label: t('إدارة المنشآت والاشتراكات', 'Tenants & Subscriptions') },
+          { id: 'tenants', icon: Building2, label: `${t('الحسابات التجريبية فقط', 'Trial Accounts')} (${trialTenants.length})` },
           {
             id: 'requests',
             icon: Clock,
-            label: `${t('طلبات الترقية والتفعيل', 'Upgrade Requests')} (${pendingReqs.length})`,
+            label: `${t('طلبات الترقية والتفعيل والاشتراكات', 'Upgrade Requests & Active')} (${pendingReqs.length})`,
           },
           { id: 'plans', icon: Sliders, label: t('التحكم في الباقات والأسعار', 'Plans & Pricing') },
           { id: 'tutorials', icon: PlayCircle, label: t('فيديوهات الشرح (كيف أبدأ؟)', 'Tutorial Videos') },
@@ -417,13 +479,18 @@ export function SuperAdminPage() {
         ))}
       </div>
 
-      {/* TAB 1: Tenants Management */}
+      {/* TAB 1: Trial Tenants Only */}
       {activeSubTab === 'tenants' && (
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="font-black text-sm text-slate-900">
-              {t('قائمة المنشآت المسجلة والتحكم بالاشتراك', 'Registered Businesses & Subscription Control')}
-            </h3>
+            <div>
+              <h3 className="font-black text-sm text-slate-900">
+                {t('قائمة المنشآت التجريبية فقط والتحكم بالاشتراك', 'Trial Businesses Only — Upgrade to Move to Active Requests')}
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {t('تُعرض هنا الحسابات التجريبية فقط. عند ترقية الباقة أو تنشيط الاشتراك ينتقل الحساب تلقائياً إلى صفحة «طلبات الترقية والتفعيل».', 'Only trial accounts are listed here. Once activated or upgraded, the account moves automatically to Upgrade Requests & Active.')}
+              </p>
+            </div>
             <div className="relative w-full sm:w-72">
               <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
               <input
@@ -448,7 +515,13 @@ export function SuperAdminPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredTenants.map((ten) => {
+                {trialTenants.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-slate-400 font-bold">
+                      {t('لا توجد منشآت على الفترة التجريبية حالياً — جميع المنشآت المفعّلة موجودة في «طلبات الترقية والتفعيل».', 'No trial accounts remaining — all active accounts are in Upgrade Requests.')}
+                    </td>
+                  </tr>
+                ) : trialTenants.map((ten) => {
                   const sub = ten.subscription || {};
                   const isTenantExpired =
                     sub.status !== 'suspended' &&
@@ -576,15 +649,20 @@ export function SuperAdminPage() {
                             </button>
                           ) : (
                             <button
-                              onClick={() =>
-                                adminUpdateTenantSubscription(ten.id, {
+                              onClick={async () => {
+                                await adminUpdateTenantSubscription(ten.id, {
                                   status: 'active',
                                   suspendReason: '',
-                                })
-                              }
+                                  convertedFromTrial: true,
+                                  subscribedVia: 'admin_panel',
+                                  activatedAt: new Date().toISOString(),
+                                });
+                                setActiveSubTab('requests');
+                                setReqFilter('all');
+                              }}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
                             >
-                              {t('تفعيل', 'Activate')}
+                              {t('تفعيل باشتراك', 'Activate Paid')}
                             </button>
                           )}
                         </div>
@@ -598,9 +676,9 @@ export function SuperAdminPage() {
         </div>
       )}
 
-      {/* TAB 2: Upgrade Requests */}
+      {/* TAB 2: Upgrade Requests & Active Paid Subscriptions */}
       {activeSubTab === 'requests' && (() => {
-        const filteredReqs = subscriptionRequests.filter((r) => {
+        const filteredReqs = combinedRequests.filter((r) => {
           if (reqFilter !== 'all' && r.status !== reqFilter) return false;
           if (reqSearch.trim()) {
             const q = reqSearch.trim().toLowerCase();
@@ -618,10 +696,10 @@ export function SuperAdminPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs">
               <div className="flex flex-wrap gap-1.5 text-xs">
                 {[
-                  { id: 'all', label: `الكل (${subscriptionRequests.length})` },
-                  { id: 'pending', label: `معلق (${subscriptionRequests.filter((r) => r.status === 'pending').length})` },
-                  { id: 'approved', label: `تمت الموافقة (${subscriptionRequests.filter((r) => r.status === 'approved').length})` },
-                  { id: 'rejected', label: `مرفوض (${subscriptionRequests.filter((r) => r.status === 'rejected').length})` },
+                  { id: 'all', label: `الكل (${combinedRequests.length})` },
+                  { id: 'pending', label: `معلق (${combinedRequests.filter((r) => r.status === 'pending').length})` },
+                  { id: 'approved', label: `مفعّل ومعتمد (${combinedRequests.filter((r) => r.status === 'approved').length})` },
+                  { id: 'rejected', label: `مرفوض (${combinedRequests.filter((r) => r.status === 'rejected').length})` },
                 ].map((f) => (
                   <button
                     key={f.id}
@@ -1517,8 +1595,12 @@ export function SuperAdminPage() {
 
       {/* Floating Portal Menu for Upgrade Request Row Actions */}
       {openReqMenuId && typeof document !== 'undefined' && (() => {
-        const req = subscriptionRequests.find((r) => r.id === openReqMenuId);
+        const req = combinedRequests.find((r) => r.id === openReqMenuId);
         if (!req) return null;
+        const matchedTenForMenu =
+          allTenants.find((x) => x.id === req.tenantId) ||
+          allTenants.find((x) => req.email && x.email && x.email.toLowerCase() === req.email.toLowerCase()) ||
+          allTenants.find((x) => req.businessName && x.businessName === req.businessName);
         return createPortal(
           <div
             ref={reqMenuRef}
@@ -1584,18 +1666,72 @@ export function SuperAdminPage() {
               <MessageCircle className="w-3.5 h-3.5" />
               {t('إشعار العميل عبر واتساب', 'Notify on WhatsApp')}
             </button>
-            <button
-              onClick={() => {
-                setOpenReqMenuId(null);
-                if (window.confirm(`حذف طلب الترقية الخاص بمنشأة ${req.businessName}؟`)) {
-                  adminDeleteRequest(req.id);
-                }
-              }}
-              className="w-full px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              {t('حذف الطلب', 'Delete Request')}
-            </button>
+            {matchedTenForMenu && (
+              <>
+                <button
+                  onClick={() => { setOpenReqMenuId(null); setEditingTenantMods(matchedTenForMenu); }}
+                  className="w-full px-3 py-2 hover:bg-indigo-50 flex items-center gap-2 text-indigo-700 cursor-pointer border-t border-slate-100"
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  {t('التحكم في الموديولات والصلاحيات', 'Manage Tenant Modules')}
+                </button>
+                <button
+                  onClick={() => { setOpenReqMenuId(null); handleExtendDays(matchedTenForMenu, 30); }}
+                  className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {t('تمديد الاشتراك +30 يوم', 'Extend +30 Days')}
+                </button>
+                <button
+                  onClick={() => { setOpenReqMenuId(null); handleExtendDays(matchedTenForMenu, 365); }}
+                  className="w-full px-3 py-2 hover:bg-blue-50 flex items-center gap-2 text-blue-700 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {t('تمديد الاشتراك +1 سنة', 'Extend +1 Year')}
+                </button>
+                {matchedTenForMenu.subscription?.status !== 'suspended' ? (
+                  <button
+                    onClick={() => {
+                      setOpenReqMenuId(null);
+                      setSuspendingTenant(matchedTenForMenu);
+                      setSuspendReasonInput(
+                        matchedTenForMenu.subscription?.suspendReason ||
+                          'تم إيقاف هذا الحساب مؤقتاً من قِبل إدارة المنصة. يرجى التواصل مع الإدارة على 01124158545 لإعادة التفعيل.'
+                      );
+                    }}
+                    className="w-full px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 cursor-pointer"
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    {t('إيقاف الحساب مؤقتاً', 'Suspend Account')}
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setOpenReqMenuId(null);
+                      adminUpdateTenantSubscription(matchedTenForMenu.id, { status: 'active', suspendReason: '' });
+                    }}
+                    className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {t('إعادة تفعيل الحساب', 'Re-activate Account')}
+                  </button>
+                )}
+              </>
+            )}
+            {!req.isSynthesizedTenant && (
+              <button
+                onClick={() => {
+                  setOpenReqMenuId(null);
+                  if (window.confirm(`حذف طلب الترقية الخاص بمنشأة ${req.businessName}؟`)) {
+                    adminDeleteRequest(req.id);
+                  }
+                }}
+                className="w-full px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {t('حذف الطلب', 'Delete Request')}
+              </button>
+            )}
           </div>,
           document.body
         );
