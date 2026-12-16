@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   PieChart,
   Users,
@@ -12,12 +12,29 @@ import {
   Trash2,
   Printer,
   X,
+  AlertTriangle,
+  Info,
+  ChevronLeft,
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
   ArrowDownLeft,
   ArrowUpRight,
-  CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+
+const ACCOUNTS_LIST = [
+  'الصندوق الرئيسي',
+  'حساب البنك',
+  'حساب شيكات تحت التحصيل',
+];
+
+const DEFAULT_EQ_SETTINGS = {
+  warnOwnershipNot100: true,
+  warnWithdrawalOverLimit: true,
+  notes: '',
+};
 
 export function EquityPartnersPage() {
   const {
@@ -28,115 +45,222 @@ export function EquityPartnersPage() {
     purchases,
     expenses,
     settings,
+    user,
     isCompanyAdmin,
     formatMoney,
     showToast,
     t,
   } = useApp();
 
-  const [tab, setTab] = useState('overview'); // overview | partners | capital | profits | statement | equity | settings
-  const [selectedPartnerId, setSelectedPartnerId] = useState('all');
+  const yearStart = `${new Date().getFullYear()}-01-01`;
+  const yearEnd = `${new Date().getFullYear()}-12-31`;
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const [tab, setTab] = useState('dashboard'); // dashboard | partners | reports | profits | statement | equity | settings
+  const [reportSub, setReportSub] = useState(null); // null | summary | capital | withdrawals | movements
+  const [equitySub, setEquitySub] = useState(null); // null | statement | changes
+
+  // Shared Date / Branch Filters
+  const [dateFrom, setDateFrom] = useState(yearStart);
+  const [dateTo, setDateTo] = useState(yearEnd);
+  const [branchFilter, setBranchFilter] = useState('all');
+  const [partnerSearch, setPartnerSearch] = useState('');
+
+  // Statement & Movements specific filters
+  const [stmtPartnerId, setStmtPartnerId] = useState('');
+  const [movPartnerId, setMovPartnerId] = useState('all');
+  const [movType, setMovType] = useState('all'); // all | capital_in | drawing
+  const [movAccount, setMovAccount] = useState('all');
 
   const partners = addonData?.equity_partners || [];
-  const transactions = addonData?.equity_transactions || [];
-  const savedCfg = (addonData?.equity_settings || [])[0]?.config || {};
+  const movements = addonData?.equity_transactions || [];
+  const savedCfgRec = (addonData?.equity_settings || []).find((x) => x.id === 'default');
 
-  const [eqSettings, setEqSettings] = useState({
-    cycle: savedCfg.cycle || 'monthly',
-    autoDeductDrawings: savedCfg.autoDeductDrawings ?? true,
-    reservePct: savedCfg.reservePct ?? 0,
-  });
+  const [eqSettings, setEqSettings] = useState(DEFAULT_EQ_SETTINGS);
+  useEffect(() => {
+    if (savedCfgRec?.config) {
+      setEqSettings({ ...DEFAULT_EQ_SETTINGS, ...savedCfgRec.config });
+    }
+  }, [savedCfgRec]);
 
-  // Partner Modal
+  // Add / Edit Partner Modal (Exact Cash Cloud Fields)
   const [showPartnerModal, setShowPartnerModal] = useState(false);
   const [editingPartner, setEditingPartner] = useState(null);
+  const [showExtraOpts, setShowExtraOpts] = useState(false);
+  const [showNotesOpt, setShowNotesOpt] = useState(false);
   const [pForm, setPForm] = useState({
     name: '',
+    ownershipPct: '0.00',
+    joinedAt: todayStr,
+    openingCapital: '0.00',
+    linkedAccount: 'الصندوق الرئيسي',
+    isActive: true,
+    code: '',
     phone: '',
-    role: 'شريك مؤسس',
-    share: '',
-    openingCapital: '',
-    joinDate: new Date().toISOString().slice(0, 10),
+    email: '',
+    withdrawalLimit: '',
+    notes: '',
   });
 
-  // Capital / Drawing Transaction Form
-  const [txForm, setTxForm] = useState({
+  // Capital Deposit / Personal Withdrawal Modal
+  const [showMovModal, setShowMovModal] = useState(false);
+  const [mForm, setMForm] = useState({
     partnerId: '',
-    type: 'capital_in', // capital_in | drawing | profit_share
+    type: 'capital_in', // capital_in | drawing
     amount: '',
-    date: new Date().toISOString().slice(0, 10),
-    method: 'الخزينة الرئيسية (كاش)',
-    note: '',
+    date: todayStr,
+    account: 'الصندوق الرئيسي',
+    refNo: '',
+    notes: '',
   });
 
-  // Live Net Profit from company operations
-  const totalSales = invoices
-    .filter((i) => i.status !== 'returned' && i.status !== 'quotation')
-    .reduce((s, i) => s + Number(i.total || 0), 0);
-  const totalPurchases = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
-  const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
-  const estimatedNetProfit = Math.max(0, Math.round((totalSales - totalPurchases - totalExpenses) * 100) / 100);
-  const distributableProfit = Math.round(
-    estimatedNetProfit * (1 - Math.min(50, Math.max(0, Number(eqSettings.reservePct || 0))) / 100) * 100
-  ) / 100;
+  const branches = useMemo(() => {
+    if (Array.isArray(settings?.branches) && settings.branches.length > 0) {
+      return settings.branches.map((b) => (typeof b === 'string' ? b : b.name || 'الفرع الرئيسي (BL0001)'));
+    }
+    return [settings?.branchName || 'الفرع الرئيسي (BL0001)'];
+  }, [settings]);
 
-  // Enriched partner balances
-  const partnerSummaries = useMemo(() => {
+  const inRange = (d) => {
+    const dt = String(d || '').slice(0, 10);
+    if (!dt) return true;
+    if (dateFrom && dt < dateFrom) return false;
+    if (dateTo && dt > dateTo) return false;
+    return true;
+  };
+
+  // --- Financial Profit Calculations (All-time Balance Sheet vs Filtered Period P&L) ---
+  const allTimeNetProfit = useMemo(() => {
+    const sales = invoices
+      .filter((i) => i.status !== 'returned' && i.status !== 'quotation')
+      .reduce((s, i) => s + Number(i.total || 0), 0);
+    const pur = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
+    const exp = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+    return Math.round((sales - pur - exp) * 100) / 100;
+  }, [invoices, purchases, expenses]);
+
+  const periodNetProfit = useMemo(() => {
+    const sales = invoices
+      .filter(
+        (i) =>
+          i.status !== 'returned' &&
+          i.status !== 'quotation' &&
+          inRange(i.date) &&
+          (branchFilter === 'all' || (i.branchName || '') === branchFilter)
+      )
+      .reduce((s, i) => s + Number(i.total || 0), 0);
+    const pur = purchases.filter((p) => inRange(p.date)).reduce((s, p) => s + Number(p.total || 0), 0);
+    const exp = expenses.filter((e) => inRange(e.date)).reduce((s, e) => s + Number(e.amount || 0), 0);
+    return Math.round((sales - pur - exp) * 100) / 100;
+  }, [invoices, purchases, expenses, dateFrom, dateTo, branchFilter]);
+
+  // --- Enriched Partner Analytical Metrics (Exact Cash Cloud Formulas) ---
+  const partnerRows = useMemo(() => {
     return partners.map((pt) => {
-      const pTx = transactions.filter((tr) => tr.partnerId === pt.id);
-      const capitalAdded = pTx
-        .filter((tr) => tr.type === 'capital_in')
-        .reduce((s, tr) => s + Number(tr.amount || 0), 0);
-      const drawings = pTx
-        .filter((tr) => tr.type === 'drawing')
-        .reduce((s, tr) => s + Number(tr.amount || 0), 0);
-      const distributedProfits = pTx
-        .filter((tr) => tr.type === 'profit_share')
-        .reduce((s, tr) => s + Number(tr.amount || 0), 0);
+      const pct = Number(pt.ownershipPct ?? pt.share ?? 0);
+      const isActive = pt.isActive !== false;
       const opening = Number(pt.openingCapital || 0);
-      const totalCapital = opening + capitalAdded;
-      const estimatedProfitShare = Math.round(((distributableProfit * Number(pt.share || 0)) / 100) * 100) / 100;
-      const netEquity = Math.round((totalCapital + distributedProfits - drawings) * 100) / 100;
+      const allPartnerMovs = movements.filter((m) => m.partnerId === pt.id);
+      const periodPartnerMovs = allPartnerMovs.filter((m) => inRange(m.date));
+
+      const capitalAddedAll = allPartnerMovs
+        .filter((m) => m.type === 'capital_in')
+        .reduce((s, m) => s + Number(m.amount || 0), 0);
+      const capitalAddedPeriod = periodPartnerMovs
+        .filter((m) => m.type === 'capital_in')
+        .reduce((s, m) => s + Number(m.amount || 0), 0);
+
+      const withdrawalsAll = allPartnerMovs
+        .filter((m) => m.type === 'drawing')
+        .reduce((s, m) => s + Number(m.amount || 0), 0);
+      const withdrawalsPeriod = periodPartnerMovs
+        .filter((m) => m.type === 'drawing')
+        .reduce((s, m) => s + Number(m.amount || 0), 0);
+
+      const totalCapital = Math.round((opening + capitalAddedAll) * 100) / 100;
+      const estProfitShare = isActive
+        ? Math.round(((periodNetProfit * pct) / 100) * 100) / 100
+        : 0;
+      const analyticalEquity = Math.round((totalCapital + estProfitShare - withdrawalsAll) * 100) / 100;
+      const limit = pt.withdrawalLimit !== '' && pt.withdrawalLimit != null ? Number(pt.withdrawalLimit) : null;
+      const remainingLimit = limit != null ? Math.round((limit - withdrawalsAll) * 100) / 100 : null;
+      const limitPct = limit && limit > 0 ? Math.round((withdrawalsAll / limit) * 100) : null;
+      const overLimit = limit != null && withdrawalsAll > limit;
+
+      const depositAccounts = Array.from(
+        new Set([
+          ...(opening > 0 && pt.linkedAccount ? [pt.linkedAccount] : []),
+          ...allPartnerMovs.filter((m) => m.type === 'capital_in' && m.account).map((m) => m.account),
+        ])
+      );
+
       return {
         ...pt,
+        pct,
+        isActive,
         opening,
-        capitalAdded,
+        capitalAddedAll,
+        capitalAddedPeriod,
         totalCapital,
-        drawings,
-        distributedProfits,
-        estimatedProfitShare,
-        netEquity,
+        withdrawalsAll,
+        withdrawalsPeriod,
+        estProfitShare,
+        analyticalEquity,
+        limit,
+        remainingLimit,
+        limitPct,
+        overLimit,
+        depositAccounts,
       };
     });
-  }, [partners, transactions, distributableProfit]);
+  }, [partners, movements, periodNetProfit, dateFrom, dateTo]);
 
-  const totalShare = partnerSummaries.reduce((s, p) => s + Number(p.share || 0), 0);
-  const totalCapitalAll = partnerSummaries.reduce((s, p) => s + p.totalCapital, 0);
-  const totalDrawingsAll = partnerSummaries.reduce((s, p) => s + p.drawings, 0);
-  const totalNetEquityAll = partnerSummaries.reduce((s, p) => s + p.netEquity, 0);
+  const activePartners = partnerRows.filter((p) => p.isActive);
+  const totalActivePct = activePartners.reduce((s, p) => s + p.pct, 0);
+  const totalCapitalSum = partnerRows.reduce((s, p) => s + p.totalCapital, 0);
+  const totalOpeningSum = partnerRows.reduce((s, p) => s + p.opening, 0);
+  const totalCapitalPeriodSum = partnerRows.reduce((s, p) => s + p.capitalAddedPeriod, 0);
+  const totalWithdrawalsSum = partnerRows.reduce((s, p) => s + p.withdrawalsAll, 0);
+  const totalEstSharesSum = partnerRows.reduce((s, p) => s + p.estProfitShare, 0);
+  const totalAnalyticalEquitySum = partnerRows.reduce((s, p) => s + p.analyticalEquity, 0);
 
+  // --- Handlers ---
   const openAddPartner = () => {
     setEditingPartner(null);
+    setShowExtraOpts(false);
+    setShowNotesOpt(false);
     setPForm({
       name: '',
+      ownershipPct: String(Math.max(0, Math.round((100 - totalActivePct) * 100) / 100)),
+      joinedAt: todayStr,
+      openingCapital: '0',
+      linkedAccount: 'الصندوق الرئيسي',
+      isActive: true,
+      code: `PT-${String(partners.length + 1).padStart(3, '0')}`,
       phone: '',
-      role: 'شريك مؤسس',
-      share: String(Math.max(0, 100 - totalShare)),
-      openingCapital: '',
-      joinDate: new Date().toISOString().slice(0, 10),
+      email: '',
+      withdrawalLimit: '',
+      notes: '',
     });
     setShowPartnerModal(true);
   };
 
   const openEditPartner = (pt) => {
     setEditingPartner(pt);
+    setShowExtraOpts(Boolean(pt.code || pt.phone || pt.email || pt.withdrawalLimit));
+    setShowNotesOpt(Boolean(pt.notes));
     setPForm({
       name: pt.name || '',
+      ownershipPct: String(pt.ownershipPct ?? pt.share ?? 0),
+      joinedAt: pt.joinedAt || todayStr,
+      openingCapital: String(pt.openingCapital ?? 0),
+      linkedAccount: pt.linkedAccount || 'الصندوق الرئيسي',
+      isActive: pt.isActive !== false,
+      code: pt.code || '',
       phone: pt.phone || '',
-      role: pt.role || 'شريك مؤسس',
-      share: String(pt.share ?? ''),
-      openingCapital: String(pt.openingCapital ?? ''),
-      joinDate: pt.joinDate || new Date().toISOString().slice(0, 10),
+      email: pt.email || '',
+      withdrawalLimit: pt.withdrawalLimit ?? '',
+      notes: pt.notes || '',
     });
     setShowPartnerModal(true);
   };
@@ -147,131 +271,172 @@ export function EquityPartnersPage() {
     await saveAddonRecord('equity_partners', {
       id: editingPartner?.id || `pt-${Date.now()}`,
       name: pForm.name.trim(),
-      phone: pForm.phone.trim(),
-      role: pForm.role,
-      share: Number(pForm.share || 0),
+      ownershipPct: Number(pForm.ownershipPct || 0),
+      share: Number(pForm.ownershipPct || 0),
+      joinedAt: pForm.joinedAt,
       openingCapital: Number(pForm.openingCapital || 0),
-      joinDate: pForm.joinDate,
+      linkedAccount: pForm.linkedAccount,
+      isActive: Boolean(pForm.isActive),
+      code: pForm.code.trim(),
+      phone: pForm.phone.trim(),
+      email: pForm.email.trim(),
+      withdrawalLimit: pForm.withdrawalLimit === '' ? '' : Number(pForm.withdrawalLimit),
+      notes: pForm.notes.trim(),
     });
     setShowPartnerModal(false);
-    showToast(editingPartner ? t('تم تحديث بيانات الشريك', 'Partner updated') : t('تمت إضافة الشريك بنجاح', 'Partner added'));
+    showToast(editingPartner ? t('تم تحديث بيانات الشريك بنجاح', 'Partner updated') : t('تمت إضافة الشريك بنجاح', 'Partner added'));
   };
 
-  const handleSaveTx = async (e) => {
+  const openMovementModal = (presetPartnerId = '', presetType = 'capital_in') => {
+    setMForm({
+      partnerId: presetPartnerId || partners[0]?.id || '',
+      type: presetType,
+      amount: '',
+      date: todayStr,
+      account: 'الصندوق الرئيسي',
+      refNo: `EQ-${Date.now().toString().slice(-5)}`,
+      notes: '',
+    });
+    setShowMovModal(true);
+  };
+
+  const handleSaveMovement = async (e) => {
     e.preventDefault();
-    const pt = partners.find((p) => p.id === txForm.partnerId);
-    if (!pt || !Number(txForm.amount)) {
-      showToast(t('اختر الشريك وأدخل المبلغ', 'Select partner and amount'), 'info');
+    const pt = partnerRows.find((p) => p.id === mForm.partnerId);
+    const amt = Number(mForm.amount || 0);
+    if (!pt || amt <= 0) {
+      showToast(t('يرجى اختيار الشريك وإدخال مبلغ صحيح', 'Select partner and valid amount'), 'info');
       return;
+    }
+    if (
+      mForm.type === 'drawing' &&
+      eqSettings.warnWithdrawalOverLimit &&
+      pt.limit != null &&
+      pt.withdrawalsAll + amt > pt.limit
+    ) {
+      showToast(
+        t(`تنبيه: هذا السحب يتجاوز حد السحب الشخصي المحدد للشريك (${formatMoney(pt.limit)})`, 'Warning: exceeds partner withdrawal limit'),
+        'info'
+      );
     }
     await saveAddonRecord('equity_transactions', {
-      id: `eqtx-${Date.now()}`,
+      id: `eqm-${Date.now()}`,
       partnerId: pt.id,
       partnerName: pt.name,
-      type: txForm.type,
-      amount: Number(txForm.amount),
-      date: txForm.date,
-      method: txForm.method,
-      note: txForm.note || (txForm.type === 'capital_in' ? 'إيداع رأس مال' : 'مسحوبات شخصية'),
+      type: mForm.type,
+      amount: amt,
+      date: mForm.date,
+      account: mForm.account,
+      refNo: mForm.refNo || `EQ-${Date.now().toString().slice(-5)}`,
+      createdBy: user?.displayName || user?.email || 'admin',
+      notes: mForm.notes || (mForm.type === 'capital_in' ? 'إضافة رأس مال' : 'مسحوبات شخصية'),
     });
-    setTxForm((p) => ({ ...p, amount: '', note: '' }));
-    showToast(t('تم تسجيل الحركة المالية للشريك بنجاح', 'Partner transaction recorded'));
+    setShowMovModal(false);
+    showToast(t('تم تسجيل الحركة بنجاح', 'Movement recorded'));
   };
 
-  const handleDistributeProfits = async () => {
-    if (partnerSummaries.length === 0 || distributableProfit <= 0) {
-      showToast(t('لا يوجد صافي ربح قابل للتوزيع أو لم تتم إضافة شركاء', 'No distributable profit or partners'), 'info');
-      return;
-    }
-    const today = new Date().toISOString().slice(0, 10);
-    for (const ps of partnerSummaries) {
-      if (ps.estimatedProfitShare > 0) {
-        await saveAddonRecord('equity_transactions', {
-          id: `eqprof-${ps.id}-${Date.now()}`,
-          partnerId: ps.id,
-          partnerName: ps.name,
-          type: 'profit_share',
-          amount: ps.estimatedProfitShare,
-          date: today,
-          method: 'ترحيل أرباح',
-          note: `توزيع حصة أرباح (${ps.share}%)`,
-        });
-      }
-    }
-    showToast(t('تم ترحيل وتوزيع حصص الأرباح على حسابات جميع الشركاء بنجاح!', 'Profits distributed to all partners!'));
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    await saveAddonRecord('equity_settings', { id: 'default', config: eqSettings });
+    showToast(t('تم حفظ إعدادات مركز الشركاء', 'Settings saved'));
   };
 
-  const statementTx = useMemo(() => {
-    return transactions
-      .filter((tr) => selectedPartnerId === 'all' || tr.partnerId === selectedPartnerId)
+  const filteredMovements = useMemo(() => {
+    return movements
+      .filter((m) => {
+        if (movPartnerId !== 'all' && m.partnerId !== movPartnerId) return false;
+        if (movType !== 'all' && m.type !== movType) return false;
+        if (movAccount !== 'all' && (m.account || '') !== movAccount) return false;
+        if (!inRange(m.date)) return false;
+        return true;
+      })
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-  }, [transactions, selectedPartnerId]);
+  }, [movements, movPartnerId, movType, movAccount, dateFrom, dateTo]);
 
-  const printEquityStatement = () => {
-    const win = window.open('', '_blank', 'width=850,height=720');
-    if (!win) return;
-    const rows = partnerSummaries
-      .map(
-        (p) => `<tr>
-          <td>${p.name} (${p.role})</td>
-          <td style="text-align:center">${p.share}%</td>
-          <td style="text-align:left">${formatMoney(p.totalCapital)}</td>
-          <td style="text-align:left">${formatMoney(p.distributedProfits)}</td>
-          <td style="text-align:left">${formatMoney(p.drawings)}</td>
-          <td style="text-align:left;font-weight:bold">${formatMoney(p.netEquity)}</td>
-        </tr>`
-      )
-      .join('');
-    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8" />
-      <title>تقرير حقوق الملكية والشركاء - ${settings.businessName}</title>
-      <style>body{font-family:Tahoma,Arial,sans-serif;padding:20px;font-size:12px;color:#0f172a}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #cbd5e1;padding:7px;text-align:right}th{background:#f1f5f9}</style>
-      </head><body>
-      <h2>${settings.businessName || 'المغــــــربي كلاود'} — مركز الشركاء وحقوق الملكية</h2>
-      <div>تاريخ الطباعة: ${new Date().toLocaleString('ar-EG')} | إجمالي نسب الشركاء: ${totalShare}%</div>
-      <table><thead><tr><th>الشريك</th><th>النسبة</th><th>رأس المال</th><th>الأرباح المرحلة</th><th>المسحوبات</th><th>صافي حقوق الملكية</th></tr></thead>
-      <tbody>${rows}</tbody></table>
-      <script>window.onload=()=>setTimeout(()=>window.print(),300);</script></body></html>`);
-    win.document.close();
-  };
+  const selectedStmtPartner = partnerRows.find((p) => p.id === stmtPartnerId) || null;
+  const statementRows = useMemo(() => {
+    if (!selectedStmtPartner) return [];
+    const list = [];
+    if (selectedStmtPartner.opening > 0) {
+      list.push({
+        id: 'opening',
+        date: selectedStmtPartner.joinedAt || yearStart,
+        type: 'capital_in',
+        label: 'رأس المال الافتتاحي',
+        account: selectedStmtPartner.linkedAccount || 'الصندوق الرئيسي',
+        refNo: 'OPENING',
+        amount: selectedStmtPartner.opening,
+        notes: 'رصيد افتتاحي',
+      });
+    }
+    movements
+      .filter((m) => {
+        if (m.partnerId !== selectedStmtPartner.id) return false;
+        if (movType !== 'all' && m.type !== movType) return false;
+        if (movAccount !== 'all' && (m.account || '') !== movAccount) return false;
+        return inRange(m.date);
+      })
+      .forEach((m) =>
+        list.push({
+          ...m,
+          label: m.type === 'drawing' ? 'مسحوبات شخصية' : 'إضافات رأس المال',
+        })
+      );
+    return list.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }, [selectedStmtPartner, movements, movType, movAccount, dateFrom, dateTo, yearStart]);
+
+  const renderWarningBanner = () =>
+    eqSettings.warnOwnershipNot100 && Math.abs(totalActivePct - 100) > 0.01 ? (
+      <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-extrabold">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>إجمالي النسب: {totalActivePct.toFixed(2)}%</span>
+        </div>
+        <span className="font-bold text-amber-800">
+          تحذير: مجموع نسب الشراكة للنشطين ليس 100% (يمكنك المتابعة أثناء الإعداد).
+        </span>
+      </div>
+    ) : null;
 
   return (
     <div className="space-y-4 pb-8">
-      {/* Header + 7 Exact Cash Cloud Sub-tabs */}
+      {/* Global Header & 7 Exact Cash Cloud Pill Tabs */}
       <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
-            <PieChart className="w-5 h-5 text-indigo-600" />
-            {t('مركز الشركاء وحقوق الملكية', 'Equity Partners Center')}
-          </h1>
+          <div>
+            <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+              <PieChart className="w-5 h-5 text-indigo-600" />
+              {t('مركز الشركاء', 'Equity Partners Center')}
+            </h1>
+            <p className="text-[11px] font-bold text-slate-400">{t('الشركاء وحقوق الملكية التحليلية', 'Partners & Analytical Equity')}</p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-            <ExcelToolbar
-              compact
-              filename={`ELMGHRABI-Partners-${new Date().toISOString().slice(0, 10)}.xlsx`}
-              headers={['الشريك', 'الصفة', 'النسبة %', 'رأس المال', 'الأرباح المرحلة', 'المسحوبات', 'صافي حقوق الملكية']}
-              rows={partnerSummaries.map((p) => [
-                p.name,
-                p.role,
-                p.share,
-                p.totalCapital,
-                p.distributedProfits,
-                p.drawings,
-                p.netEquity,
-              ])}
-            />
-            <button type="button" onClick={printEquityStatement} className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer">
-              <Printer className="w-3.5 h-3.5" /> {t('طباعة', 'Print')}
-            </button>
-            <button type="button" onClick={openAddPartner} className="px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer">
-              <Plus className="w-4 h-4" /> {t('إضافة شريك', 'Add Partner')}
+            {partners.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openMovementModal()}
+                className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                {t('تسجيل إيداع / سحب', 'Record Capital / Drawing')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openAddPartner}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              {t('إضافة شريك', 'Add Partner')}
             </button>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
           {[
-            { id: 'overview', label: t('لوحة عامة', 'Overview'), icon: PieChart },
+            { id: 'dashboard', label: t('لوحة عامة', 'Dashboard'), icon: PieChart },
             { id: 'partners', label: t('الشركاء', 'Partners'), icon: Users },
-            { id: 'capital', label: t('رأس المال والمسحوبات', 'Capital & Drawings'), icon: Wallet },
+            { id: 'reports', label: t('رأس المال والمسحوبات', 'Capital & Withdrawals'), icon: Wallet },
             { id: 'profits', label: t('الأرباح', 'Profits'), icon: TrendingUp },
             { id: 'statement', label: t('كشف الحساب', 'Statement'), icon: FileText },
             { id: 'equity', label: t('حقوق الملكية', 'Equity'), icon: Scale },
@@ -282,9 +447,13 @@ export function EquityPartnersPage() {
               <button
                 key={tb.id}
                 type="button"
-                onClick={() => setTab(tb.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
-                  tab === tb.id ? 'gradient-brand-rtl text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                onClick={() => {
+                  setTab(tb.id);
+                  setReportSub(null);
+                  setEquitySub(null);
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
+                  tab === tb.id ? 'bg-emerald-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -295,243 +464,401 @@ export function EquityPartnersPage() {
         </div>
       </div>
 
-      {/* Share Balance Alert */}
-      <div
-        className={`rounded-xl border px-4 py-2.5 text-xs font-extrabold flex items-center justify-between ${
-          Math.abs(totalShare - 100) < 0.01
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-            : 'bg-amber-50 border-amber-200 text-amber-800'
-        }`}
-      >
-        <span>
-          {t(
-            `إجمالي نسب الشركاء: ${totalShare.toFixed(2)}% ${
-              Math.abs(totalShare - 100) < 0.01 ? '(مكتمل ومتوازن ✓)' : '(يرجى ضبط النسب لتصل إلى 100%)'
-            }`,
-            `Total Equity Shares: ${totalShare.toFixed(2)}%`
-          )}
-        </span>
-      </div>
+      {/* =====================================================================
+          TAB 1: لوحة عامة (Exact 6 KPI Cards + Amber Warning + Blue Info Banner)
+         ===================================================================== */}
+      {tab === 'dashboard' && (
+        <div className="space-y-4">
+          {renderWarningBanner()}
 
-      {/* 5 Exact KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        {[
-          { l: t('عدد الشركاء', 'Partners'), v: partnerSummaries.length, c: 'text-slate-900' },
-          { l: t('إجمالي رأس المال', 'Total Capital'), v: formatMoney(totalCapitalAll), c: 'text-blue-700' },
-          { l: t('إجمالي المسحوبات الشخصية', 'Personal Drawings'), v: formatMoney(totalDrawingsAll), c: 'text-rose-600' },
-          { l: t('صافي ربح الفترة', 'Period Net Profit'), v: formatMoney(estimatedNetProfit), c: 'text-emerald-700' },
-          { l: t('صافي حقوق الملكية', 'Net Equity'), v: formatMoney(totalNetEquityAll), c: 'text-indigo-700' },
-        ].map((k, idx) => (
-          <div key={idx} className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-            <div className="text-[11px] font-bold text-slate-500">{k.l}</div>
-            <div className={`text-lg font-black mt-1 ${k.c}`}>{k.v}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* TAB 1: Overview */}
-      {tab === 'overview' && (
-        <div className="grid md:grid-cols-2 gap-4">
-          {partnerSummaries.length === 0 ? (
-            <div className="md:col-span-2 bg-white rounded-2xl p-10 border border-slate-200 text-center text-xs font-bold text-slate-400">
-              {t('لم تتم إضافة شركاء بعد — اضغط (+ إضافة شريك) بالأعلى لتسجيل الشركاء وحصصهم', 'No partners added yet')}
-            </div>
-          ) : (
-            partnerSummaries.map((pt) => (
-              <div key={pt.id} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-2 text-xs">
-                <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-                  <div>
-                    <span className="font-black text-base text-slate-900">{pt.name}</span>
-                    <span className="text-[11px] text-slate-400 ms-2">({pt.role})</span>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[
+              { label: 'عدد الشركاء', val: partnerRows.length, sub: `النشطون: ${activePartners.length}`, icon: Users, bg: 'bg-blue-500' },
+              { label: 'إجمالي رأس المال', val: formatMoney(totalCapitalSum), sub: `الافتتاحي: ${formatMoney(totalOpeningSum)}`, icon: Wallet, bg: 'bg-teal-600' },
+              { label: 'إجمالي المسحوبات الشخصية', val: formatMoney(totalWithdrawalsSum), sub: 'إجمالي المسحوبات المسجلة', icon: ArrowUpRight, bg: 'bg-orange-500' },
+              { label: 'صافي الربح الحالي', val: formatMoney(periodNetProfit), sub: 'السنة المالية الحالية (يمكن تغيير الفترة من تبويب الأرباح)', icon: TrendingUp, bg: 'bg-emerald-600' },
+              { label: 'إجمالي الحصص التقديرية', val: formatMoney(totalEstSharesSum), sub: 'عرض تحليلي فقط — غير مرحّل', icon: PieChart, bg: 'bg-purple-600' },
+              { label: 'حقوق الشريك التحليلية', val: formatMoney(totalAnalyticalEquitySum), sub: 'يشمل الحصة التقديرية من نتيجة الفترة', icon: Scale, bg: 'bg-indigo-600' },
+            ].map((k, idx) => {
+              const Icon = k.icon;
+              return (
+                <div key={idx} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="text-xs font-extrabold text-slate-500">{k.label}</div>
+                    <div className="text-2xl font-black text-slate-900">{k.val}</div>
+                    <div className="text-[11px] font-semibold text-slate-400">{k.sub}</div>
                   </div>
-                  <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 font-black">{pt.share}%</span>
+                  <span className={`w-11 h-11 rounded-2xl ${k.bg} text-white flex items-center justify-center shrink-0 shadow-sm`}>
+                    <Icon className="w-5 h-5" />
+                  </span>
                 </div>
-                <div className="flex justify-between"><span>{t('إجمالي رأس المال:', 'Total Capital:')}</span><b>{formatMoney(pt.totalCapital)}</b></div>
-                <div className="flex justify-between"><span>{t('الأرباح المرحلة:', 'Distributed Profits:')}</span><b className="text-emerald-700">{formatMoney(pt.distributedProfits)}</b></div>
-                <div className="flex justify-between"><span>{t('المسحوبات الشخصية:', 'Personal Drawings:')}</span><b className="text-rose-600">{formatMoney(pt.drawings)}</b></div>
-                <div className="flex justify-between pt-2 border-t border-slate-100 text-sm">
-                  <span className="font-bold">{t('الحصة التقديرية من ربح الفترة:', 'Est. Profit Share:')}</span>
-                  <b className="text-emerald-700">{formatMoney(pt.estimatedProfitShare)}</b>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="font-black">{t('صافي حقوق الملكية:', 'Net Equity:')}</span>
-                  <b className="text-indigo-700">{formatMoney(pt.netEquity)}</b>
-                </div>
-              </div>
-            ))
-          )}
+              );
+            })}
+          </div>
+
+          <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-xs font-bold text-sky-900 flex items-center gap-2">
+            <Info className="w-4 h-4 text-sky-600 shrink-0" />
+            <span>حصة الربح/الخسارة تقديرية للعرض فقط — لا ترحيل محاسبي ولا حركة حساب ولا تحديث رأس مال.</span>
+          </div>
         </div>
       )}
 
-      {/* TAB 2: Partners Management */}
+      {/* =====================================================================
+          TAB 2: الشركاء (Exact 9 Columns + Export + Add Partner Modal)
+         ===================================================================== */}
       {tab === 'partners' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto text-xs">
-          <table className="w-full">
-            <thead className="bg-slate-100 text-slate-700">
-              <tr>
-                <th className="px-4 py-3 text-start">{t('اسم الشريك', 'Partner Name')}</th>
-                <th className="px-4 py-3 text-start">{t('الصفة', 'Role')}</th>
-                <th className="px-4 py-3 text-center">{t('الهاتف', 'Phone')}</th>
-                <th className="px-4 py-3 text-center">{t('نسبة الملكية', 'Share %')}</th>
-                <th className="px-4 py-3 text-end">{t('رأس المال الافتتاحي', 'Opening Capital')}</th>
-                <th className="px-4 py-3 text-center">{t('إجراءات', 'Actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {partnerSummaries.map((pt) => (
-                <tr key={pt.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-black text-slate-900">{pt.name}</td>
-                  <td className="px-4 py-3 text-slate-600 font-bold">{pt.role}</td>
-                  <td className="px-4 py-3 text-center font-mono text-slate-500">{pt.phone || '—'}</td>
-                  <td className="px-4 py-3 text-center"><span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-black">{pt.share}%</span></td>
-                  <td className="px-4 py-3 text-end font-black text-blue-700">{formatMoney(pt.opening)}</td>
-                  <td className="px-4 py-3">
-                    {isCompanyAdmin && (
-                      <div className="flex justify-center gap-1.5">
-                        <button type="button" onClick={() => openEditPartner(pt)} className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"><Pencil className="w-3.5 h-3.5" /></button>
-                        <button type="button" onClick={() => removeAddonRecord('equity_partners', pt.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {partnerSummaries.length === 0 && (
-                <tr><td colSpan={6} className="p-8 text-center text-slate-400 font-bold">{t('لا يوجد شركاء بعد', 'No partners yet')}</td></tr>
-              )}
-            </tbody>
-          </table>
+        <div className="space-y-4">
+          {renderWarningBanner()}
+
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <ExcelToolbar
+                  compact
+                  filename={`ELMGHRABI-Partners-${todayStr}.xlsx`}
+                  headers={['اسم الشريك', 'نسبة الشراكة %', 'رأس المال', 'المسحوبات', 'حد السحب الشخصي', 'حصة الربح التقديرية', 'حقوق الشريك التحليلية', 'الحالة']}
+                  rows={partnerRows.map((p) => [
+                    p.name,
+                    p.pct,
+                    p.totalCapital,
+                    p.withdrawalsAll,
+                    p.limit ?? 'بدون حد',
+                    p.estProfitShare,
+                    p.analyticalEquity,
+                    p.isActive ? 'نشط' : 'غير نشط',
+                  ])}
+                />
+                <button type="button" onClick={() => window.print()} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold inline-flex items-center gap-1 cursor-pointer">
+                  <Printer className="w-3.5 h-3.5" /> {t('طباعة', 'Print')}
+                </button>
+              </div>
+              <input
+                value={partnerSearch}
+                onChange={(e) => setPartnerSearch(e.target.value)}
+                placeholder={t('بحث ...', 'Search...')}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 w-56 outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-3 text-start">اسم الشريك</th>
+                    <th className="px-2.5 py-3 text-center">نسبة الشراكة %</th>
+                    <th className="px-2.5 py-3 text-end">رأس المال</th>
+                    <th className="px-2.5 py-3 text-end">المسحوبات</th>
+                    <th className="px-2.5 py-3 text-center">حد السحب الشخصي</th>
+                    <th className="px-2.5 py-3 text-end">حصة الربح التقديرية</th>
+                    <th className="px-2.5 py-3 text-end">حقوق الشريك التحليلية</th>
+                    <th className="px-2.5 py-3 text-center">الحالة</th>
+                    <th className="px-2.5 py-3 text-center">خيار</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {partnerRows
+                    .filter((p) => !partnerSearch.trim() || `${p.name} ${p.code} ${p.phone}`.toLowerCase().includes(partnerSearch.trim().toLowerCase()))
+                    .map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50">
+                        <td className="px-3 py-2.5">
+                          <div className="font-black text-slate-900">{p.name}</div>
+                          {p.code && <div className="text-[10px] font-mono text-slate-400">{p.code}</div>}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-center font-black text-indigo-700">{p.pct.toFixed(2)}%</td>
+                        <td className="px-2.5 py-2.5 text-end font-bold text-teal-700">{formatMoney(p.totalCapital)}</td>
+                        <td className="px-2.5 py-2.5 text-end font-bold text-orange-600">{formatMoney(p.withdrawalsAll)}</td>
+                        <td className="px-2.5 py-2.5 text-center">
+                          {p.limit != null ? (
+                            <span className={`font-bold ${p.overLimit ? 'text-rose-600' : 'text-slate-700'}`}>{formatMoney(p.limit)}</span>
+                          ) : (
+                            <span className="text-slate-400">بدون حد</span>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-end font-bold text-purple-700">{formatMoney(p.estProfitShare)}</td>
+                        <td className="px-2.5 py-2.5 text-end font-black text-blue-700">{formatMoney(p.analyticalEquity)}</td>
+                        <td className="px-2.5 py-2.5 text-center">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${p.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                            {p.isActive ? 'نشط' : 'غير نشط'}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-2.5">
+                          <div className="flex items-center justify-center gap-1">
+                            <button type="button" onClick={() => openMovementModal(p.id, 'capital_in')} title="إيداع رأس مال" className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"><ArrowDownLeft className="w-3.5 h-3.5" /></button>
+                            <button type="button" onClick={() => openMovementModal(p.id, 'drawing')} title="سحب شخصي" className="p-1.5 rounded-lg bg-orange-50 text-orange-700 hover:bg-orange-100 cursor-pointer"><ArrowUpRight className="w-3.5 h-3.5" /></button>
+                            {isCompanyAdmin && (
+                              <>
+                                <button type="button" onClick={() => openEditPartner(p)} title="تعديل" className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"><Pencil className="w-3.5 h-3.5" /></button>
+                                <button type="button" onClick={() => removeAddonRecord('equity_partners', p.id)} title="حذف" className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  {partnerRows.length === 0 && (
+                    <tr><td colSpan={9} className="p-8 text-center text-slate-400 font-bold">لا يوجد شركاء مسجلون بعد — اضغط (إضافة شريك) للبدء</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* TAB 3: Capital & Drawings */}
-      {tab === 'capital' && (
-        <div className="grid lg:grid-cols-12 gap-4 items-start text-xs">
-          <form onSubmit={handleSaveTx} className="lg:col-span-4 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
-            <h3 className="font-black text-sm text-slate-900 border-b border-slate-100 pb-2">{t('تسجيل حركة رأس مال أو مسحوبات', 'Record Capital / Drawing')}</h3>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setTxForm((p) => ({ ...p, type: 'capital_in' }))} className={`py-2 rounded-xl font-extrabold border cursor-pointer ${txForm.type === 'capital_in' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>
-                + {t('إيداع رأس مال', 'Capital In')}
-              </button>
-              <button type="button" onClick={() => setTxForm((p) => ({ ...p, type: 'drawing' }))} className={`py-2 rounded-xl font-extrabold border cursor-pointer ${txForm.type === 'drawing' ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>
-                - {t('مسحوبات شخصية', 'Drawing')}
-              </button>
+      {/* =====================================================================
+          TAB 3: رأس المال والمسحوبات (Exact 4-Card Gradient Launcher + 4 Sub-Pages)
+         ===================================================================== */}
+      {tab === 'reports' && !reportSub && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+            <div>
+              <h2 className="font-black text-base text-slate-900">تقارير الشركاء</h2>
+              <p className="text-xs text-slate-500 font-semibold">اختر تقريراً للفتح — البطاقات أزرار تنقّل قابلة للضغط.</p>
             </div>
-            <select required value={txForm.partnerId} onChange={(e) => setTxForm((p) => ({ ...p, partnerId: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
-              <option value="">{t('— اختر الشريك —', '— Select Partner —')}</option>
-              {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <div className="grid grid-cols-2 gap-2.5">
-              <input required type="number" min="1" step="any" value={txForm.amount} onChange={(e) => setTxForm((p) => ({ ...p, amount: e.target.value }))} placeholder={t('المبلغ *', 'Amount *')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black" />
-              <input type="date" value={txForm.date} onChange={(e) => setTxForm((p) => ({ ...p, date: e.target.value }))} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-mono" />
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                { id: 'summary', title: 'ملخص الشركاء', desc: 'نسب الشراكة ورأس المال والمسحوبات والحصة التقديرية وحقوق الشريك', grad: 'from-blue-600 to-blue-700' },
+                { id: 'capital', title: 'رأس مال الشركاء', desc: 'رأس المال الافتتاحي والإضافات والحسابات المستقبلة للإيداعات', grad: 'from-emerald-600 to-emerald-700' },
+                { id: 'withdrawals', title: 'مسحوبات الشركاء', desc: 'مسحوبات الفترة مقارنة بحد السحب الشخصي ونسبة الاستهلاك', grad: 'from-orange-500 to-amber-600' },
+                { id: 'movements', title: 'حركة رأس المال والمسحوبات', desc: 'سجل تفصيلي بكل حركات الإيداع والسحب مع التصفية والطباعة', grad: 'from-teal-600 to-cyan-700' },
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setReportSub(c.id)}
+                  className={`rounded-2xl p-5 bg-gradient-to-br ${c.grad} text-white text-start shadow-md hover:opacity-95 transition flex flex-col justify-between gap-4 cursor-pointer`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="font-black text-base">{c.title}</div>
+                    <p className="text-[11px] text-white/85 leading-relaxed">{c.desc}</p>
+                  </div>
+                  <div className="flex items-center justify-end gap-1 text-xs font-extrabold">
+                    <span>اضغط للفتح</span>
+                    <ChevronLeft className="w-4 h-4" />
+                  </div>
+                </button>
+              ))}
             </div>
-            <input value={txForm.note} onChange={(e) => setTxForm((p) => ({ ...p, note: e.target.value }))} placeholder={t('البيان / الملاحظة...', 'Note...')} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-            <button type="submit" className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">{t('حفظ الحركة', 'Save Transaction')}</button>
-          </form>
+            <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-2.5 text-xs font-bold text-sky-900">
+              تقارير تحليلية داخل الموديول — تُحسب عند الطلب فقط بدون ترحيل محاسبي.
+            </div>
+          </div>
+        </div>
+      )}
 
-          <div className="lg:col-span-8 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs overflow-x-auto">
+      {/* TAB 3 SUB-PAGE 1: ملخص الشركاء (9 Columns) */}
+      {tab === 'reports' && reportSub === 'summary' && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <h2 className="font-black text-base text-slate-900">ملخص الشركاء</h2>
+            <button type="button" onClick={() => setReportSub(null)} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold inline-flex items-center gap-1 cursor-pointer">
+              <ArrowRight className="w-3.5 h-3.5" /> رجوع لتقارير الشركاء
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold">
+              <option value="all">كل الفروع</option>
+              {branches.map((b, i) => <option key={i} value={b}>{b}</option>)}
+            </select>
+          </div>
+          <div className="rounded-xl bg-blue-50 border border-blue-200 px-4 py-2.5 font-extrabold text-blue-900">
+            صافي نتيجة الفترة: {formatMoney(periodNetProfit)} ({dateFrom} — {dateTo}) · عرض تحليلي فقط — غير مرحّل
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full">
-              <thead className="bg-slate-50 text-slate-600">
+              <thead className="bg-slate-100 text-slate-700">
                 <tr>
-                  <th className="px-3 py-2.5 text-start">{t('التاريخ', 'Date')}</th>
-                  <th className="px-3 py-2.5 text-start">{t('الشريك', 'Partner')}</th>
-                  <th className="px-3 py-2.5 text-center">{t('النوع', 'Type')}</th>
-                  <th className="px-3 py-2.5 text-end">{t('المبلغ', 'Amount')}</th>
-                  <th className="px-3 py-2.5 text-start">{t('البيان', 'Note')}</th>
-                  <th className="px-2 py-2.5 text-center">×</th>
+                  <th className="px-2.5 py-2.5 text-start">اسم الشريك</th>
+                  <th className="px-2 py-2.5 text-center">نسبة الشراكة %</th>
+                  <th className="px-2 py-2.5 text-end">رأس المال الافتتاحي</th>
+                  <th className="px-2 py-2.5 text-end">إضافات الفترة</th>
+                  <th className="px-2 py-2.5 text-end">رأس المال</th>
+                  <th className="px-2 py-2.5 text-end">المسحوبات</th>
+                  <th className="px-2 py-2.5 text-center">حد السحب</th>
+                  <th className="px-2 py-2.5 text-end">حصة الربح التقديرية</th>
+                  <th className="px-2.5 py-2.5 text-end">حقوق الشريك التحليلية</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {transactions.map((tr) => (
-                  <tr key={tr.id}>
-                    <td className="px-3 py-2 font-mono text-slate-500">{tr.date}</td>
-                    <td className="px-3 py-2 font-extrabold">{tr.partnerName}</td>
-                    <td className="px-3 py-2 text-center">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${tr.type === 'drawing' ? 'bg-rose-100 text-rose-700' : tr.type === 'profit_share' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                        {tr.type === 'drawing' ? t('مسحوبات (-)', 'Drawing') : tr.type === 'profit_share' ? t('أرباح (+)', 'Profit') : t('رأس مال (+)', 'Capital')}
-                      </span>
-                    </td>
-                    <td className={`px-3 py-2 text-end font-black ${tr.type === 'drawing' ? 'text-rose-600' : 'text-emerald-700'}`}>
-                      {tr.type === 'drawing' ? '-' : '+'}{formatMoney(tr.amount)}
-                    </td>
-                    <td className="px-3 py-2 text-slate-500">{tr.note}</td>
-                    <td className="px-2 py-2 text-center">
-                      <button type="button" onClick={() => removeAddonRecord('equity_transactions', tr.id)} className="text-rose-500 p-1 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
-                    </td>
+                {partnerRows.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-2.5 py-2 font-black">{p.name}</td>
+                    <td className="px-2 py-2 text-center font-bold">{p.pct.toFixed(2)}%</td>
+                    <td className="px-2 py-2 text-end">{formatMoney(p.opening)}</td>
+                    <td className="px-2 py-2 text-end text-emerald-700">{formatMoney(p.capitalAddedPeriod)}</td>
+                    <td className="px-2 py-2 text-end font-bold">{formatMoney(p.totalCapital)}</td>
+                    <td className="px-2 py-2 text-end text-rose-600">{formatMoney(p.withdrawalsAll)}</td>
+                    <td className="px-2 py-2 text-center">{p.limit != null ? formatMoney(p.limit) : 'بدون حد'}</td>
+                    <td className="px-2 py-2 text-end text-purple-700 font-bold">{formatMoney(p.estProfitShare)}</td>
+                    <td className="px-2.5 py-2 text-end font-black text-blue-700">{formatMoney(p.analyticalEquity)}</td>
                   </tr>
                 ))}
-                {transactions.length === 0 && (
-                  <tr><td colSpan={6} className="p-6 text-center text-slate-400 font-bold">{t('لا توجد حركات مسجلة بعد', 'No transactions yet')}</td></tr>
-                )}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {/* TAB 4: Profits Distribution */}
-      {tab === 'profits' && (
+      {/* TAB 3 SUB-PAGE 2: رأس مال الشركاء (5 Columns) */}
+      {tab === 'reports' && reportSub === 'capital' && (
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="font-black text-base text-slate-900">{t('توزيع الأرباح على الشركاء', 'Profit Distribution')}</h3>
-              <p className="text-slate-500">{t(`صافي الربح القابل للتوزيع: ${formatMoney(distributableProfit)} (بعد خصم الاحتياطي ${eqSettings.reservePct}%)`, `Distributable profit: ${formatMoney(distributableProfit)}`)}</p>
-            </div>
-            <button type="button" onClick={handleDistributeProfits} className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
-              <CheckCircle2 className="w-4 h-4" />
-              {t('ترحيل وتوزيع الأرباح الآن', 'Post & Distribute Profits Now')}
-            </button>
-          </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {partnerSummaries.map((p) => (
-              <div key={p.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
-                <div className="flex justify-between font-black text-sm"><span>{p.name}</span><span className="text-indigo-700">{p.share}%</span></div>
-                <div className="flex justify-between"><span>{t('الحصة المستحقة:', 'Profit Share:')}</span><b className="text-emerald-700">{formatMoney(p.estimatedProfitShare)}</b></div>
-                <div className="flex justify-between"><span>{t('مسحوبات الفترة:', 'Drawings:')}</span><b className="text-rose-600">-{formatMoney(p.drawings)}</b></div>
-                <div className="flex justify-between pt-1.5 border-t border-slate-200 font-black">
-                  <span>{t('الصافي المستحق للصرف:', 'Net Payable:')}</span>
-                  <span className="text-blue-700">{formatMoney(Math.max(0, p.estimatedProfitShare - (eqSettings.autoDeductDrawings ? p.drawings : 0)))}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 5: Partner Statement */}
-      {tab === 'statement' && (
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <select value={selectedPartnerId} onChange={(e) => setSelectedPartnerId(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
-              <option value="all">{t('كشف حساب جميع الشركاء', 'All Partners Statement')}</option>
-              {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <button type="button" onClick={printEquityStatement} className="px-4 py-2 rounded-xl bg-slate-900 text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
-              <Printer className="w-3.5 h-3.5" /> {t('طباعة كشف الحساب', 'Print Statement')}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <h2 className="font-black text-base text-slate-900">رأس مال الشركاء</h2>
+            <button type="button" onClick={() => setReportSub(null)} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold inline-flex items-center gap-1 cursor-pointer">
+              <ArrowRight className="w-3.5 h-3.5" /> رجوع
             </button>
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full">
-              <thead className="bg-slate-50 text-slate-600">
+              <thead className="bg-slate-100 text-slate-700">
                 <tr>
-                  <th className="px-3 py-2.5 text-start">{t('التاريخ', 'Date')}</th>
-                  <th className="px-3 py-2.5 text-start">{t('الشريك', 'Partner')}</th>
-                  <th className="px-3 py-2.5 text-start">{t('البيان', 'Description')}</th>
-                  <th className="px-3 py-2.5 text-end">{t('له (دائن +)', 'Credit (+)')}</th>
-                  <th className="px-3 py-2.5 text-end">{t('عليه (مدين -)', 'Debit (-)')}</th>
+                  <th className="px-3 py-2.5 text-start">اسم الشريك</th>
+                  <th className="px-3 py-2.5 text-end">رأس المال الافتتاحي</th>
+                  <th className="px-3 py-2.5 text-end">إضافات رأس المال خلال الفترة</th>
+                  <th className="px-3 py-2.5 text-end">إجمالي رأس المال الحالي</th>
+                  <th className="px-3 py-2.5 text-start">الحسابات التي استقبلت الإيداعات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {statementTx.map((tr) => (
-                  <tr key={tr.id}>
-                    <td className="px-3 py-2 font-mono">{tr.date}</td>
-                    <td className="px-3 py-2 font-extrabold">{tr.partnerName}</td>
-                    <td className="px-3 py-2">{tr.note}</td>
-                    <td className="px-3 py-2 text-end font-black text-emerald-700">{tr.type !== 'drawing' ? formatMoney(tr.amount) : '—'}</td>
-                    <td className="px-3 py-2 text-end font-black text-rose-600">{tr.type === 'drawing' ? formatMoney(tr.amount) : '—'}</td>
+                {partnerRows.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-3 py-2.5 font-black">{p.name}</td>
+                    <td className="px-3 py-2.5 text-end">{formatMoney(p.opening)}</td>
+                    <td className="px-3 py-2.5 text-end text-emerald-700 font-bold">{formatMoney(p.capitalAddedPeriod)}</td>
+                    <td className="px-3 py-2.5 text-end font-black text-blue-700">{formatMoney(p.totalCapital)}</td>
+                    <td className="px-3 py-2.5 text-slate-600">{p.depositAccounts.join('، ') || '—'}</td>
                   </tr>
                 ))}
-                {statementTx.length === 0 && (
-                  <tr><td colSpan={5} className="p-6 text-center text-slate-400 font-bold">{t('لا توجد حركات في كشف الحساب', 'No entries')}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3 SUB-PAGE 3: مسحوبات الشركاء (7 Columns) */}
+      {tab === 'reports' && reportSub === 'withdrawals' && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <h2 className="font-black text-base text-slate-900">مسحوبات الشركاء</h2>
+            <button type="button" onClick={() => setReportSub(null)} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold inline-flex items-center gap-1 cursor-pointer">
+              <ArrowRight className="w-3.5 h-3.5" /> رجوع
+            </button>
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full">
+              <thead className="bg-slate-100 text-slate-700">
+                <tr>
+                  <th className="px-3 py-2.5 text-start">اسم الشريك</th>
+                  <th className="px-3 py-2.5 text-end">مسحوبات الفترة</th>
+                  <th className="px-3 py-2.5 text-end">إجمالي المسحوبات</th>
+                  <th className="px-3 py-2.5 text-end">حد السحب الشخصي</th>
+                  <th className="px-3 py-2.5 text-end">المتبقي من الحد</th>
+                  <th className="px-3 py-2.5 text-center">%</th>
+                  <th className="px-3 py-2.5 text-center">الحالة</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {partnerRows.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-3 py-2.5 font-black">{p.name}</td>
+                    <td className="px-3 py-2.5 text-end text-orange-600 font-bold">{formatMoney(p.withdrawalsPeriod)}</td>
+                    <td className="px-3 py-2.5 text-end font-black text-rose-600">{formatMoney(p.withdrawalsAll)}</td>
+                    <td className="px-3 py-2.5 text-end">{p.limit != null ? formatMoney(p.limit) : 'بدون حد'}</td>
+                    <td className="px-3 py-2.5 text-end">{p.remainingLimit != null ? formatMoney(p.remainingLimit) : '—'}</td>
+                    <td className="px-3 py-2.5 text-center font-bold">{p.limitPct != null ? `${p.limitPct}%` : '—'}</td>
+                    <td className="px-3 py-2.5 text-center">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${p.overLimit ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                        {p.overLimit ? 'تجاوز الحد !' : 'ضمن الحد'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3 SUB-PAGE 4: حركة رأس المال والمسحوبات (9 Columns) */}
+      {tab === 'reports' && reportSub === 'movements' && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <h2 className="font-black text-base text-slate-900">حركة رأس المال والمسحوبات</h2>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => openMovementModal()} className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold cursor-pointer">
+                + تسجيل حركة
+              </button>
+              <button type="button" onClick={() => window.print()} className="px-3 py-1.5 rounded-xl bg-slate-100 font-bold inline-flex items-center gap-1 cursor-pointer">
+                <Printer className="w-3.5 h-3.5" /> طباعة
+              </button>
+              <button type="button" onClick={() => setReportSub(null)} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold inline-flex items-center gap-1 cursor-pointer">
+                <ArrowRight className="w-3.5 h-3.5" /> رجوع
+              </button>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <select value={movPartnerId} onChange={(e) => setMovPartnerId(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
+              <option value="all">الشريك: الكل</option>
+              {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <select value={movType} onChange={(e) => setMovType(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
+              <option value="all">نوع الحركة: الكل</option>
+              <option value="capital_in">إضافات رأس المال</option>
+              <option value="drawing">مسحوبات شخصية</option>
+            </select>
+            <select value={movAccount} onChange={(e) => setMovAccount(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
+              <option value="all">الحساب: الكل</option>
+              {ACCOUNTS_LIST.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono" />
+            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono" />
+          </div>
+
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full">
+              <thead className="bg-slate-100 text-slate-700">
+                <tr>
+                  <th className="px-2.5 py-2.5 text-start">تاريخ</th>
+                  <th className="px-2.5 py-2.5 text-start">اسم الشريك</th>
+                  <th className="px-2.5 py-2.5 text-center">نوع الحركة</th>
+                  <th className="px-2.5 py-2.5 text-end">المبلغ المدفوع</th>
+                  <th className="px-2.5 py-2.5 text-start">حساب</th>
+                  <th className="px-2.5 py-2.5 text-center">المرجع</th>
+                  <th className="px-2.5 py-2.5 text-center">أنشئ بواسطة</th>
+                  <th className="px-2.5 py-2.5 text-start">ملاحظات</th>
+                  <th className="px-2 py-2.5 text-center">خيار</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredMovements.length === 0 ? (
+                  <tr><td colSpan={9} className="p-6 text-center text-slate-400 font-bold">لا توجد حركات مسجلة في هذه الفترة</td></tr>
+                ) : (
+                  filteredMovements.map((m) => (
+                    <tr key={m.id}>
+                      <td className="px-2.5 py-2 font-mono text-slate-500">{m.date}</td>
+                      <td className="px-2.5 py-2 font-extrabold">{m.partnerName}</td>
+                      <td className="px-2.5 py-2 text-center">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${m.type === 'drawing' ? 'bg-orange-100 text-orange-800' : 'bg-emerald-100 text-emerald-700'}`}>
+                          {m.type === 'drawing' ? 'مسحوبات شخصية' : 'إضافات رأس المال'}
+                        </span>
+                      </td>
+                      <td className={`px-2.5 py-2 text-end font-black ${m.type === 'drawing' ? 'text-rose-600' : 'text-emerald-700'}`}>{formatMoney(m.amount)}</td>
+                      <td className="px-2.5 py-2">{m.account || 'الصندوق الرئيسي'}</td>
+                      <td className="px-2.5 py-2 text-center font-mono text-slate-500">{m.refNo || '—'}</td>
+                      <td className="px-2.5 py-2 text-center">{m.createdBy || 'admin'}</td>
+                      <td className="px-2.5 py-2 text-slate-500">{m.notes || '—'}</td>
+                      <td className="px-2 py-2 text-center">
+                        {isCompanyAdmin && (
+                          <button type="button" onClick={() => removeAddonRecord('equity_transactions', m.id)} className="text-rose-500 p-1 cursor-pointer">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>
@@ -539,89 +866,447 @@ export function EquityPartnersPage() {
         </div>
       )}
 
-      {/* TAB 6: Formal Statement of Owner's Equity */}
-      {tab === 'equity' && (
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs overflow-x-auto text-xs">
-          <table className="w-full">
+      {/* =====================================================================
+          TAB 4: الأرباح (4 KPI Cards + 6-Column Analytical Distribution Table)
+         ===================================================================== */}
+      {tab === 'profits' && (
+        <div className="space-y-4 text-xs">
+          <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 font-bold text-sky-900">
+            حصة الربح/الخسارة تقديرية للعرض فقط — لا ترحيل محاسبي ولا حركة حساب ولا تحديث رأس مال.
+          </div>
+
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-wrap items-end gap-3">
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">من تاريخ</label>
+              <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 font-mono" />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">إلى تاريخ</label>
+              <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 font-mono" />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-500 mb-1">عنوان المشروع / الفرع</label>
+              <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 font-bold">
+                <option value="all">كل الفروع</option>
+                {branches.map((b, i) => <option key={i} value={b}>{b}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="font-bold text-slate-500">صافي الأرباح</div>
+              <div className="text-xl font-black text-emerald-700 mt-1">{formatMoney(allTimeNetProfit)}</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">صافي الربح من الميزانية — كل العمليات بلا قيد فترة</div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="font-bold text-slate-500">صافي نتيجة الفترة</div>
+              <div className="text-xl font-black text-blue-700 mt-1">{formatMoney(periodNetProfit)}</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">صافي الربح من قائمة الدخل ({dateFrom} — {dateTo})</div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="font-bold text-slate-500">إجمالي الحصص التقديرية</div>
+              <div className="text-xl font-black text-purple-700 mt-1">{formatMoney(totalEstSharesSum)}</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">عرض تحليلي فقط — غير مرحّل</div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="font-bold text-slate-500">عدد الشركاء (نشط)</div>
+              <div className="text-xl font-black text-slate-900 mt-1">{activePartners.length}</div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+            <h3 className="font-black text-sm text-slate-900">توزيع الحصص التقديرية</h3>
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full">
+                <thead className="bg-slate-100 text-slate-700">
+                  <tr>
+                    <th className="px-3 py-2.5 text-start">اسم الشريك</th>
+                    <th className="px-3 py-2.5 text-center">نسبة الشراكة %</th>
+                    <th className="px-3 py-2.5 text-center">النوع</th>
+                    <th className="px-3 py-2.5 text-end">المبلغ التقديري</th>
+                    <th className="px-3 py-2.5 text-end">مسحوبات الشريك</th>
+                    <th className="px-3 py-2.5 text-end">الفرق</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {activePartners.length === 0 ? (
+                    <tr><td colSpan={6} className="p-6 text-center text-slate-400 font-bold">لا يوجد شركاء نشطون</td></tr>
+                  ) : (
+                    activePartners.map((p) => {
+                      const diff = Math.round((p.estProfitShare - p.withdrawalsPeriod) * 100) / 100;
+                      return (
+                        <tr key={p.id}>
+                          <td className="px-3 py-2.5 font-black">{p.name}</td>
+                          <td className="px-3 py-2.5 text-center font-bold">{p.pct.toFixed(2)}%</td>
+                          <td className="px-3 py-2.5 text-center">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${p.estProfitShare >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                              {p.estProfitShare >= 0 ? 'ربح' : 'خسارة'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-end font-black text-emerald-700">{formatMoney(p.estProfitShare)}</td>
+                          <td className="px-3 py-2.5 text-end text-rose-600 font-bold">{formatMoney(p.withdrawalsPeriod)}</td>
+                          <td className={`px-3 py-2.5 text-end font-black ${diff >= 0 ? 'text-blue-700' : 'text-rose-700'}`}>{formatMoney(diff)}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              صافي الأرباح: نفس رقم صافي الربح في الميزانية. صافي نتيجة الفترة وإجمالي الحصص وجدول التوزيع: نفس صافي الربح في قائمة الدخل (حسب الفلاتر) — بدون مجمل الربح.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          TAB 5: كشف الحساب (Exact Partner Filter -> Statement)
+         ===================================================================== */}
+      {tab === 'statement' && (
+        <div className="space-y-4 text-xs">
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+            <h3 className="font-black text-sm text-slate-900">الفلاتر</h3>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div>
+                <label className="block font-extrabold text-slate-700 mb-1">اسم الشريك:*</label>
+                <select value={stmtPartnerId} onChange={(e) => setStmtPartnerId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                  <option value="">يرجى الاختيار</option>
+                  {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">من تاريخ</label>
+                <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-mono" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">إلى تاريخ</label>
+                <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-mono" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">نوع الحركة</label>
+                <select value={movType} onChange={(e) => setMovType(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold">
+                  <option value="all">الكل</option>
+                  <option value="capital_in">إضافات رأس المال</option>
+                  <option value="drawing">مسحوبات شخصية</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">حساب</label>
+                <select value={movAccount} onChange={(e) => setMovAccount(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold">
+                  <option value="all">الكل</option>
+                  {ACCOUNTS_LIST.map((a) => <option key={a} value={a}>{a}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {!selectedStmtPartner ? (
+            <div className="bg-white rounded-2xl p-10 border border-slate-200/80 text-center text-slate-500 font-extrabold">
+              اختر شريكًا لعرض كشف الحساب التحليلي.
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+              <div className="grid sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-teal-50 border border-teal-200"><div className="text-teal-700 font-bold">إجمالي رأس المال</div><div className="text-base font-black text-teal-900">{formatMoney(selectedStmtPartner.totalCapital)}</div></div>
+                <div className="p-3 rounded-xl bg-orange-50 border border-orange-200"><div className="text-orange-700 font-bold">المسحوبات</div><div className="text-base font-black text-orange-900">{formatMoney(selectedStmtPartner.withdrawalsAll)}</div></div>
+                <div className="p-3 rounded-xl bg-purple-50 border border-purple-200"><div className="text-purple-700 font-bold">حصة الربح التقديرية</div><div className="text-base font-black text-purple-900">{formatMoney(selectedStmtPartner.estProfitShare)}</div></div>
+                <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200"><div className="text-indigo-700 font-bold">حقوق الشريك التحليلية</div><div className="text-base font-black text-indigo-900">{formatMoney(selectedStmtPartner.analyticalEquity)}</div></div>
+              </div>
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full">
+                  <thead className="bg-slate-100 text-slate-700">
+                    <tr>
+                      <th className="px-3 py-2.5 text-start">التاريخ</th>
+                      <th className="px-3 py-2.5 text-start">البيان</th>
+                      <th className="px-3 py-2.5 text-start">الحساب</th>
+                      <th className="px-3 py-2.5 text-center">المرجع</th>
+                      <th className="px-3 py-2.5 text-end">له (+)</th>
+                      <th className="px-3 py-2.5 text-end">عليه (-)</th>
+                      <th className="px-3 py-2.5 text-start">ملاحظات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {statementRows.map((r) => (
+                      <tr key={r.id}>
+                        <td className="px-3 py-2 font-mono">{r.date}</td>
+                        <td className="px-3 py-2 font-extrabold">{r.label}</td>
+                        <td className="px-3 py-2">{r.account}</td>
+                        <td className="px-3 py-2 text-center font-mono text-slate-500">{r.refNo}</td>
+                        <td className="px-3 py-2 text-end font-black text-emerald-700">{r.type !== 'drawing' ? formatMoney(r.amount) : '—'}</td>
+                        <td className="px-3 py-2 text-end font-black text-rose-600">{r.type === 'drawing' ? formatMoney(r.amount) : '—'}</td>
+                        <td className="px-3 py-2 text-slate-500">{r.notes || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =====================================================================
+          TAB 6: حقوق الملكية (Exact 2-Card Launcher + 2 Sub-Pages)
+         ===================================================================== */}
+      {tab === 'equity' && !equitySub && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+          <div>
+            <h2 className="font-black text-base text-slate-900">حقوق الملكية</h2>
+            <p className="text-xs text-slate-500 font-semibold">اختر تقريراً للفتح — البطاقات أزرار تنقّل قابلة للضغط.</p>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <button type="button" onClick={() => setEquitySub('statement')} className="rounded-2xl p-6 bg-gradient-to-br from-indigo-600 to-blue-700 text-white text-start shadow-md hover:opacity-95 transition flex flex-col justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="font-black text-lg">قائمة حقوق الملكية التحليلية</div>
+                <p className="text-xs text-white/85 mt-1">عرض إجمالي لحقوق الملكية: أول الفترة + الإضافات + حصة الربح التقديرية − المسحوبات = آخر الفترة.</p>
+              </div>
+              <div className="flex justify-end items-center gap-1 text-xs font-extrabold">اضغط للفتح <ChevronLeft className="w-4 h-4" /></div>
+            </button>
+            <button type="button" onClick={() => setEquitySub('changes')} className="rounded-2xl p-6 bg-gradient-to-br from-purple-600 to-indigo-700 text-white text-start shadow-md hover:opacity-95 transition flex flex-col justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="font-black text-lg">التغيرات في حقوق الملكية</div>
+                <p className="text-xs text-white/85 mt-1">تفصيل التغيرات في حقوق الملكية للإجمالي ولكل شريك على حدة خلال الفترة.</p>
+              </div>
+              <div className="flex justify-end items-center gap-1 text-xs font-extrabold">اضغط للفتح <ChevronLeft className="w-4 h-4" /></div>
+            </button>
+          </div>
+          <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-2.5 text-xs font-bold text-sky-900">
+            حقوق ملكية تحليلية فقط — ليست حقوق ملكية محاسبية نهائية، ولا يوجد ترحيل أرباح.
+          </div>
+        </div>
+      )}
+
+      {tab === 'equity' && equitySub === 'statement' && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <h2 className="font-black text-base text-slate-900">قائمة حقوق الملكية التحليلية</h2>
+            <button type="button" onClick={() => setEquitySub(null)} className="px-3 py-1.5 rounded-xl bg-slate-100 font-bold inline-flex items-center gap-1 cursor-pointer">
+              <ArrowRight className="w-3.5 h-3.5" /> رجوع
+            </button>
+          </div>
+          <div className="font-extrabold text-blue-700">صافي نتيجة الفترة: {formatMoney(periodNetProfit)}</div>
+          <table className="w-full border border-slate-200 rounded-xl overflow-hidden">
             <thead className="bg-slate-100 text-slate-700">
-              <tr>
-                <th className="px-3 py-3 text-start">{t('الشريك', 'Partner')}</th>
-                <th className="px-3 py-3 text-center">{t('النسبة', 'Share')}</th>
-                <th className="px-3 py-3 text-end">{t('رأس المال الافتتاحي', 'Opening')}</th>
-                <th className="px-3 py-3 text-end">{t('إضافات رأس المال (+)', 'Additions')}</th>
-                <th className="px-3 py-3 text-end">{t('الأرباح المرحلة (+)', 'Profits')}</th>
-                <th className="px-3 py-3 text-end">{t('المسحوبات (-)', 'Drawings')}</th>
-                <th className="px-3 py-3 text-end">{t('صافي حقوق الملكية', 'Net Equity')}</th>
-              </tr>
+              <tr><th className="px-4 py-3 text-start">البيان</th><th className="px-4 py-3 text-end">الإجمالي</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {partnerSummaries.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-3 py-2.5 font-black">{p.name}</td>
-                  <td className="px-3 py-2.5 text-center font-bold">{p.share}%</td>
-                  <td className="px-3 py-2.5 text-end">{formatMoney(p.opening)}</td>
-                  <td className="px-3 py-2.5 text-end text-emerald-700">{formatMoney(p.capitalAdded)}</td>
-                  <td className="px-3 py-2.5 text-end text-blue-700">{formatMoney(p.distributedProfits)}</td>
-                  <td className="px-3 py-2.5 text-end text-rose-600">-{formatMoney(p.drawings)}</td>
-                  <td className="px-3 py-2.5 text-end font-black text-indigo-700">{formatMoney(p.netEquity)}</td>
-                </tr>
-              ))}
+              <tr><td className="px-4 py-3 font-bold">رأس المال أول الفترة</td><td className="px-4 py-3 text-end font-bold">{formatMoney(totalOpeningSum)}</td></tr>
+              <tr><td className="px-4 py-3 font-bold">إضافات رأس المال خلال الفترة</td><td className="px-4 py-3 text-end font-bold text-emerald-700">{formatMoney(totalCapitalPeriodSum)}</td></tr>
+              <tr><td className="px-4 py-3 font-bold">حصة الربح التقديرية (غير مرحّلة)</td><td className="px-4 py-3 text-end font-bold text-purple-700">{formatMoney(totalEstSharesSum)}</td></tr>
+              <tr><td className="px-4 py-3 font-bold">المسحوبات الشخصية</td><td className="px-4 py-3 text-end font-bold text-rose-600">({formatMoney(totalWithdrawalsSum)})</td></tr>
+              <tr className="bg-indigo-50/70 font-black text-sm"><td className="px-4 py-3 text-indigo-950">حقوق الملكية التحليلية آخر الفترة</td><td className="px-4 py-3 text-end text-indigo-700">{formatMoney(totalAnalyticalEquitySum)}</td></tr>
             </tbody>
           </table>
         </div>
       )}
 
-      {/* TAB 7: Settings */}
+      {tab === 'equity' && equitySub === 'changes' && (
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <h2 className="font-black text-base text-slate-900">التغيرات في حقوق الملكية</h2>
+            <button type="button" onClick={() => setEquitySub(null)} className="px-3 py-1.5 rounded-xl bg-slate-100 font-bold inline-flex items-center gap-1 cursor-pointer">
+              <ArrowRight className="w-3.5 h-3.5" /> رجوع
+            </button>
+          </div>
+          <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-4 py-2.5 font-extrabold text-indigo-900">
+            أول المدة + إضافات رأس المال + حصة الربح/الخسارة التقديرية − المسحوبات الشخصية = آخر المدة
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full">
+              <thead className="bg-slate-100 text-slate-700">
+                <tr>
+                  <th className="px-3 py-2.5 text-start">اسم الشريك</th>
+                  <th className="px-3 py-2.5 text-end">حقوق الملكية أول الفترة</th>
+                  <th className="px-3 py-2.5 text-end">إضافات رأس المال</th>
+                  <th className="px-3 py-2.5 text-end">حصة الربح التقديرية</th>
+                  <th className="px-3 py-2.5 text-end">المسحوبات الشخصية</th>
+                  <th className="px-3 py-2.5 text-end">حقوق الملكية آخر الفترة</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {partnerRows.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-3 py-2.5 font-black">{p.name}</td>
+                    <td className="px-3 py-2.5 text-end">{formatMoney(p.opening)}</td>
+                    <td className="px-3 py-2.5 text-end text-emerald-700">{formatMoney(p.capitalAddedPeriod)}</td>
+                    <td className="px-3 py-2.5 text-end text-purple-700">{formatMoney(p.estProfitShare)}</td>
+                    <td className="px-3 py-2.5 text-end text-rose-600">({formatMoney(p.withdrawalsAll)})</td>
+                    <td className="px-3 py-2.5 text-end font-black text-indigo-700">{formatMoney(p.analyticalEquity)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="bg-slate-100 font-black border-t-2 border-slate-200">
+                <tr>
+                  <td className="px-3 py-3">الإجمالي</td>
+                  <td className="px-3 py-3 text-end">{formatMoney(totalOpeningSum)}</td>
+                  <td className="px-3 py-3 text-end text-emerald-700">{formatMoney(totalCapitalPeriodSum)}</td>
+                  <td className="px-3 py-3 text-end text-purple-700">{formatMoney(totalEstSharesSum)}</td>
+                  <td className="px-3 py-3 text-end text-rose-600">({formatMoney(totalWithdrawalsSum)})</td>
+                  <td className="px-3 py-3 text-end text-indigo-700">{formatMoney(totalAnalyticalEquitySum)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          TAB 7: الإعدادات (Exact Cash Cloud 2 Checkboxes + Internal Notes)
+         ===================================================================== */}
       {tab === 'settings' && (
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await saveAddonRecord('equity_settings', { id: 'default', config: eqSettings });
-            showToast(t('تم حفظ إعدادات مركز الشركاء', 'Equity settings saved'));
-          }}
-          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs max-w-xl"
-        >
-          <h3 className="font-black text-sm text-slate-900">{t('إعدادات توزيع الأرباح وحقوق الملكية', 'Equity & Profit Policy')}</h3>
+        <form onSubmit={handleSaveSettings} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs max-w-2xl">
           <div>
-            <label className="block font-bold text-slate-600 mb-1">{t('دورية توزيع الأرباح', 'Distribution Cycle')}</label>
-            <select value={eqSettings.cycle} onChange={(e) => setEqSettings((p) => ({ ...p, cycle: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
-              <option value="monthly">{t('شهري', 'Monthly')}</option>
-              <option value="quarterly">{t('ربع سنوي', 'Quarterly')}</option>
-              <option value="yearly">{t('سنوي', 'Yearly')}</option>
-            </select>
+            <h2 className="font-black text-base text-slate-900">إعدادات مركز الشركاء</h2>
+            <p className="text-[11px] text-slate-400 font-bold">إعدادات خفيفة فقط. لا حساب أرباح ولا حركات من هذه الصفحة.</p>
           </div>
-          <div>
-            <label className="block font-bold text-slate-600 mb-1">{t('نسبة الاحتياطي القانوني / التوسع قبل التوزيع (%)', 'Reserve Before Distribution (%)')}</label>
-            <input type="number" min="0" max="50" value={eqSettings.reservePct} onChange={(e) => setEqSettings((p) => ({ ...p, reservePct: Number(e.target.value) }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
-          </div>
-          <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-            <input type="checkbox" checked={eqSettings.autoDeductDrawings} onChange={(e) => setEqSettings((p) => ({ ...p, autoDeductDrawings: e.target.checked }))} className="accent-emerald-600" />
-            <span>{t('خصم المسحوبات الشخصية تلقائياً من حصة الأرباح عند الصرف', 'Auto-deduct personal drawings from payable profit share')}</span>
+          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 font-extrabold text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={eqSettings.warnOwnershipNot100} onChange={(e) => setEqSettings((p) => ({ ...p, warnOwnershipNot100: e.target.checked }))} className="w-4 h-4 accent-emerald-600" />
+            <span>تنبيه عند مجموع نسب الشراكة ≠ 100%</span>
           </label>
-          <button type="submit" className="px-6 py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold cursor-pointer">{t('حفظ الإعدادات', 'Save')}</button>
+          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 font-extrabold text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={eqSettings.warnWithdrawalOverLimit} onChange={(e) => setEqSettings((p) => ({ ...p, warnWithdrawalOverLimit: e.target.checked }))} className="w-4 h-4 accent-emerald-600" />
+            <span>تنبيه عند تجاوز حد السحب الشخصي</span>
+          </label>
+          <div>
+            <label className="block font-extrabold text-slate-700 mb-1.5">ملاحظات داخلية</label>
+            <textarea rows={3} value={eqSettings.notes} onChange={(e) => setEqSettings((p) => ({ ...p, notes: e.target.value }))} className="w-full p-3 rounded-xl border border-slate-200" />
+          </div>
+          <div className="flex gap-2">
+            <button type="submit" className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">حفظ</button>
+            <button type="button" onClick={() => setTab('dashboard')} className="px-5 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">إلغاء</button>
+          </div>
         </form>
       )}
 
-      {/* ADD / EDIT PARTNER MODAL */}
+      {/* =====================================================================
+          EXACT CASH CLOUD MODAL: إضافة شريك
+         ===================================================================== */}
       {showPartnerModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSavePartner} className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <h3 className="font-black text-base text-slate-900">{editingPartner ? t('تعديل بيانات الشريك', 'Edit Partner') : t('إضافة شريك جديد', 'Add New Partner')}</h3>
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <form onSubmit={handleSavePartner} className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 text-xs my-auto max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-black text-base text-slate-900">{editingPartner ? 'تعديل بيانات الشريك' : 'إضافة شريك'}</h3>
               <button type="button" onClick={() => setShowPartnerModal(false)} className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
-            <input required value={pForm.name} onChange={(e) => setPForm((p) => ({ ...p, name: e.target.value }))} placeholder={t('اسم الشريك *', 'Partner Name *')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
-            <div className="grid grid-cols-2 gap-2.5">
-              <input required type="number" min="0" max="100" step="any" value={pForm.share} onChange={(e) => setPForm((p) => ({ ...p, share: e.target.value }))} placeholder={t('نسبة الملكية % *', 'Share % *')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-indigo-700" />
-              <input type="number" min="0" step="any" value={pForm.openingCapital} onChange={(e) => setPForm((p) => ({ ...p, openingCapital: e.target.value }))} placeholder={t('رأس المال الافتتاحي', 'Opening Capital')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-extrabold text-slate-700 mb-1">اسم الشريك:*</label>
+                <input required value={pForm.name} onChange={(e) => setPForm((p) => ({ ...p, name: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+              <div>
+                <label className="block font-extrabold text-slate-700 mb-1">نسبة الشراكة %:*</label>
+                <input required type="number" min="0" max="100" step="any" value={pForm.ownershipPct} onChange={(e) => setPForm((p) => ({ ...p, ownershipPct: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-indigo-700" />
+              </div>
+              <div>
+                <label className="block font-extrabold text-slate-700 mb-1">تاريخ الانضمام</label>
+                <input type="date" value={pForm.joinedAt} onChange={(e) => setPForm((p) => ({ ...p, joinedAt: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <input value={pForm.role} onChange={(e) => setPForm((p) => ({ ...p, role: e.target.value }))} placeholder={t('الصفة (مؤسس/ممول)', 'Role')} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-              <input value={pForm.phone} onChange={(e) => setPForm((p) => ({ ...p, phone: e.target.value }))} placeholder={t('الهاتف', 'Phone')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+
+            <div className="grid sm:grid-cols-3 gap-3 items-start">
+              <div>
+                <label className="block font-extrabold text-slate-700 mb-1">رأس المال الافتتاحي</label>
+                <input type="number" min="0" step="any" value={pForm.openingCapital} onChange={(e) => setPForm((p) => ({ ...p, openingCapital: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-teal-700" />
+                <p className="text-[10px] text-slate-400 mt-1">عند إدخال مبلغ واختيار الحساب يُسجّل في دفتر أستاذ الحساب كإيداع رأس مالي.</p>
+              </div>
+              <div>
+                <label className="block font-extrabold text-slate-700 mb-1">الحساب المرتبط بالمبلغ:*</label>
+                <select value={pForm.linkedAccount} onChange={(e) => setPForm((p) => ({ ...p, linkedAccount: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                  {ACCOUNTS_LIST.map((a) => <option key={a} value={a}>{a}</option>)}
+                </select>
+                <p className="text-[10px] text-slate-400 mt-1">الحساب الذي يُضاف إليه المبلغ في دفتر الأستاذ.</p>
+              </div>
+              <div className="pt-6">
+                <label className="flex items-center gap-2 font-extrabold text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={pForm.isActive} onChange={(e) => setPForm((p) => ({ ...p, isActive: e.target.checked }))} className="w-4 h-4 accent-emerald-600" />
+                  <span>نشط</span>
+                </label>
+              </div>
             </div>
+
+            {/* Collapsible 1: خيارات إضافية */}
+            <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <button type="button" onClick={() => setShowExtraOpts((v) => !v)} className="w-full px-4 py-2.5 bg-slate-50 flex items-center justify-between font-extrabold text-slate-700 cursor-pointer">
+                <span>خيارات إضافية</span>
+                {showExtraOpts ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+              {showExtraOpts && (
+                <div className="p-3.5 grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 bg-white">
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">الكود</label>
+                    <input value={pForm.code} onChange={(e) => setPForm((p) => ({ ...p, code: e.target.value }))} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">الهاتف</label>
+                    <input value={pForm.phone} onChange={(e) => setPForm((p) => ({ ...p, phone: e.target.value }))} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">البريد</label>
+                    <input type="email" value={pForm.email} onChange={(e) => setPForm((p) => ({ ...p, email: e.target.value }))} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200" />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">حد السحب الشخصي</label>
+                    <input type="number" min="0" step="any" value={pForm.withdrawalLimit} onChange={(e) => setPForm((p) => ({ ...p, withdrawalLimit: e.target.value }))} placeholder="بدون حد" className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold" />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Collapsible 2: ملاحظات */}
+            <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <button type="button" onClick={() => setShowNotesOpt((v) => !v)} className="w-full px-4 py-2.5 bg-slate-50 flex items-center justify-between font-extrabold text-slate-700 cursor-pointer">
+                <span>ملاحظات</span>
+                {showNotesOpt ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+              {showNotesOpt && (
+                <div className="p-3 bg-white">
+                  <textarea rows={2} value={pForm.notes} onChange={(e) => setPForm((p) => ({ ...p, notes: e.target.value }))} className="w-full p-2.5 rounded-lg border border-slate-200" />
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setShowPartnerModal(false)} className="px-5 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">إغلاق</button>
+              <button type="submit" className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">حفظ</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* RECORD CAPITAL / DRAWING MOVEMENT MODAL */}
+      {showMovModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleSaveMovement} className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-3.5 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-base text-slate-900">تسجيل حركة رأس مال / مسحوبات</h3>
+              <button type="button" onClick={() => setShowMovModal(false)} className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setMForm((p) => ({ ...p, type: 'capital_in' }))} className={`py-2 rounded-xl font-extrabold border cursor-pointer ${mForm.type === 'capital_in' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>
+                + إضافات رأس المال
+              </button>
+              <button type="button" onClick={() => setMForm((p) => ({ ...p, type: 'drawing' }))} className={`py-2 rounded-xl font-extrabold border cursor-pointer ${mForm.type === 'drawing' ? 'bg-orange-600 text-white border-orange-600' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>
+                − مسحوبات شخصية
+              </button>
+            </div>
+            <select required value={mForm.partnerId} onChange={(e) => setMForm((p) => ({ ...p, partnerId: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+              <option value="">— اختر الشريك —</option>
+              {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <div className="grid grid-cols-2 gap-2.5">
+              <input required type="number" min="1" step="any" value={mForm.amount} onChange={(e) => setMForm((p) => ({ ...p, amount: e.target.value }))} placeholder="المبلغ *" className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black" />
+              <input type="date" value={mForm.date} onChange={(e) => setMForm((p) => ({ ...p, date: e.target.value }))} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-mono" />
+            </div>
+            <select value={mForm.account} onChange={(e) => setMForm((p) => ({ ...p, account: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+              {ACCOUNTS_LIST.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+            <input value={mForm.notes} onChange={(e) => setMForm((p) => ({ ...p, notes: e.target.value }))} placeholder="ملاحظات..." className="w-full px-3 py-2 rounded-xl border border-slate-200" />
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowPartnerModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
-              <button type="submit" className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">{t('حفظ الشريك', 'Save Partner')}</button>
+              <button type="button" onClick={() => setShowMovModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">إغلاق</button>
+              <button type="submit" className="px-6 py-2 rounded-xl bg-emerald-600 text-white font-extrabold cursor-pointer">حفظ</button>
             </div>
           </form>
         </div>
