@@ -37,9 +37,10 @@ export function SuperAdminPage() {
 
   const [activeSubTab, setActiveSubTab] = useState('tenants'); // 'tenants' | 'requests' | 'plans' | 'broadcast'
   const [search, setSearch] = useState('');
-  const [editingPlans, setEditingPlans] = useState(() => plans.map((p) => ({ ...p })));
+  const [editingPlans, setEditingPlans] = useState(() => plans.map((p) => ({ ...p, featuresAr: [...(p.featuresAr || [])] })));
+  const [newFeatureInputs, setNewFeatureInputs] = useState({});
   useEffect(() => {
-    setEditingPlans(plans.map((p) => ({ ...p })));
+    setEditingPlans(plans.map((p) => ({ ...p, featuresAr: [...(p.featuresAr || [])] })));
   }, [plans]);
   const [announceText, setAnnounceText] = useState(globalAnnouncement || '');
   const [previewReceipt, setPreviewReceipt] = useState(null);
@@ -91,8 +92,43 @@ export function SuperAdminPage() {
   };
 
   const handlePlanField = (idx, field, value) => {
+    const isNumeric = ['monthlyUsd', 'annualUsd', 'maxBranches', 'maxUsers', 'maxPos'].includes(field);
     setEditingPlans((prev) =>
-      prev.map((p, i) => (i === idx ? { ...p, [field]: Number(value) } : p))
+      prev.map((p, i) => (i === idx ? { ...p, [field]: isNumeric ? Number(value) : value } : p))
+    );
+  };
+
+  const handleAddPlanFeature = (planIdx) => {
+    const text = (newFeatureInputs[planIdx] || '').trim();
+    if (!text) return;
+    setEditingPlans((prev) =>
+      prev.map((p, i) =>
+        i === planIdx ? { ...p, featuresAr: [...(p.featuresAr || []), text] } : p
+      )
+    );
+    setNewFeatureInputs((prev) => ({ ...prev, [planIdx]: '' }));
+  };
+
+  const handleEditPlanFeature = (planIdx, featIdx, value) => {
+    setEditingPlans((prev) =>
+      prev.map((p, i) =>
+        i === planIdx
+          ? {
+              ...p,
+              featuresAr: (p.featuresAr || []).map((f, fi) => (fi === featIdx ? value : f)),
+            }
+          : p
+      )
+    );
+  };
+
+  const handleRemovePlanFeature = (planIdx, featIdx) => {
+    setEditingPlans((prev) =>
+      prev.map((p, i) =>
+        i === planIdx
+          ? { ...p, featuresAr: (p.featuresAr || []).filter((_, fi) => fi !== featIdx) }
+          : p
+      )
     );
   };
 
@@ -460,33 +496,62 @@ export function SuperAdminPage() {
         <div className="space-y-4">
           <div className="grid md:grid-cols-3 gap-4">
             {editingPlans.map((plan, idx) => (
-              <div key={plan.id} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
-                <h3 className="font-black text-base text-slate-900 border-b border-slate-100 pb-2">
-                  {plan.nameAr}
-                </h3>
+              <div key={plan.id} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3.5">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <input
+                    value={plan.nameAr || ''}
+                    onChange={(e) => handlePlanField(idx, 'nameAr', e.target.value)}
+                    className="font-black text-base text-slate-900 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 w-full outline-none focus:border-blue-500"
+                  />
+                  <label className="flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 whitespace-nowrap cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(plan.popular)}
+                      onChange={(e) => handlePlanField(idx, 'popular', e.target.checked)}
+                      className="accent-emerald-600"
+                    />
+                    {t('الأكثر طلباً', 'Popular')}
+                  </label>
+                </div>
+
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
                   <div>
-                    <label className="block font-bold text-slate-500 mb-1">{t('شهري ($)', 'Monthly ($)')}</label>
+                    <label className="block font-bold text-slate-500 mb-1">
+                      {t('شهري ($)', 'Monthly ($)')}
+                      <span className="text-[10px] text-emerald-600 ms-1">
+                        (≈ {Math.round(Number(plan.monthlyUsd || 0) * 50).toLocaleString('ar-EG')} ج.م)
+                      </span>
+                    </label>
                     <input
                       type="number"
+                      min="0"
+                      step="any"
                       value={plan.monthlyUsd}
                       onChange={(e) => handlePlanField(idx, 'monthlyUsd', e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-blue-700"
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-500 mb-1">{t('سنوي ($)', 'Annual ($)')}</label>
+                    <label className="block font-bold text-slate-500 mb-1">
+                      {t('سنوي ($)', 'Annual ($)')}
+                      <span className="text-[10px] text-emerald-600 ms-1">
+                        (≈ {Math.round(Number(plan.annualUsd || 0) * 50).toLocaleString('ar-EG')} ج.م)
+                      </span>
+                    </label>
                     <input
                       type="number"
+                      min="0"
+                      step="any"
                       value={plan.annualUsd}
                       onChange={(e) => handlePlanField(idx, 'annualUsd', e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-blue-700"
                     />
                   </div>
                   <div>
                     <label className="block font-bold text-slate-500 mb-1">{t('عدد الفروع', 'Branches')}</label>
                     <input
                       type="number"
+                      min="1"
                       value={plan.maxBranches}
                       onChange={(e) => handlePlanField(idx, 'maxBranches', e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
@@ -496,10 +561,62 @@ export function SuperAdminPage() {
                     <label className="block font-bold text-slate-500 mb-1">{t('المستخدمين', 'Users')}</label>
                     <input
                       type="number"
+                      min="1"
                       value={plan.maxUsers}
                       onChange={(e) => handlePlanField(idx, 'maxUsers', e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
                     />
+                  </div>
+                </div>
+
+                {/* Editable Features List + Add New Feature */}
+                <div className="pt-3 border-t border-slate-100 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-slate-700">
+                      {t('مميزات الباقة (تظهر في الويب سايت):', 'Plan Features:')} ({(plan.featuresAr || []).length})
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto pe-1">
+                    {(plan.featuresAr || []).map((feat, fIdx) => (
+                      <div key={fIdx} className="flex items-center gap-1.5">
+                        <input
+                          value={feat}
+                          onChange={(e) => handleEditPlanFeature(idx, fIdx, e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-[11px] font-bold outline-none focus:border-blue-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePlanFeature(idx, fIdx)}
+                          title={t('حذف الميزة', 'Remove feature')}
+                          className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 shrink-0 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-1.5 pt-1">
+                    <input
+                      value={newFeatureInputs[idx] || ''}
+                      onChange={(e) =>
+                        setNewFeatureInputs((prev) => ({ ...prev, [idx]: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddPlanFeature(idx);
+                        }
+                      }}
+                      placeholder={t('اكتب ميزة جديدة للباقة...', 'Type new feature...')}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/40 focus:bg-white text-[11px] font-bold outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleAddPlanFeature(idx)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] whitespace-nowrap cursor-pointer"
+                    >
+                      + {t('إضافة', 'Add')}
+                    </button>
                   </div>
                 </div>
 

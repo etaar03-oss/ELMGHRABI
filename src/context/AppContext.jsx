@@ -919,12 +919,35 @@ export function AppProvider({ children }) {
   };
 
   const adminSavePlans = async (updatedPlans) => {
+    const normalized = (updatedPlans || []).map((p) => ({
+      ...p,
+      monthlyUsd: Number(p.monthlyUsd || 0),
+      annualUsd: Number(p.annualUsd || 0),
+      maxBranches: Number(p.maxBranches || 1),
+      maxUsers: Number(p.maxUsers || 1),
+      maxPos: Number(p.maxPos || 1),
+      featuresAr: Array.isArray(p.featuresAr) ? p.featuresAr.filter((f) => String(f || '').trim() !== '') : [],
+    }));
+    // Apply immediately in local state so Website & Subscription pages update right away
+    setPlans(normalized);
     if (authMode === 'firebase' && db) {
-      await setDoc(doc(db, 'platform', 'config'), { plans: updatedPlans }, { merge: true });
-    } else {
-      setPlans(updatedPlans);
+      try {
+        await setDoc(doc(db, 'platform', 'config'), { plans: normalized }, { merge: true });
+      } catch (err) {
+        showToast(
+          lang === 'ar'
+            ? `تعذر الحفظ في السحابة: ${err?.message || 'تحقق من صلاحيات المدير'}`
+            : `Cloud save failed: ${err?.message}`,
+          'error'
+        );
+        return;
+      }
     }
-    showToast(lang === 'ar' ? 'تم تحديث باقات وأسعار المنصة بنجاح' : 'Platform plans saved');
+    showToast(
+      lang === 'ar'
+        ? 'تم حفظ وتطبيق الأسعار والمميزات الجديدة على الويب سايت والتطبيق بنجاح!'
+        : 'Plans, prices & features saved and applied live!'
+    );
   };
 
   const adminSaveAnnouncement = async (announcement) => {
