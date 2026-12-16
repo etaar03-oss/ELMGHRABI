@@ -59,6 +59,7 @@ export function PublicStorefrontPage({ storeId }) {
 
   // Store Customer Contact Messages states
   const myMsgsKey = `elmghrabi_my_messages_${storeId}`;
+  const customerProfileKey = `elmghrabi_customer_profile_${storeId}`;
   const [myMsgs, setMyMsgs] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(`elmghrabi_my_messages_${storeId}`) || '[]');
@@ -67,11 +68,37 @@ export function PublicStorefrontPage({ storeId }) {
       return [];
     }
   });
+  const initialCustomerProfile = (() => {
+    try {
+      const p = JSON.parse(localStorage.getItem(`elmghrabi_customer_profile_${storeId}`) || 'null');
+      if (p && p.name && p.phone) return p;
+      const msgs = JSON.parse(localStorage.getItem(`elmghrabi_my_messages_${storeId}`) || '[]');
+      if (Array.isArray(msgs) && msgs[0]?.name && msgs[0]?.phone) {
+        return { name: msgs[0].name, phone: msgs[0].phone, email: msgs[0].email || '' };
+      }
+      const ords = JSON.parse(localStorage.getItem(`elmghrabi_my_orders_${storeId}`) || '[]');
+      if (Array.isArray(ords) && ords[0]?.customerName && ords[0]?.phone) {
+        return { name: ords[0].customerName, phone: ords[0].phone, email: '' };
+      }
+    } catch {
+      // ignore
+    }
+    return { name: '', phone: '', email: '' };
+  })();
   const [contactOpen, setContactOpen] = useState(
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('contact') === '1'
   );
   const [contactTab, setContactTab] = useState('send'); // 'send' | 'history'
-  const [contactForm, setContactForm] = useState({ name: '', phone: '', email: '', subject: '', message: '' });
+  const [contactForm, setContactForm] = useState({
+    name: initialCustomerProfile.name || '',
+    phone: initialCustomerProfile.phone || '',
+    email: initialCustomerProfile.email || '',
+    subject: '',
+    message: '',
+  });
+  const [editingSenderInfo, setEditingSenderInfo] = useState(
+    !(initialCustomerProfile.name && initialCustomerProfile.phone)
+  );
   const [sentMsgCard, setSentMsgCard] = useState(null);
   const [bellOpen, setBellOpen] = useState(false);
   const seenStoreBellStorageKey = `elmghrabi_storefront_seen_bell_${storeId}`;
@@ -266,9 +293,14 @@ export function PublicStorefrontPage({ storeId }) {
       const updatedMine = [msgObj, ...myMsgs.filter((x) => x.id !== msgObj.id)].slice(0, 20);
       setMyMsgs(updatedMine);
       localStorage.setItem(myMsgsKey, JSON.stringify(updatedMine));
+      localStorage.setItem(
+        customerProfileKey,
+        JSON.stringify({ name: msgObj.name, phone: msgObj.phone, email: msgObj.email })
+      );
     } catch {
       // ignore storage errors
     }
+    setEditingSenderInfo(false);
     const waDigits = String(storeData?.whatsapp || '201124158545').replace(/[^0-9]/g, '');
     const waPhone = waDigits.startsWith('0') ? `2${waDigits}` : waDigits;
     const waText = encodeURIComponent(
@@ -349,6 +381,16 @@ export function PublicStorefrontPage({ storeId }) {
       const updatedMine = [orderObj, ...myOrders.filter((x) => x.orderNo !== orderNo)].slice(0, 15);
       setMyOrders(updatedMine);
       localStorage.setItem(myOrdersKey, JSON.stringify(updatedMine));
+      localStorage.setItem(
+        customerProfileKey,
+        JSON.stringify({ name: orderObj.customerName, phone: orderObj.phone, email: contactForm.email || '' })
+      );
+      setContactForm((prev) => ({
+        ...prev,
+        name: prev.name || orderObj.customerName,
+        phone: prev.phone || orderObj.phone,
+      }));
+      setEditingSenderInfo(false);
     } catch {
       // ignore storage errors
     }
@@ -1027,20 +1069,42 @@ export function PublicStorefrontPage({ storeId }) {
                     </div>
                   ) : (
                     <form onSubmit={handleSendContactMsg} className="space-y-3">
-                      <div className="grid sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="block font-bold text-slate-600 mb-1">الاسم *</label>
-                          <input required placeholder="اسمك الكريم" value={contactForm.name} onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                      {!editingSenderInfo && contactForm.name.trim() && contactForm.phone.trim() ? (
+                        <div className="p-2.5 rounded-2xl bg-blue-50/80 border border-blue-200 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-black text-blue-900 truncate">
+                              مرحباً {contactForm.name} — <span className="font-mono">{contactForm.phone}</span>
+                            </div>
+                            <div className="text-[10px] font-bold text-blue-700">
+                              بياناتك محفوظة تلقائياً لسرعة الإرسال
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditingSenderInfo(true)}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 text-[10px] font-extrabold shrink-0 cursor-pointer"
+                          >
+                            تعديل بياناتي
+                          </button>
                         </div>
-                        <div>
-                          <label className="block font-bold text-slate-600 mb-1">رقم الجوال *</label>
-                          <input required placeholder="01xxxxxxxxx" value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
-                        </div>
-                      </div>
-                      <div>
-                        <label className="block font-bold text-slate-600 mb-1">البريد الإلكتروني (اختياري)</label>
-                        <input type="email" placeholder="name@example.com" value={contactForm.email} onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-                      </div>
+                      ) : (
+                        <>
+                          <div className="grid sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block font-bold text-slate-600 mb-1">الاسم *</label>
+                              <input required placeholder="اسمك الكريم" value={contactForm.name} onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                            </div>
+                            <div>
+                              <label className="block font-bold text-slate-600 mb-1">رقم الجوال *</label>
+                              <input required placeholder="01xxxxxxxxx" value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block font-bold text-slate-600 mb-1">البريد الإلكتروني (اختياري)</label>
+                            <input type="email" placeholder="name@example.com" value={contactForm.email} onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                          </div>
+                        </>
+                      )}
                       <div>
                         <label className="block font-bold text-slate-600 mb-1">الموضوع *</label>
                         <input required placeholder="استفسار عن منتج / متابعة طلب / عرض سعر" value={contactForm.subject} onChange={(e) => setContactForm({ ...contactForm, subject: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
