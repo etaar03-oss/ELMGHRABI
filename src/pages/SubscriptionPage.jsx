@@ -749,12 +749,26 @@ export function SubscriptionPage() {
                 : t('منتهي', 'Expired')}
             </span>
           </div>
+          {sub.startDate && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-blue-100">{t('بداية التجربة / الاشتراك:', 'Started:')}</span>
+              <span className="font-mono font-bold">{sub.startDate}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <span className="text-blue-100 flex items-center gap-1">
               <Calendar className="w-3 h-3" /> {t('ينتهي في:', 'Expires:')}
             </span>
             <span className="font-mono font-bold">{sub.endDate || '2027-12-01'}</span>
           </div>
+          {sub.status === 'trial' && sub.endDate && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-blue-100">{t('المتبقي من الشهر التجريبي:', 'Trial Remaining:')}</span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-300 text-slate-900 font-black text-[10px]">
+                {Math.max(0, Math.ceil((new Date(`${sub.endDate}T23:59:59`).getTime() - Date.now()) / 86400000))} {t('يوم', 'days')}
+              </span>
+            </div>
+          )}
           <div className="pt-1 border-t border-white/15 text-[10px] text-blue-100 flex items-center justify-between">
             <span>الفروع: {activePlanObj?.maxBranches ?? sub.maxBranches ?? 1}</span>
             <span>المستخدمين: {activePlanObj?.maxUsers ?? sub.maxUsers ?? 1}</span>

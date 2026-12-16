@@ -104,6 +104,12 @@ export function AppProvider({ children }) {
   const [authMode, setAuthMode] = useState('none'); // 'none' | 'firebase' | 'demo'
   const [authLoading, setAuthLoading] = useState(true);
   const [toast, setToast] = useState(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
 
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [products, setProducts] = useState([]);
@@ -335,11 +341,21 @@ export function AppProvider({ children }) {
           if (snap.exists()) {
             const data = snap.data();
             const rawSub = data.subscription || {};
+            const regStart =
+              rawSub.startDate ||
+              String(data.registeredAt || data.createdAt || '').slice(0, 10) ||
+              new Date().toISOString().slice(0, 10);
+            let effectiveEndDate = rawSub.endDate || DEFAULT_SETTINGS.subscription.endDate;
+            if (rawSub.status === 'trial' && !rawSub.endDateManuallySet && regStart) {
+              effectiveEndDate = new Date(new Date(`${regStart}T00:00:00`).getTime() + 30 * 86400000)
+                .toISOString()
+                .slice(0, 10);
+            }
             const durDays =
-              rawSub.startDate && rawSub.endDate
+              regStart && effectiveEndDate
                 ? Math.round(
-                    (new Date(`${rawSub.endDate}T00:00:00`).getTime() -
-                      new Date(`${rawSub.startDate}T00:00:00`).getTime()) /
+                    (new Date(`${effectiveEndDate}T00:00:00`).getTime() -
+                      new Date(`${regStart}T00:00:00`).getTime()) /
                       86400000
                   )
                 : 0;
@@ -356,6 +372,8 @@ export function AppProvider({ children }) {
               subscription: {
                 ...DEFAULT_SETTINGS.subscription,
                 ...rawSub,
+                startDate: regStart,
+                endDate: effectiveEndDate,
                 billingCycle: resolvedCycle,
               },
             });
@@ -594,8 +612,9 @@ export function AppProvider({ children }) {
   };
 
   const registerBusiness = async (form) => {
-    const startDate = new Date().toISOString().slice(0, 10);
-    const trialEnd = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+    const now = new Date();
+    const startDate = now.toISOString().slice(0, 10);
+    const trialEnd = new Date(now.getTime() + 30 * 86400000).toISOString().slice(0, 10);
     const newSettings = {
       ...DEFAULT_SETTINGS,
       businessName: form.businessName || DEFAULT_SETTINGS.businessName,
@@ -606,7 +625,7 @@ export function AppProvider({ children }) {
       currency: form.currency || 'EGP',
       subscription: {
         planId: 'basic',
-        planName: 'فترة تجريبية مجانية (14 يوم)',
+        planName: 'فترة تجريبية مجانية (شهر — 30 يوم)',
         status: 'trial',
         billingCycle: 'monthly',
         startDate,
@@ -1565,19 +1584,21 @@ export function AppProvider({ children }) {
 
   const t = useCallback((ar, en) => (lang === 'ar' ? ar : en), [lang]);
 
-  // Real-time Account Suspension & Subscription Expiry Lock State (never locks Super Admin)
+  // Real-time Account Suspension & Trial/Subscription Expiry Lock State (never locks Super Admin)
   const subInfo = settings?.subscription || {};
+  const isTrial = subInfo.status === 'trial';
   const isSuspended = !isSuperAdmin && subInfo.status === 'suspended';
   const isDateExpired = Boolean(
     subInfo.endDate &&
       !Number.isNaN(Date.parse(`${subInfo.endDate}T23:59:59`)) &&
-      new Date(`${subInfo.endDate}T23:59:59`).getTime() < Date.now()
+      new Date(`${subInfo.endDate}T23:59:59`).getTime() < nowTick
   );
   const isExpired =
     !isSuperAdmin && !isSuspended && (subInfo.status === 'expired' || isDateExpired);
   const accountLockState = {
     isSuspended,
     isExpired,
+    isTrial,
     isLocked: isSuspended || isExpired,
     lockType: isSuspended ? 'suspended' : isExpired ? 'expired' : null,
     suspendReason:
@@ -1585,6 +1606,7 @@ export function AppProvider({ children }) {
       (lang === 'ar'
         ? 'تم إيقاف هذا الحساب من قِبل إدارة المنصة. يرجى التواصل مع الإدارة لإعادة التفعيل.'
         : 'This account has been suspended by the platform administrator.'),
+    startDate: subInfo.startDate || '',
     endDate: subInfo.endDate || '',
     planName: subInfo.planName || '',
   };

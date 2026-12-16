@@ -101,7 +101,7 @@ export function RegisterPage({ onNavigate }) {
           {t('ابدأ رحلتك مع ELMGHRABI', 'Start Your Journey with ELMGHRABI')}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-1 font-semibold">
-          {t('أنشئ حسابك خلال دقائق وابدأ مجاناً ببيانات معزولة تماماً', 'Create your account in minutes and start free')}
+          {t('أنشئ حسابك خلال دقائق واحصل على شهر تجريبي مجاني (30 يوم) من يوم التسجيل', 'Create your account in minutes & get a 30-day free trial from registration day')}
         </p>
       </div>
 

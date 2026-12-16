@@ -14,6 +14,7 @@ import { useApp } from '../context/AppContext';
 export function AccountLockScreen({ onOpenSubscription, onLogout }) {
   const { accountLockState, settings, t } = useApp();
   const isSuspended = accountLockState.isSuspended;
+  const isTrialExpired = !isSuspended && accountLockState.isTrial;
 
   return (
     <div className="min-h-[70vh] flex items-center justify-center p-4">
@@ -35,18 +36,27 @@ export function AccountLockScreen({ onOpenSubscription, onLogout }) {
             <Lock className="w-3.5 h-3.5" />
             {isSuspended
               ? t('الحساب موقوف من قِبل الإدارة', 'Account Suspended')
+              : isTrialExpired
+              ? t('انتهت مدة الشهر التجريبي المجاني', '30-Day Trial Ended')
               : t('انتهت فترة اشتراك الباقة', 'Subscription Expired')}
           </span>
 
           <h1 className="text-xl sm:text-2xl font-black text-slate-900">
             {isSuspended
               ? t('تم إيقاف الوصول إلى هذا الحساب مؤقتاً', 'Access to This Account is Suspended')
+              : isTrialExpired
+              ? t('انتهت المدة التجريبية — اشترك الآن لتفعيل حسابك', 'Trial Period Ended — Subscribe to Activate')
               : t('انتهت صلاحية باقتك — يرجى التجديد للمتابعة', 'Your Plan Has Expired — Renew to Continue')}
           </h1>
 
           <p className="text-xs sm:text-sm text-slate-600 font-semibold leading-relaxed">
             {isSuspended
               ? accountLockState.suspendReason
+              : isTrialExpired
+              ? t(
+                  `انتهت مدة الشهر التجريبي المجاني (30 يوم) لنشاط (${settings?.businessName || ''}) التي بدأت في ${accountLockState.startDate || '—'} وانتهت بتاريخ ${accountLockState.endDate || '—'}. تم إغلاق الحساب تلقائياً — اختر باقة واشترك الآن لتفعيل حسابك والعودة للعمل دون فقدان أي بيانات.`,
+                  `Your 30-day free trial for (${settings?.businessName || ''}) ended on ${accountLockState.endDate}. Please subscribe to a plan to activate your account.`
+                )
               : t(
                   `انتهت فترة باقة (${accountLockState.planName || 'الحالية'}) الخاصة بنشاط (${settings?.businessName || ''}) بتاريخ ${accountLockState.endDate || '—'}. تم إغلاق جميع صفحات النظام مؤقتاً لحين تجديد الاشتراك.`,
                   `Your subscription (${accountLockState.planName}) expired on ${accountLockState.endDate}. All pages are locked until you renew.`
@@ -79,7 +89,7 @@ export function AccountLockScreen({ onOpenSubscription, onLogout }) {
               className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-md flex items-center justify-center gap-2 cursor-pointer"
             >
               <CreditCard className="w-4 h-4" />
-              {t('تجديد الاشتراك الآن', 'Renew Subscription Now')}
+              {isTrialExpired ? t('اشترك الآن لتفعيل حسابك', 'Subscribe to Activate') : t('تجديد الاشتراك الآن', 'Renew Subscription Now')}
             </button>
           )}
 
@@ -116,6 +126,7 @@ export function AccountBlockPopupModal({ open, attemptedPageName, onClose, onOpe
   if (!open) return null;
 
   const isSuspended = accountLockState.isSuspended;
+  const isTrialExpired = !isSuspended && accountLockState.isTrial;
 
   return (
     <div className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
@@ -133,6 +144,8 @@ export function AccountBlockPopupModal({ open, attemptedPageName, onClose, onOpe
               <h3 className="font-black text-base text-slate-900">
                 {isSuspended
                   ? t('تنبيه: الحساب موقوف', 'Notice: Account Suspended')
+                  : isTrialExpired
+                  ? t('انتهت الفترة التجريبية (شهر)', 'Trial Ended')
                   : t('تنبيه: انتهى الاشتراك', 'Notice: Subscription Expired')}
               </h3>
               {attemptedPageName && (
@@ -154,6 +167,11 @@ export function AccountBlockPopupModal({ open, attemptedPageName, onClose, onOpe
         <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 text-slate-700 font-bold leading-relaxed">
           {isSuspended
             ? accountLockState.suspendReason
+            : isTrialExpired
+            ? t(
+                `انتهت مدة الشهر التجريبي بتاريخ (${accountLockState.endDate || '—'}). تم إغلاق الحساب تلقائياً — يرجى الاشتراك في إحدى الباقات لتفعيل الحساب.`,
+                `Your 30-day trial expired on (${accountLockState.endDate}). Subscribe to activate your account.`
+              )
             : t(
                 `انتهت صلاحية اشتراكك بتاريخ (${accountLockState.endDate || '—'}). تم إغلاق التنقل بين صفحات التطبيق لحين تجديد الاشتراك من صفحة الباقات.`,
                 `Your subscription expired on (${accountLockState.endDate}). Navigation is locked until you renew.`
@@ -179,7 +197,7 @@ export function AccountBlockPopupModal({ open, attemptedPageName, onClose, onOpe
               className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold flex items-center gap-1.5 cursor-pointer"
             >
               <CreditCard className="w-4 h-4" />
-              {t('تجديد الاشتراك الآن', 'Renew Now')}
+              {isTrialExpired ? t('اشترك الآن للتفعيل', 'Subscribe to Activate') : t('تجديد الاشتراك الآن', 'Renew Now')}
             </button>
           ) : (
             <a

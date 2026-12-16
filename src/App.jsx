@@ -289,7 +289,7 @@ function AppRouter() {
 
   // If account becomes locked while on POS or another page, immediately pull out of POS
   useEffect(() => {
-    if (user && accountLockState?.isLocked && activeTab === 'pos') {
+    if (user && accountLockState?.isLocked && (activeTab === 'pos' || activeTab === 'pos-repair')) {
       setActiveTab(accountLockState.isExpired ? 'subscription' : 'index');
     }
   }, [user, accountLockState?.isLocked, accountLockState?.isExpired, activeTab]);

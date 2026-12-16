@@ -560,10 +560,23 @@ export function SuperAdminPage() {
                   </tr>
                 ) : trialTenants.map((ten) => {
                   const sub = ten.subscription || {};
+                  const trialStart =
+                    sub.startDate ||
+                    String(ten.registeredAt || ten.createdAt || '').slice(0, 10) ||
+                    new Date().toISOString().slice(0, 10);
+                  const effectiveTrialEnd =
+                    sub.status === 'trial' && !sub.endDateManuallySet && trialStart
+                      ? new Date(new Date(`${trialStart}T00:00:00`).getTime() + 30 * 86400000)
+                          .toISOString()
+                          .slice(0, 10)
+                      : sub.endDate || '';
+                  const trialDaysLeft = effectiveTrialEnd
+                    ? Math.ceil((new Date(`${effectiveTrialEnd}T23:59:59`).getTime() - Date.now()) / 86400000)
+                    : 30;
                   const isTenantExpired =
                     sub.status !== 'suspended' &&
                     (sub.status === 'expired' ||
-                      (sub.endDate && new Date(`${sub.endDate}T23:59:59`).getTime() < Date.now()));
+                      (effectiveTrialEnd && new Date(`${effectiveTrialEnd}T23:59:59`).getTime() < Date.now()));
                   const matchedPlanObj = plans.find((p) => p.id === sub.planId);
                   const activePlanLabel = matchedPlanObj?.nameAr || sub.planName || 'الأساسية';
                   const matchedApprovedReq = subscriptionRequests.find(
@@ -573,13 +586,16 @@ export function SuperAdminPage() {
                         (ten.email && r.email && r.email.toLowerCase() === ten.email.toLowerCase()))
                   );
                   const hasApprovedReq = Boolean(matchedApprovedReq);
-                  const effectiveCycle = resolveEffectiveCycle(sub, matchedApprovedReq);
+                  const effectiveCycle = resolveEffectiveCycle({ ...sub, startDate: trialStart, endDate: effectiveTrialEnd }, matchedApprovedReq);
                   return (
                     <tr key={ten.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
                         <div className="font-black text-slate-900">{ten.businessName || 'منشأة جديدة'}</div>
                         <div className="text-[11px] text-slate-500">
                           {ten.ownerName} • {ten.email}
+                        </div>
+                        <div className="text-[10px] font-bold text-blue-700 mt-0.5 font-mono">
+                          {t('تاريخ التسجيل:', 'Registered:')} {trialStart}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -639,14 +655,32 @@ export function SuperAdminPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <input
-                          type="date"
-                          value={sub.endDate || ''}
-                          onChange={(e) =>
-                            adminUpdateTenantSubscription(ten.id, { endDate: e.target.value })
-                          }
-                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white font-mono font-bold text-slate-700 text-[11px] outline-none focus:border-blue-500"
-                        />
+                        <div className="inline-flex flex-col items-center gap-1">
+                          <input
+                            type="date"
+                            value={effectiveTrialEnd}
+                            onChange={(e) =>
+                              adminUpdateTenantSubscription(ten.id, {
+                                endDate: e.target.value,
+                                endDateManuallySet: true,
+                              })
+                            }
+                            className="px-2 py-1 rounded-lg border border-slate-200 bg-white font-mono font-bold text-slate-700 text-[11px] outline-none focus:border-blue-500"
+                          />
+                          <span
+                            className={`text-[10px] font-black ${
+                              trialDaysLeft <= 0
+                                ? 'text-rose-600'
+                                : trialDaysLeft <= 5
+                                ? 'text-amber-700'
+                                : 'text-emerald-700'
+                            }`}
+                          >
+                            {trialDaysLeft <= 0
+                              ? t('انتهى الشهر التجريبي', '30-day Trial Ended')
+                              : t(`متبقي ${trialDaysLeft} يوم (من 30 يوم)`, `${trialDaysLeft}d left of 30d`)}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
