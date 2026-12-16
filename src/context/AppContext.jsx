@@ -221,6 +221,27 @@ export function AppProvider({ children }) {
     return () => unsub();
   }, []);
 
+  // Public real-time listener for platform config (live pricing plans, announcements, tutorials)
+  // Runs even before login so public website visitors always see updated Super Admin prices!
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+    const unsub = onSnapshot(
+      doc(db, 'platform', 'config'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (Array.isArray(data.plans) && data.plans.length > 0) setPlans(data.plans);
+          if (typeof data.announcement === 'string') setGlobalAnnouncement(data.announcement);
+          if (Array.isArray(data.tutorialVideos) && data.tutorialVideos.length > 0) {
+            setTutorialVideos(data.tutorialVideos);
+          }
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, []);
+
   // Real-time Firestore listeners STRICTLY scoped to businesses/{activeBusinessId}
   useEffect(() => {
     if (authMode !== 'firebase' || !activeBusinessId || !db) return;
@@ -280,24 +301,6 @@ export function AppProvider({ children }) {
         (snap) => {
           if (!snap.empty) {
             setRoles(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-          }
-        },
-        () => {}
-      )
-    );
-
-    // Listen to global platform config (plans + announcement)
-    unsubs.push(
-      onSnapshot(
-        doc(db, 'platform', 'config'),
-        (snap) => {
-          if (snap.exists()) {
-            const data = snap.data();
-            if (Array.isArray(data.plans) && data.plans.length > 0) setPlans(data.plans);
-            if (typeof data.announcement === 'string') setGlobalAnnouncement(data.announcement);
-            if (Array.isArray(data.tutorialVideos) && data.tutorialVideos.length > 0) {
-              setTutorialVideos(data.tutorialVideos);
-            }
           }
         },
         () => {}

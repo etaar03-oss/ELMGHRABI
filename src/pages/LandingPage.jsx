@@ -12,11 +12,11 @@ import {
   Headphones,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
-import { CURRENCIES, SECTORS_DATA, PRICING_PLANS, FAQ_ITEMS } from '../data/seedData';
+import { CURRENCIES, SECTORS_DATA, FAQ_ITEMS } from '../data/seedData';
 import { useApp } from '../context/AppContext';
 
 export function LandingPage({ onNavigate }) {
-  const { lang, setLang, t } = useApp();
+  const { lang, setLang, t, plans } = useApp();
   const [sectorCat, setSectorCat] = useState('all');
   const [billingAnnual, setBillingAnnual] = useState(true);
   const [pricingCurrency, setPricingCurrency] = useState('EGP');
@@ -233,7 +233,7 @@ export function LandingPage({ onNavigate }) {
         </div>
 
         <div className="grid md:grid-cols-3 gap-6">
-          {PRICING_PLANS.map((plan) => (
+          {(plans || []).map((plan) => (
             <div
               key={plan.id}
               className={`rounded-3xl p-6 bg-white border transition flex flex-col justify-between ${

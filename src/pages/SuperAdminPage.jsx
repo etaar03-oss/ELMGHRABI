@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
   Building2,
@@ -38,6 +38,9 @@ export function SuperAdminPage() {
   const [activeSubTab, setActiveSubTab] = useState('tenants'); // 'tenants' | 'requests' | 'plans' | 'broadcast'
   const [search, setSearch] = useState('');
   const [editingPlans, setEditingPlans] = useState(() => plans.map((p) => ({ ...p })));
+  useEffect(() => {
+    setEditingPlans(plans.map((p) => ({ ...p })));
+  }, [plans]);
   const [announceText, setAnnounceText] = useState(globalAnnouncement || '');
   const [previewReceipt, setPreviewReceipt] = useState(null);
   const [editingTenantMods, setEditingTenantMods] = useState(null);
