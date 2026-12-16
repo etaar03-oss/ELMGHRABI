@@ -947,13 +947,51 @@ export function AppProvider({ children }) {
   };
 
   const updateAddonData = async (moduleKey, nextValue) => {
-    const merged = { ...addonData, [moduleKey]: nextValue };
-    setAddonData(merged);
+    const cleanVal = JSON.parse(JSON.stringify(nextValue));
+    setAddonData((prev) => {
+      const merged = { ...prev, [moduleKey]: cleanVal };
+      if (authMode !== 'firebase') saveLocal('addonData', merged);
+      return merged;
+    });
     const bizId = activeBusinessId || user?.uid;
     if (authMode === 'firebase' && db && bizId) {
-      await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), { [moduleKey]: nextValue }, { merge: true });
-    } else {
-      saveLocal('addonData', merged);
+      await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), { [moduleKey]: cleanVal }, { merge: true });
+    }
+  };
+
+  const saveAddonRecord = async (moduleKey, record) => {
+    const id = record.id || `${moduleKey}-${Date.now()}`;
+    const cleanRec = JSON.parse(JSON.stringify({ ...record, id }));
+    let nextArr = [];
+    setAddonData((prev) => {
+      const currArr = Array.isArray(prev[moduleKey]) ? prev[moduleKey] : [];
+      const exists = currArr.some((item) => item.id === id);
+      nextArr = exists
+        ? currArr.map((item) => (item.id === id ? cleanRec : item))
+        : [cleanRec, ...currArr];
+      const merged = { ...prev, [moduleKey]: nextArr };
+      if (authMode !== 'firebase') saveLocal('addonData', merged);
+      return merged;
+    });
+    const bizId = activeBusinessId || user?.uid;
+    if (authMode === 'firebase' && db && bizId) {
+      await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), { [moduleKey]: nextArr }, { merge: true });
+    }
+    return cleanRec;
+  };
+
+  const removeAddonRecord = async (moduleKey, recordId) => {
+    let nextArr = [];
+    setAddonData((prev) => {
+      const currArr = Array.isArray(prev[moduleKey]) ? prev[moduleKey] : [];
+      nextArr = currArr.filter((item) => item.id !== recordId);
+      const merged = { ...prev, [moduleKey]: nextArr };
+      if (authMode !== 'firebase') saveLocal('addonData', merged);
+      return merged;
+    });
+    const bizId = activeBusinessId || user?.uid;
+    if (authMode === 'firebase' && db && bizId) {
+      await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), { [moduleKey]: nextArr }, { merge: true });
     }
   };
 
@@ -1234,6 +1272,8 @@ export function AppProvider({ children }) {
         collectInstallmentRow,
         removeInstallmentPlan,
         updateAddonData,
+        saveAddonRecord,
+        removeAddonRecord,
         toggleModule,
         requestSubscriptionUpgrade,
         adminUpdateTenantSubscription,
