@@ -16,8 +16,10 @@ const EMPTY_FORM = {
 };
 
 export function ContactsPage() {
-  const { contacts, saveContact, removeContact, formatMoney, t } = useApp();
+  const { contacts, saveContact, removeContact, hasPermission, formatMoney, t } = useApp();
   const [tab, setTab] = useState('customer');
+  const canEditContact = hasPermission(tab === 'supplier' ? 'supplier.update' : 'customer.update');
+  const canDeleteContact = hasPermission(tab === 'supplier' ? 'supplier.delete' : 'customer.delete');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -155,26 +157,30 @@ export function ContactsPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(c)}
-                      title={tab === 'customer' ? t('تعديل العميل', 'Edit Customer') : t('تعديل المورد', 'Edit Supplier')}
-                      className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 cursor-pointer"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(t(`هل تريد حذف (${c.name})؟`, `Delete ${c.name}?`))) {
-                          removeContact(c.id);
-                        }
-                      }}
-                      title={t('حذف', 'Delete')}
-                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {canEditContact && (
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(c)}
+                        title={tab === 'customer' ? t('تعديل العميل', 'Edit Customer') : t('تعديل المورد', 'Edit Supplier')}
+                        className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+                    {canDeleteContact && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(t(`هل تريد حذف (${c.name})؟`, `Delete ${c.name}?`))) {
+                            removeContact(c.id);
+                          }
+                        }}
+                        title={t('حذف', 'Delete')}
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="mt-3 space-y-1 text-xs text-slate-600">

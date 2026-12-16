@@ -696,7 +696,17 @@ export function AppProvider({ children }) {
     return localStaff;
   };
 
+  const denyNoPerm = (actionAr) => {
+    showToast(
+      lang === 'ar'
+        ? `غير مسموح: ليس لديك صلاحية (${actionAr}) — راجع مدير المنشأة`
+        : `Permission denied: ${actionAr}`,
+      'error'
+    );
+  };
+
   const removeStaffAccount = async (staffId) => {
+    if (!hasPermission('user.delete')) return denyNoPerm('حذف المستخدمين');
     const bizId = activeBusinessId || user?.uid;
     if (authMode === 'firebase' && db && bizId) {
       await deleteDoc(doc(db, 'businesses', bizId, 'staff', staffId));
@@ -708,23 +718,40 @@ export function AppProvider({ children }) {
   };
 
   const saveProduct = async (product) => {
+    const isEdit = Boolean(product.id && products.some((p) => p.id === product.id));
+    if (isEdit && !hasPermission('product.update')) {
+      denyNoPerm('تعديل الأصناف');
+      return null;
+    }
     const saved = await upsertItem('products', setProducts, product);
     showToast(lang === 'ar' ? 'تم حفظ الصنف بنجاح' : 'Product saved');
     return saved;
   };
 
   const removeProduct = async (id) => {
+    if (!hasPermission('product.delete')) return denyNoPerm('حذف الأصناف');
     await deleteItem('products', setProducts, id);
     showToast(lang === 'ar' ? 'تم حذف الصنف' : 'Product deleted', 'info');
   };
 
   const saveContact = async (contact) => {
+    const isEdit = Boolean(contact.id && contacts.some((c) => c.id === contact.id));
+    if (isEdit) {
+      const perm = contact.type === 'supplier' ? 'supplier.update' : 'customer.update';
+      if (!hasPermission(perm)) {
+        denyNoPerm(contact.type === 'supplier' ? 'تعديل المورد' : 'تعديل العميل');
+        return null;
+      }
+    }
     const saved = await upsertItem('contacts', setContacts, contact);
     showToast(lang === 'ar' ? 'تم حفظ جهة الاتصال بنجاح' : 'Contact saved');
     return saved;
   };
 
   const removeContact = async (id) => {
+    const target = contacts.find((c) => c.id === id);
+    const perm = target?.type === 'supplier' ? 'supplier.delete' : 'customer.delete';
+    if (!hasPermission(perm)) return denyNoPerm(target?.type === 'supplier' ? 'حذف المورد' : 'حذف العميل');
     await deleteItem('contacts', setContacts, id);
     showToast(lang === 'ar' ? 'تم حذف جهة الاتصال' : 'Contact deleted', 'info');
   };
@@ -859,8 +886,8 @@ export function AppProvider({ children }) {
   };
 
   const updateInvoice = async (updatedInvoice) => {
-    if (!isCompanyAdmin) {
-      showToast(lang === 'ar' ? 'تعديل الفواتير متاح للمدير فقط' : 'Only Admin can edit invoices', 'error');
+    if (!hasPermission('sell.update')) {
+      denyNoPerm('تعديل الفواتير');
       return null;
     }
     const saved = await upsertItem('invoices', setInvoices, updatedInvoice);
@@ -871,8 +898,8 @@ export function AppProvider({ children }) {
   };
 
   const removeInvoice = async (invoice) => {
-    if (!isCompanyAdmin) {
-      showToast(lang === 'ar' ? 'حذف الفواتير متاح للمدير فقط' : 'Only Admin can delete invoices', 'error');
+    if (!hasPermission('sell.delete')) {
+      denyNoPerm('حذف الفواتير');
       return false;
     }
     await deleteItem('invoices', setInvoices, invoice.id);
@@ -916,6 +943,7 @@ export function AppProvider({ children }) {
   };
 
   const removeExpense = async (id) => {
+    if (!hasPermission('expense.delete')) return denyNoPerm('حذف المصاريف');
     await deleteItem('expenses', setExpenses, id);
     showToast(lang === 'ar' ? 'تم حذف المصروف' : 'Expense deleted', 'info');
   };
@@ -997,6 +1025,9 @@ export function AppProvider({ children }) {
   };
 
   const removeAddonRecord = async (moduleKey, recordId) => {
+    if (!isCompanyAdmin && !hasPermission('sell.delete') && !hasPermission('user.delete')) {
+      return denyNoPerm('الحذف');
+    }
     const currArr = Array.isArray(addonData[moduleKey]) ? addonData[moduleKey] : [];
     const nextArr = currArr.filter((item) => item.id !== recordId);
     const merged = { ...addonData, [moduleKey]: nextArr };

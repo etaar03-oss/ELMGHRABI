@@ -66,6 +66,7 @@ export function BookingsPage() {
     products,
     staffMembers,
     settings,
+    hasPermission,
     saveContact,
     createInvoice,
     invoices,
@@ -1125,12 +1126,16 @@ export function BookingsPage() {
                           <button type="button" onClick={() => shareBookingWhatsApp(b)} title="WhatsApp" className="p-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer">
                             <MessageCircle className="w-3.5 h-3.5" />
                           </button>
-                          <button type="button" onClick={() => openEditBookingModal(b)} className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[10px] cursor-pointer">
-                            {t('تعديل', 'Edit')}
-                          </button>
-                          <button type="button" onClick={() => removeAddonRecord('bookings', b.id)} className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {hasPermission('sell.update') && (
+                            <button type="button" onClick={() => openEditBookingModal(b)} className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[10px] cursor-pointer">
+                              {t('تعديل', 'Edit')}
+                            </button>
+                          )}
+                          {hasPermission('sell.delete') && (
+                            <button type="button" onClick={() => removeAddonRecord('bookings', b.id)} className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

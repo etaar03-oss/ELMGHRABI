@@ -23,6 +23,7 @@ export function SalesPage({ onSelectTab }) {
     contacts,
     settings,
     isCompanyAdmin,
+    hasPermission,
     updateInvoiceStatus,
     updateInvoice,
     removeInvoice,
@@ -315,28 +316,28 @@ export function SalesPage({ onSelectTab }) {
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {isCompanyAdmin && (
-                          <>
-                            <button
-                              onClick={() =>
-                                setEditingInv({
-                                  ...inv,
-                                  items: (inv.items || []).map((l) => ({ ...l })),
-                                })
-                              }
-                              className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"
-                              title={t('تعديل الفاتورة (للمدير فقط)', 'Edit Invoice (Admin Only)')}
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteInvoice(inv)}
-                              className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
-                              title={t('حذف الفاتورة (للمدير فقط)', 'Delete Invoice (Admin Only)')}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
+                        {hasPermission('sell.update') && (
+                          <button
+                            onClick={() =>
+                              setEditingInv({
+                                ...inv,
+                                items: (inv.items || []).map((l) => ({ ...l })),
+                              })
+                            }
+                            className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                            title={t('تعديل الفاتورة', 'Edit Invoice')}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {hasPermission('sell.delete') && (
+                          <button
+                            onClick={() => handleDeleteInvoice(inv)}
+                            className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title={t('حذف الفاتورة', 'Delete Invoice')}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     </td>
@@ -396,8 +397,8 @@ export function SalesPage({ onSelectTab }) {
         </div>
       </div>
 
-      {/* ADMIN-ONLY EDIT INVOICE MODAL */}
-      {editingInv && isCompanyAdmin && (() => {
+      {/* PERMISSION-GATED EDIT INVOICE MODAL */}
+      {editingInv && hasPermission('sell.update') && (() => {
         const sub = (editingInv.items || []).reduce(
           (s, l) => s + Number(l.qty || 0) * Number(l.price || 0),
           0

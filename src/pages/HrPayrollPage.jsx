@@ -29,6 +29,7 @@ export function HrPayrollPage() {
     removeAddonRecord,
     staffMembers,
     settings,
+    hasPermission,
     saveExpense,
     formatMoney,
     showToast,
@@ -1064,12 +1065,16 @@ export function HrPayrollPage() {
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center justify-center gap-1">
-                          <button type="button" onClick={() => openEditEmpModal(emp)} className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer">
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button type="button" onClick={() => removeAddonRecord('hr_employees', emp.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {hasPermission('user.update') && (
+                            <button type="button" onClick={() => openEditEmpModal(emp)} className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer">
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {hasPermission('user.delete') && (
+                            <button type="button" onClick={() => removeAddonRecord('hr_employees', emp.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

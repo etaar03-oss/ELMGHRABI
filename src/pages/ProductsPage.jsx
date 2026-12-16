@@ -15,7 +15,9 @@ const EMPTY_PRODUCT = {
 };
 
 export function ProductsPage() {
-  const { products, saveProduct, removeProduct, formatMoney, t } = useApp();
+  const { products, saveProduct, removeProduct, hasPermission, formatMoney, t } = useApp();
+  const canEditProduct = hasPermission('product.update');
+  const canDeleteProduct = hasPermission('product.delete');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_PRODUCT);
@@ -145,18 +147,22 @@ export function ProductsPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          onClick={() => openEdit(p)}
-                          className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => removeProduct(p.id)}
-                          className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canEditProduct && (
+                          <button
+                            onClick={() => openEdit(p)}
+                            className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canDeleteProduct && (
+                          <button
+                            onClick={() => removeProduct(p.id)}
+                            className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

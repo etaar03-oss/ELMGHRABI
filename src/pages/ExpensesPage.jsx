@@ -4,7 +4,8 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 
 export function ExpensesPage() {
-  const { expenses, invoices, saveExpense, removeExpense, formatMoney, t } = useApp();
+  const { expenses, invoices, saveExpense, removeExpense, hasPermission, formatMoney, t } = useApp();
+  const canDeleteExpense = hasPermission('expense.delete');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({
     category: 'إيجار ومرافق',
@@ -94,12 +95,14 @@ export function ExpensesPage() {
                   <td className="px-4 py-3 text-slate-500">{ex.paymentMethod}</td>
                   <td className="px-4 py-3 text-end font-black text-rose-600">{formatMoney(ex.amount)}</td>
                   <td className="px-4 py-3 text-center">
-                    <button
-                      onClick={() => removeExpense(ex.id)}
-                      className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {canDeleteExpense && (
+                      <button
+                        onClick={() => removeExpense(ex.id)}
+                        className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

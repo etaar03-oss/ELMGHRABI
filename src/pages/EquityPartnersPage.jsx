@@ -28,6 +28,7 @@ export function EquityPartnersPage() {
     purchases,
     expenses,
     settings,
+    isCompanyAdmin,
     formatMoney,
     showToast,
     t,
@@ -385,10 +386,12 @@ export function EquityPartnersPage() {
                   <td className="px-4 py-3 text-center"><span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-black">{pt.share}%</span></td>
                   <td className="px-4 py-3 text-end font-black text-blue-700">{formatMoney(pt.opening)}</td>
                   <td className="px-4 py-3">
-                    <div className="flex justify-center gap-1.5">
-                      <button type="button" onClick={() => openEditPartner(pt)} className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"><Pencil className="w-3.5 h-3.5" /></button>
-                      <button type="button" onClick={() => removeAddonRecord('equity_partners', pt.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
-                    </div>
+                    {isCompanyAdmin && (
+                      <div className="flex justify-center gap-1.5">
+                        <button type="button" onClick={() => openEditPartner(pt)} className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"><Pencil className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => removeAddonRecord('equity_partners', pt.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
