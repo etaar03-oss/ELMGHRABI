@@ -84,14 +84,29 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const toggleGroup = (id) =>
     setOpenGroups((prev) => (prev[id] ? {} : { [id]: true }));
 
-  // Plan + Per-Account Individual Module Permission Check
+  // Plan + Per-Account Individual Module & Section Permission Check + Trial Sector Focus Mode
   const activePlanObj = plans.find((p) => p.id === settings.subscription?.planId);
   const effectiveAllowedModules =
     settings.subscription?.allowedModules ?? activePlanObj?.allowedModules;
+  const restrictedGroups = settings.subscription?.restrictedGroups || [];
+  const sectorFocus = !isSuperAdmin && settings.activeSector?.focusMode ? settings.activeSector : null;
+
+  const isGroupAllowed = (groupId) => {
+    if (isSuperAdmin) return true;
+    if (restrictedGroups.includes(groupId)) return false;
+    if (sectorFocus && Array.isArray(sectorFocus.coreGroups)) {
+      return sectorFocus.coreGroups.includes(groupId);
+    }
+    return true;
+  };
+
   const isModuleAllowed = (modId) => {
     if (isSuperAdmin) return true;
-    if (!effectiveAllowedModules) return true;
-    return effectiveAllowedModules.includes(modId);
+    if (effectiveAllowedModules && !effectiveAllowedModules.includes(modId)) return false;
+    if (sectorFocus && Array.isArray(sectorFocus.essentialModules)) {
+      return sectorFocus.essentialModules.includes(modId);
+    }
+    return true;
   };
 
   // EXACT 1-to-1 Cash Cloud RTL Sidebar Structure (All 14 groups + 74 sub-items + Super Admin)
@@ -312,7 +327,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       pendingReqCount,
       settings.subscription?.enabledModules,
       settings.subscription?.allowedModules,
+      settings.subscription?.restrictedGroups,
       settings.subscription?.planId,
+      settings.activeSector,
       plans,
     ]
   );
@@ -382,9 +399,18 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
 
       {/* Navigation Tree */}
       <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3">
+        {sectorFocus && (!sidebarCollapsed || isMobile) && (
+          <div className="mx-1 mb-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] flex items-center justify-between gap-1.5">
+            <span className="font-black text-emerald-800 truncate">
+              {sectorFocus.icon || '🏪'} {t('إلزاميات:', 'Sector:')} {sectorFocus.name}
+            </span>
+          </div>
+        )}
         {sidebarSections.map((group, gIdx) => {
           const q = menuSearch.trim().toLowerCase();
           const visibleItems = group.items.filter((item) => {
+            if (item.id === 'apps' && !isSuperAdmin && restrictedGroups.includes('apps')) return false;
+            if (item.id.startsWith('group-') && !isGroupAllowed(item.id)) return false;
             if (!q) return true;
             if (item.label.toLowerCase().includes(q)) return true;
             if (item.children?.some((c) => c.label.toLowerCase().includes(q))) return true;

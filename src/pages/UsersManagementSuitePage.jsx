@@ -22,6 +22,8 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
   const {
     staffMembers,
     roles,
+    plans,
+    isSuperAdmin,
     addonData,
     saveAddonRecord,
     removeAddonRecord,
@@ -77,6 +79,7 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
   // STATES FOR /users (Dynamic Form with Accordions & Toggles)
   // =========================================================================
   const [userView, setUserView] = useState('list'); // 'list' | 'form'
+  const [userLimitModal, setUserLimitModal] = useState(false);
   const [viewUserObj, setViewUserObj] = useState(null);
   const [userSaving, setUserSaving] = useState(false);
   const [userErr, setUserErr] = useState('');
@@ -148,7 +151,8 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
   // 1. /users — الموظفين (Exact Cash Cloud Dynamic User Form + List)
   // =========================================================================
   if (mode === 'users') {
-    const maxUsers = Number(settings.subscription?.maxUsers || 5);
+    const activePlanObj = (plans || []).find((p) => p.id === settings.subscription?.planId);
+    const maxUsers = Number(settings.subscription?.maxUsers || activePlanObj?.maxUsers || 3);
     const usedUsers = staffMembers.length + 1;
 
     const handleSubmitUser = async (e) => {
@@ -434,6 +438,10 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
             {canCreateUser && (
               <button
                 onClick={() => {
+                  if (!isSuperAdmin && usedUsers >= maxUsers) {
+                    setUserLimitModal(true);
+                    return;
+                  }
                   setUserErr('');
                   setUForm(EMPTY_USER);
                   setUserView('form');
@@ -485,6 +493,29 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
             </tbody>
           </table>
         </div>
+
+        {userLimitModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 mx-auto flex items-center justify-center">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <h3 className="font-black text-base text-slate-900">
+                {t('تم الوصول إلى الحد الأقصى لعدد المستخدمين', 'Max Users Limit Reached')}
+              </h3>
+              <p className="text-xs text-slate-600">
+                {t(
+                  `باقتك الحالية تسمح بعدد (${maxUsers}) مستخدمين كحد أقصى. يرجى ترقية الباقة أو التواصل مع المدير العام لزيادة عدد المستخدمين.`,
+                  `Your current plan allows up to ${maxUsers} users. Please upgrade to add more.`
+                )}
+              </p>
+              <div className="flex justify-center gap-2">
+                <button onClick={() => setUserLimitModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-xs font-extrabold cursor-pointer">{t('إغلاق', 'Close')}</button>
+                <button onClick={() => { setUserLimitModal(false); onSelectTab?.('subscription'); }} className="px-5 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">{t('ترقية الباقة', 'Upgrade Plan')}</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {viewUserObj && (
           <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">

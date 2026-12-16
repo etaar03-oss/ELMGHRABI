@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
+import { CORE_APP_SECTIONS } from '../data/sectorPresets';
 
 export function SuperAdminPage() {
   const {
@@ -823,6 +824,10 @@ export function SuperAdminPage() {
           plan?.allowedModules ??
           MARKETPLACE_MODULES.map((m) => m.id);
         const currEnabled = liveTenant.subscription?.enabledModules || [];
+        const currRestricted = liveTenant.subscription?.restrictedGroups || [];
+        const currMaxUsers = Number(liveTenant.subscription?.maxUsers ?? plan?.maxUsers ?? 3);
+        const currMaxBranches = Number(liveTenant.subscription?.maxBranches ?? plan?.maxBranches ?? 1);
+        const currMaxPos = Number(liveTenant.subscription?.maxPos ?? plan?.maxPos ?? 1);
 
         const toggleAccountMod = (modId) => {
           const nextAllowed = currAllowed.includes(modId)
@@ -837,13 +842,22 @@ export function SuperAdminPage() {
           });
         };
 
+        const toggleSection = (secId) => {
+          const nextRestricted = currRestricted.includes(secId)
+            ? currRestricted.filter((x) => x !== secId)
+            : [...currRestricted, secId];
+          adminUpdateTenantSubscription(liveTenant.id, {
+            restrictedGroups: nextRestricted,
+          });
+        };
+
         return (
           <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="font-black text-base text-slate-900">
-                    {t('التحكم في الموديولات لحساب:', 'Account Modules Control:')} {liveTenant.businessName}
+                    {t('التحكم الكامل في صلاحيات وحدود الحساب:', 'Full Account Restrictions & Limits:')} {liveTenant.businessName}
                   </h3>
                   <div className="text-xs text-slate-500">{liveTenant.email}</div>
                 </div>
@@ -851,28 +865,96 @@ export function SuperAdminPage() {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="grid sm:grid-cols-2 gap-2 max-h-80 overflow-y-auto pe-1">
-                {MARKETPLACE_MODULES.map((mod) => {
-                  const open = currAllowed.includes(mod.id);
-                  return (
-                    <label
-                      key={mod.id}
-                      className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                        open
-                          ? 'bg-emerald-50/70 border-emerald-300 text-slate-900'
-                          : 'bg-slate-50 border-slate-200 text-slate-400'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={open}
-                        onChange={() => toggleAccountMod(mod.id)}
-                        className="rounded text-emerald-600"
-                      />
-                      <span className="truncate">{mod.icon} {mod.nameAr}</span>
-                    </label>
-                  );
-                })}
+
+              {/* 1. Custom Per-Account Limits: Max Users, Max Branches, Max POS */}
+              <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 space-y-2">
+                <div className="text-xs font-black text-slate-800">{t('تقييد الحدود القصوى لهذا الحساب:', 'Per-Account Quota Limits:')}</div>
+                <div className="grid grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-500 mb-1">{t('الحد الأقصى للمستخدمين', 'Max Users')}</label>
+                    <input
+                      type="number"
+                      min="1"
+                      defaultValue={currMaxUsers}
+                      onBlur={(e) => adminUpdateTenantSubscription(liveTenant.id, { maxUsers: Math.max(1, Number(e.target.value || 1)) })}
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-black text-center"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-500 mb-1">{t('الحد الأقصى للفروع', 'Max Branches')}</label>
+                    <input
+                      type="number"
+                      min="1"
+                      defaultValue={currMaxBranches}
+                      onBlur={(e) => adminUpdateTenantSubscription(liveTenant.id, { maxBranches: Math.max(1, Number(e.target.value || 1)) })}
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-black text-center"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-500 mb-1">{t('نقاط البيع (POS)', 'Max POS')}</label>
+                    <input
+                      type="number"
+                      min="1"
+                      defaultValue={currMaxPos}
+                      onBlur={(e) => adminUpdateTenantSubscription(liveTenant.id, { maxPos: Math.max(1, Number(e.target.value || 1)) })}
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-black text-center"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Core App Sections Toggle (Restrict / Allow ANY section) */}
+              <div className="space-y-2">
+                <div className="text-xs font-black text-slate-800">{t('الأقسام الأساسية المفتوحة لهذا الحساب (ألغِ التحديد لتقييد القسم):', 'Allowed Core Sections:')}</div>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {CORE_APP_SECTIONS.map((sec) => {
+                    const open = !currRestricted.includes(sec.id);
+                    return (
+                      <label
+                        key={sec.id}
+                        className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                          open ? 'bg-blue-50/70 border-blue-300 text-slate-900' : 'bg-rose-50/50 border-rose-200 text-slate-400 line-through'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={open}
+                          onChange={() => toggleSection(sec.id)}
+                          className="rounded text-blue-600"
+                        />
+                        <span className="truncate">{sec.icon} {sec.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 3. Add-on Modules Toggle */}
+              <div className="space-y-2">
+                <div className="text-xs font-black text-slate-800">{t('الموديولات والإضافات المتاحة لهذا الحساب:', 'Allowed Modules & Add-ons:')}</div>
+                <div className="grid sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pe-1">
+                  {MARKETPLACE_MODULES.map((mod) => {
+                    const open = currAllowed.includes(mod.id);
+                    return (
+                      <label
+                        key={mod.id}
+                        className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                          open
+                            ? 'bg-emerald-50/70 border-emerald-300 text-slate-900'
+                            : 'bg-slate-50 border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={open}
+                          onChange={() => toggleAccountMod(mod.id)}
+                          className="rounded text-emerald-600"
+                        />
+                        <span className="truncate">{mod.icon} {mod.nameAr}</span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
               <div className="flex justify-between items-center pt-2 border-t border-slate-100">
                 <div className="flex gap-2 text-xs">
@@ -882,6 +964,7 @@ export function SuperAdminPage() {
                       adminUpdateTenantSubscription(liveTenant.id, {
                         allowedModules: MARKETPLACE_MODULES.map((m) => m.id),
                         enabledModules: MARKETPLACE_MODULES.map((m) => m.id),
+                        restrictedGroups: [],
                       })
                     }
                     className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 font-extrabold cursor-pointer"
@@ -894,11 +977,12 @@ export function SuperAdminPage() {
                       adminUpdateTenantSubscription(liveTenant.id, {
                         allowedModules: [],
                         enabledModules: [],
+                        restrictedGroups: CORE_APP_SECTIONS.map((s) => s.id),
                       })
                     }
                     className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-600 font-bold cursor-pointer"
                   >
-                    {t('إغلاق الكل', 'Lock All')}
+                    {t('تقييد الكل', 'Lock All')}
                   </button>
                 </div>
                 <button

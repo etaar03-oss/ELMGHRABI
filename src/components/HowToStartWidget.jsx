@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { PlayCircle, Laptop, Smartphone, X, ArrowRight } from 'lucide-react';
+import { PlayCircle, Laptop, Smartphone, X, ArrowRight, CheckCircle2, RotateCcw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AiTutorialPlayer } from './AiTutorialPlayer';
+import { getSectorEssentials } from '../data/sectorPresets';
 
 export function extractYouTubeId(input = '') {
   const s = String(input || '').trim();
@@ -16,10 +17,34 @@ export function extractYouTubeId(input = '') {
 }
 
 export function HowToStartWidget({ onSelectTab }) {
-  const { tutorialVideos, t } = useApp();
+  const { tutorialVideos, settings, updateSettings, showToast, t } = useApp();
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [selectedSector, setSelectedSector] = useState(null);
   const [deviceMode, setDeviceMode] = useState(null); // null | 'laptop' | 'mobile'
+
+  const applySectorWorkspace = async (sec) => {
+    const preset = getSectorEssentials(sec.name);
+    await updateSettings({
+      activeSector: {
+        id: sec.id,
+        name: sec.name,
+        icon: sec.icon || '🏪',
+        coreGroups: preset.coreGroups,
+        essentialModules: preset.essentialModules,
+        summaryAr: preset.summaryAr,
+        focusMode: true,
+      },
+    });
+    showToast(t(`تم تفعيل واجهة إلزاميات نشاط: ${sec.name}`, `Workspace tailored for: ${sec.name}`));
+  };
+
+  const clearSectorFocus = async () => {
+    await updateSettings({
+      activeSector: settings.activeSector ? { ...settings.activeSector, focusMode: false } : null,
+    });
+    setPopoverOpen(false);
+    showToast(t('تم عرض جميع أقسام النظام', 'Showing all system sections'));
+  };
 
   const closeAll = () => {
     setPopoverOpen(false);
@@ -72,17 +97,37 @@ export function HowToStartWidget({ onSelectTab }) {
                   key={sec.id}
                   type="button"
                   onClick={() => {
+                    applySectorWorkspace(sec);
                     setSelectedSector(sec);
                     setDeviceMode(null);
                     setPopoverOpen(false);
                   }}
-                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-blue-50/70 hover:border-blue-300 text-start transition cursor-pointer"
+                  className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-start transition cursor-pointer ${
+                    settings.activeSector?.id === sec.id && settings.activeSector?.focusMode
+                      ? 'border-emerald-400 bg-emerald-50/70'
+                      : 'border-slate-200/80 bg-slate-50/50 hover:bg-blue-50/70 hover:border-blue-300'
+                  }`}
                 >
                   <span className="text-lg shrink-0">{sec.icon || '🎬'}</span>
                   <span className="text-xs font-extrabold text-slate-800 truncate">{sec.name}</span>
                 </button>
               ))}
             </div>
+            {settings.activeSector?.focusMode && (
+              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-emerald-700 truncate">
+                  {t('الوضع المخصص مفعل:', 'Focused:')} {settings.activeSector.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearSectorFocus}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-extrabold text-slate-700 cursor-pointer shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  {t('عرض كل الأقسام', 'Show All')}
+                </button>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -131,7 +176,24 @@ export function HowToStartWidget({ onSelectTab }) {
 
             <div className="p-5">
               {!deviceMode ? (
-                <div className="grid grid-cols-2 gap-3.5">
+                <div className="space-y-4">
+                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs text-emerald-900 space-y-1.5">
+                    <div className="font-black flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      {t('تم تخصيص القائمة الجانبية لإلزاميات نشاطك فقط!', 'Workspace tailored to your sector essentials!')}
+                    </div>
+                    <p className="text-[11px] text-emerald-800 leading-relaxed">
+                      {getSectorEssentials(selectedSector.name).summaryAr}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={closeAll}
+                      className="mt-1 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      {t('ابدأ العمل الآن على إلزاميات نشاطي', 'Start Working Now')}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3.5">
                   <button
                     type="button"
                     onClick={() => setDeviceMode('laptop')}
@@ -157,6 +219,7 @@ export function HowToStartWidget({ onSelectTab }) {
                       {t('شرح على الجوال', 'Mobile Guide')}
                     </span>
                   </button>
+                  </div>
                 </div>
               ) : (
                 <div
