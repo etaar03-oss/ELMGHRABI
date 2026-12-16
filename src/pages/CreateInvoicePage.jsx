@@ -279,12 +279,14 @@ export function CreateInvoicePage({ onSelectTab }) {
   const totalPayable =
     Math.round((taxableAmount + orderTaxAmount + shippingNum + additionalExpensesTotal) * 100) / 100;
 
-  const isCreditOnly =
-    paymentMethod === 'آجل' || status === 'draft' || status === 'quotation' || status === 'proforma';
-  const effectivePaid = isCreditOnly
+  const isNonFinalDoc =
+    status === 'draft' || status === 'quotation' || status === 'proforma';
+  const effectivePaid = isNonFinalDoc
     ? 0
     : paidAmount === ''
-    ? enableInstallment
+    ? paymentMethod === 'آجل'
+      ? 0
+      : enableInstallment
       ? Math.round(totalPayable * 0.2)
       : totalPayable
     : Math.max(0, Number(paidAmount || 0));
@@ -1413,26 +1415,41 @@ export function CreateInvoicePage({ onSelectTab }) {
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="font-extrabold text-slate-700">{t('المبلغ:*', 'Amount:*')}</label>
-                <button
-                  type="button"
-                  onClick={() => setPaidAmount(String(totalPayable))}
-                  className="text-[11px] font-extrabold text-emerald-600 hover:underline cursor-pointer"
-                >
-                  {t('دفع الكامل', 'Full')}
-                </button>
+              <div className="flex items-center justify-between gap-1 mb-1">
+                <label className="font-extrabold text-slate-700">{t('المبلغ المدفوع:*', 'Paid Amount:*')}</label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPaidAmount('0')}
+                    className="text-[11px] font-extrabold text-purple-600 hover:underline cursor-pointer"
+                  >
+                    {t('0 (آجل بالكامل)', '0 (Full Credit)')}
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setPaidAmount(String(totalPayable))}
+                    className="text-[11px] font-extrabold text-emerald-600 hover:underline cursor-pointer"
+                  >
+                    {t('دفع الكامل', 'Full')}
+                  </button>
+                </div>
               </div>
               <input
                 type="number"
                 min="0"
                 step="any"
-                disabled={paymentMethod === 'آجل'}
-                value={paymentMethod === 'آجل' ? '0' : paidAmount}
+                value={paidAmount}
                 onChange={(e) => setPaidAmount(e.target.value)}
-                placeholder={String(totalPayable)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-emerald-700 outline-none focus:border-emerald-500 disabled:bg-slate-100"
+                placeholder={paymentMethod === 'آجل' ? '0' : String(totalPayable)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-emerald-700 outline-none focus:border-emerald-500"
               />
+              {paymentMethod === 'آجل' && (
+                <div className="mt-1 flex items-center justify-between text-[11px] font-black text-rose-600">
+                  <span>{t('المتبقي (آجل):', 'Remaining Due:')}</span>
+                  <span>{formatMoney(balanceDue)}</span>
+                </div>
+              )}
             </div>
 
             <div>
@@ -1449,7 +1466,11 @@ export function CreateInvoicePage({ onSelectTab }) {
               <label className="block font-extrabold text-slate-700 mb-1">{t('طريقة الدفع:*', 'Method:*')}</label>
               <select
                 value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPaymentMethod(val);
+                  if (val === 'آجل') setPaidAmount('0');
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
               >
                 <option value="نقدي">{t('نقدي (Cash)', 'Cash')}</option>
@@ -1457,7 +1478,7 @@ export function CreateInvoicePage({ onSelectTab }) {
                 <option value="شيك">{t('شيك (Cheque)', 'Cheque')}</option>
                 <option value="تحويل بنكي">{t('تحويل بنكي', 'Bank Transfer')}</option>
                 <option value="محفظة إلكترونية (01124158545)">{t('محفظة / إنستاباي (01124158545)', 'Wallet / InstaPay')}</option>
-                <option value="آجل">{t('آجل (بدون دفعة)', 'Credit')}</option>
+                <option value="آجل">{t('آجل (جزئي أو بالكامل)', 'Credit (Partial or Full)')}</option>
               </select>
             </div>
 

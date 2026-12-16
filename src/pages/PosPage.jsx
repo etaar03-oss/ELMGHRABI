@@ -59,6 +59,8 @@ export function PosPage({ onExitPos }) {
   const [showRecentModal, setShowRecentModal] = useState(false);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [showMultiPayModal, setShowMultiPayModal] = useState(false);
+  const [showCreditModal, setShowCreditModal] = useState(false);
+  const [creditPaid, setCreditPaid] = useState('0');
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
   const [showCalc, setShowCalc] = useState(false);
   const [calcExpr, setCalcExpr] = useState('');
@@ -231,6 +233,7 @@ export function PosPage({ onExitPos }) {
     setShipping(0);
     setPayNote('');
     setShowMultiPayModal(false);
+    setShowCreditModal(false);
     setReceiptInvoice(created);
 
     if (settings.autoPrintPos && !isQuote && !isDraft) {
@@ -681,7 +684,14 @@ export function PosPage({ onExitPos }) {
             </button>
             <button
               type="button"
-              onClick={() => handleCheckout('آجل')}
+              onClick={() => {
+                if (cart.length === 0) {
+                  showToast(t('أضف صنفاً واحداً على الأقل لإصدار فاتورة آجل', 'Add at least one product first'), 'info');
+                  return;
+                }
+                setCreditPaid('0');
+                setShowCreditModal(true);
+              }}
               className="px-3 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-xs cursor-pointer transition"
             >
               {t('بيع آجل', 'Credit Sale')}
@@ -906,6 +916,116 @@ export function PosPage({ onExitPos }) {
           </div>
         </div>
       )}
+
+      {/* CREDIT SALE MODAL (Partial Down Payment OR Full Credit Balance) */}
+      {showCreditModal && (() => {
+        const paidNum = Math.max(0, Math.min(total, Number(creditPaid || 0)));
+        const remNum = Math.max(0, Math.round((total - paidNum) * 100) / 100);
+        const selCust = customers.find((c) => c.id === customerId);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+            <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-t-4 border-t-purple-600 space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900">
+                  {t('بيع آجل (دفع جزئي أو آجل بالكامل)', 'Credit Sale (Partial or Full Balance)')}
+                </h3>
+                <button type="button" onClick={() => setShowCreditModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500">{t('العميل:', 'Customer:')}</div>
+                  <div className="font-black text-slate-900">{selCust ? selCust.name : t('عميل نقدي (Walk-In)', 'Walk-In Customer')}</div>
+                </div>
+                <div className="text-end">
+                  <div className="text-[11px] font-bold text-slate-500">{t('إجمالي الفاتورة:', 'Invoice Total:')}</div>
+                  <div className="text-lg font-black text-blue-700">{formatMoney(total)}</div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="font-extrabold text-slate-700">
+                    {t('المبلغ المدفوع الآن (اتركه 0 للآجل بالكامل):', 'Paid Now (Leave 0 for Full Credit):')}
+                  </label>
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  max={total}
+                  step="any"
+                  autoFocus
+                  value={creditPaid}
+                  onChange={(e) => setCreditPaid(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-purple-200 focus:border-purple-600 text-base font-black text-emerald-700 outline-none text-center"
+                />
+                <div className="flex flex-wrap gap-1.5 justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setCreditPaid('0')}
+                    className="px-3 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 font-extrabold cursor-pointer"
+                  >
+                    {t('0 (آجل بالكامل)', '0 (Full Credit)')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreditPaid(String(Math.round(total * 0.25)))}
+                    className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                  >
+                    25%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreditPaid(String(Math.round(total * 0.5)))}
+                    className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                  >
+                    50%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreditPaid(String(total))}
+                    className="px-3 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold cursor-pointer"
+                  >
+                    {t('دفع الكامل', 'Full Paid')}
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Auto-Calculated Remaining Balance */}
+              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between">
+                <span className="font-black text-rose-800">{t('المتبقي (الآجل على العميل):', 'Remaining Credit Balance:')}</span>
+                <span className="text-xl font-black text-rose-600">{formatMoney(remNum)}</span>
+              </div>
+
+              <input
+                value={payNote}
+                onChange={(e) => setPayNote(e.target.value)}
+                placeholder={t('ملاحظة الآجل / موعد السداد المتوقع (اختياري)...', 'Credit note / due date (optional)...')}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 outline-none focus:border-purple-500"
+              />
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleCheckout('آجل', 0)}
+                  className="py-2.5 px-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-extrabold cursor-pointer"
+                >
+                  {t('آجل بالكامل (المتبقي الكل)', 'Full Credit (0 Paid)')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCheckout('آجل', paidNum)}
+                  className="py-2.5 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-extrabold shadow-md cursor-pointer"
+                >
+                  {t('تأكيد البيع الآجل', 'Confirm Credit Sale')}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <InvoiceReceiptModal invoice={receiptInvoice} onClose={() => setReceiptInvoice(null)} />
     </div>
