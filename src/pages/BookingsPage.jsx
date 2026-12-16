@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   CalendarCheck2,
   Calendar,
@@ -19,7 +19,8 @@ import {
   X,
   ArrowRightLeft,
   Sliders,
-  List,
+  MessageCircle,
+  MapPin,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
@@ -53,6 +54,8 @@ const DEFAULT_BOOKING_SETTINGS = {
   menuColorEnd: '#0ea5e9',
 };
 
+const HOURS_SLOTS = Array.from({ length: 16 }, (_, i) => i + 8); // 08:00 -> 23:00
+
 export function BookingsPage() {
   const {
     addonData,
@@ -78,21 +81,24 @@ export function BookingsPage() {
     return [settings?.branchName || 'الفرع الرئيسي (BL0001)'];
   }, [settings]);
 
-  // All persisted booking records from Firebase (businesses/{bizId}/addons/bookings)
+  // Persisted booking records from Firebase
   const rawRecords = addonData?.bookings || [];
   const savedConfigRecord = rawRecords.find((r) => r.id === 'bookings-module-settings');
-  const bookings = useMemo(
+  const allBookings = useMemo(
     () => rawRecords.filter((r) => r.id !== 'bookings-module-settings'),
     [rawRecords]
   );
 
-  const [modSettings, setModSettings] = useState({
-    ...DEFAULT_BOOKING_SETTINGS,
-    ...(savedConfigRecord?.config || {}),
-  });
-  const [showSidebarStyle, setShowSidebarStyle] = useState(false);
+  const [modSettings, setModSettings] = useState(DEFAULT_BOOKING_SETTINGS);
+  useEffect(() => {
+    if (savedConfigRecord?.config) {
+      setModSettings({ ...DEFAULT_BOOKING_SETTINGS, ...savedConfigRecord.config });
+    }
+  }, [savedConfigRecord]);
 
+  const [showSidebarStyle, setShowSidebarStyle] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard'); // dashboard | bookings | orders | invoices | settings
+  const [branchFilter, setBranchFilter] = useState('all');
   const [calView, setCalView] = useState('month'); // month | week | day | list
   const [calCursor, setCalCursor] = useState(new Date());
 
@@ -106,7 +112,15 @@ export function BookingsPage() {
   const [filterHasInvoice, setFilterHasInvoice] = useState('all');
   const [searchQ, setSearchQ] = useState('');
 
-  // Add / View Booking Modal State
+  // Orders & Invoices tab filters
+  const [ordFrom, setOrdFrom] = useState('');
+  const [ordTo, setOrdTo] = useState('');
+  const [ordSearch, setOrdSearch] = useState('');
+  const [invFrom, setInvFrom] = useState('');
+  const [invTo, setInvTo] = useState('');
+  const [invSearch, setInvSearch] = useState('');
+
+  // Add / Edit Booking Modal
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingBooking, setEditingBooking] = useState(null);
   const [showNoteBox, setShowNoteBox] = useState(false);
@@ -121,31 +135,39 @@ export function BookingsPage() {
   const [formCustomerId, setFormCustomerId] = useState('walk-in');
   const [formTable, setFormTable] = useState('');
   const [formCorrespondent, setFormCorrespondent] = useState('');
-  const [formStatus, setFormStatus] = useState(modSettings.defaultBookingStatus || 'confirmed');
+  const [formStatus, setFormStatus] = useState('confirmed');
   const [formStart, setFormStart] = useState(() => nowIsoLocal(0));
   const [formEnd, setFormEnd] = useState(() => nowIsoLocal(2));
   const [formNote, setFormNote] = useState('');
   const [formSendNotify, setFormSendNotify] = useState(true);
   const [formItems, setFormItems] = useState([{ productId: '', name: '', qty: 1, price: 0 }]);
 
-  // Quick add customer modal inside Add Booking
+  // Quick Add Customer Modal
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
   const [qcName, setQcName] = useState('');
   const [qcPhone, setQcPhone] = useState('');
 
-  // Receipt modal when viewing/printing an invoice converted from booking
+  // Quick Booking Detail Popover Modal (when clicking a booking on Calendar or Today's list)
+  const [inspectBooking, setInspectBooking] = useState(null);
   const [receiptInvoice, setReceiptInvoice] = useState(null);
 
-  const openNewBookingModal = (presetDateStr = null) => {
+  const bookings = useMemo(
+    () => (branchFilter === 'all' ? allBookings : allBookings.filter((b) => b.branch === branchFilter)),
+    [allBookings, branchFilter]
+  );
+
+  const openNewBookingModal = (presetDateStr = null, presetHour = null) => {
     setEditingBooking(null);
-    setFormBranch(branches[0] || 'الفرع الرئيسي (BL0001)');
+    setFormBranch(branchFilter !== 'all' ? branchFilter : branches[0] || 'الفرع الرئيسي (BL0001)');
     setFormCustomerId('walk-in');
     setFormTable('');
     setFormCorrespondent('');
     setFormStatus(modSettings.defaultBookingStatus || 'confirmed');
     if (presetDateStr) {
-      setFormStart(`${presetDateStr}T12:00`);
-      setFormEnd(`${presetDateStr}T14:00`);
+      const hStart = presetHour != null ? String(presetHour).padStart(2, '0') : '12';
+      const hEnd = presetHour != null ? String(Math.min(23, presetHour + 2)).padStart(2, '0') : '14';
+      setFormStart(`${presetDateStr}T${hStart}:00`);
+      setFormEnd(`${presetDateStr}T${hEnd}:00`);
     } else {
       setFormStart(nowIsoLocal(0));
       setFormEnd(nowIsoLocal(2));
@@ -158,6 +180,7 @@ export function BookingsPage() {
   };
 
   const openEditBookingModal = (bk) => {
+    setInspectBooking(null);
     setEditingBooking(bk);
     setFormBranch(bk.branch || branches[0]);
     setFormCustomerId(bk.customerId || 'walk-in');
@@ -203,9 +226,9 @@ export function BookingsPage() {
     }
     const cust = customers.find((c) => c.id === formCustomerId);
     const id = editingBooking?.id || `bk-${Date.now()}`;
-    const bookingNo = editingBooking?.bookingNo || `BK-${String(bookings.length + 1001)}`;
+    const bookingNo = editingBooking?.bookingNo || `BK-${String(allBookings.length + 1001)}`;
     const shouldCreateOrder = modSettings.linkToSalesOrders && modSettings.autoCreateSalesOrder && validItems.length > 0;
-    const orderNo = editingBooking?.orderNo || (shouldCreateOrder ? `SO-${String(bookings.length + 2001)}` : '');
+    const orderNo = editingBooking?.orderNo || (shouldCreateOrder ? `SO-${String(allBookings.length + 2001)}` : '');
 
     const payload = {
       id,
@@ -248,7 +271,13 @@ export function BookingsPage() {
   };
 
   const handleInlineStatusChange = async (bk, nextStatus) => {
-    await saveAddonRecord('bookings', { ...bk, status: nextStatus });
+    const updated = { ...bk, status: nextStatus };
+    await saveAddonRecord('bookings', updated);
+    if (inspectBooking?.id === bk.id) setInspectBooking(updated);
+  };
+
+  const handleOrderStatusChange = async (bk, nextOrderStatus) => {
+    await saveAddonRecord('bookings', { ...bk, orderStatus: nextOrderStatus });
   };
 
   const handleConvertToInvoice = async (bk) => {
@@ -293,7 +322,60 @@ export function BookingsPage() {
       invoiceNo: createdInv.invoiceNumber,
       invoicePaymentStatus: 'paid',
     });
+    setInspectBooking(null);
     setReceiptInvoice(createdInv);
+  };
+
+  const printBookingSlip = (bk) => {
+    const win = window.open('', '_blank', 'width=440,height=640');
+    if (!win) return;
+    const rowsHtml = (bk.items || [])
+      .map(
+        (i) =>
+          `<tr><td style="padding:4px 0;text-align:right">${i.name}</td><td style="text-align:center">${i.qty}</td><td style="text-align:left">${formatMoney(
+            Number(i.qty) * Number(i.price)
+          )}</td></tr>`
+      )
+      .join('');
+    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8" /><title>${bk.bookingNo}</title>
+      <style>body{font-family:Tahoma,Arial,sans-serif;padding:16px;font-size:12px;color:#000}.c{text-align:center}.r{display:flex;justify-content:space-between;margin:3px 0}.d{border-top:1px dashed #000;margin:8px 0}table{width:100%;border-collapse:collapse}th{border-bottom:1px solid #000;padding:4px 0}</style>
+      </head><body>
+      <div class="c"><h3 style="margin:0">${settings.businessName || 'المغــــــربي كلاود'}</h3><div>إيصال حجز رقم ${bk.bookingNo}</div></div>
+      <div class="d"></div>
+      <div class="r"><span>العميل:</span><b>${bk.customerName}</b></div>
+      ${bk.customerPhone ? `<div class="r"><span>الموبايل:</span><b>${bk.customerPhone}</b></div>` : ''}
+      <div class="r"><span>الطاولة / الجناح:</span><b>${bk.tableName}</b></div>
+      <div class="r"><span>يبدأ:</span><b>${(bk.startTime || '').replace('T', ' ')}</b></div>
+      <div class="r"><span>ينتهي:</span><b>${(bk.endTime || '').replace('T', ' ')}</b></div>
+      <div class="r"><span>الفرع:</span><span>${bk.branch}</span></div>
+      ${bk.orderNo ? `<div class="r"><span>رقم الطلبية:</span><b>${bk.orderNo}</b></div>` : ''}
+      <div class="d"></div>
+      <table><thead><tr><th style="text-align:right">الصنف / الخدمة</th><th>ك</th><th style="text-align:left">المجموع</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+      <div class="d"></div>
+      <div class="r" style="font-size:14px;font-weight:900"><span>الإجمالي:</span><span>${formatMoney(bk.total)}</span></div>
+      ${bk.note ? `<div style="margin-top:6px">ملاحظة: ${bk.note}</div>` : ''}
+      <div class="d"></div>
+      <div class="c" style="font-size:11px">${modSettings.printFooterText || ''}</div>
+      <script>window.onload=()=>setTimeout(()=>window.print(),300);</script></body></html>`);
+    win.document.close();
+  };
+
+  const shareBookingWhatsApp = (bk) => {
+    const phoneClean = (bk.customerPhone || '').replace(/[^0-9]/g, '');
+    const msg = encodeURIComponent(
+      `تأكيد حجز من ${settings.businessName || 'المغــــــربي كلاود'}\n` +
+        `رقم الحجز: ${bk.bookingNo}\n` +
+        `العميل: ${bk.customerName}\n` +
+        `الطاولة / الجناح: ${bk.tableName}\n` +
+        `يبدأ: ${(bk.startTime || '').replace('T', ' ')}\n` +
+        `ينتهي: ${(bk.endTime || '').replace('T', ' ')}\n` +
+        `الإجمالي: ${formatMoney(bk.total)}`
+    );
+    window.open(
+      phoneClean ? `https://wa.me/${phoneClean}?text=${msg}` : `https://wa.me/?text=${msg}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
   };
 
   const handleSaveSettings = async (e) => {
@@ -305,7 +387,7 @@ export function BookingsPage() {
     showToast(t('تم حفظ إعدادات موديول الحجوزات بنجاح', 'Bookings settings saved'));
   };
 
-  // --- 8 KPIs Calculation ---
+  // --- 8 KPIs ---
   const todayStr = new Date().toISOString().slice(0, 10);
   const nowObj = new Date();
   const weekAgo = new Date(nowObj.getTime() - 7 * 86400000).toISOString().slice(0, 10);
@@ -335,7 +417,7 @@ export function BookingsPage() {
     };
   }, [bookings, todayStr, weekAgo, monthPrefix]);
 
-  // Filtered Bookings
+  // Filtered Lists for Tabs 2, 3, 4
   const filteredBookings = useMemo(() => {
     return bookings.filter((b) => {
       if (dateFrom && (b.date || '') < dateFrom) return false;
@@ -356,32 +438,55 @@ export function BookingsPage() {
     });
   }, [bookings, dateFrom, dateTo, filterStatus, filterCustomer, filterPhone, filterHasOrder, filterHasInvoice, searchQ]);
 
-  const exportCsv = () => {
-    const headers = ['رقم الحجز', 'زبون', 'الموبايل', 'يبدأ الحجز', 'عدد الأصناف', 'المجموع', 'الحالة', 'رقم الطلبية', 'رقم الفاتورة'];
-    const rows = filteredBookings.map((b) => [
-      b.bookingNo,
-      b.customerName,
-      b.customerPhone || '-',
-      (b.startTime || '').replace('T', ' '),
-      b.items?.length || 0,
-      b.total || 0,
-      BOOKING_STATUSES.find((s) => s.id === b.status)?.ar || b.status,
-      b.orderNo || '-',
-      b.invoiceNo || '-',
-    ]);
+  const filteredOrders = useMemo(() => {
+    return bookings.filter((b) => {
+      if (!b.orderNo) return false;
+      if (ordFrom && (b.date || '') < ordFrom) return false;
+      if (ordTo && (b.date || '') > ordTo) return false;
+      if (ordSearch.trim()) {
+        const q = ordSearch.trim().toLowerCase();
+        if (!`${b.orderNo} ${b.bookingNo} ${b.customerName} ${b.customerPhone}`.toLowerCase().includes(q)) return false;
+      }
+      return true;
+    });
+  }, [bookings, ordFrom, ordTo, ordSearch]);
+
+  const filteredInvoices = useMemo(() => {
+    return bookings.filter((b) => {
+      if (!b.invoiceNo) return false;
+      if (invFrom && (b.date || '') < invFrom) return false;
+      if (invTo && (b.date || '') > invTo) return false;
+      if (invSearch.trim()) {
+        const q = invSearch.trim().toLowerCase();
+        if (!`${b.invoiceNo} ${b.bookingNo} ${b.orderNo} ${b.customerName} ${b.customerPhone}`.toLowerCase().includes(q)) return false;
+      }
+      return true;
+    });
+  }, [bookings, invFrom, invTo, invSearch]);
+
+  const exportCsv = (rows, headers, filename) => {
     const csv = '\uFEFF' + [headers, ...rows].map((r) => r.join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `ELMGHRABI-Bookings-${todayStr}.csv`;
+    a.download = filename;
     a.click();
   };
 
-  // Calendar grid helper (Month view)
+  // --- Calendar Navigation (Month / Week / Day) ---
+  const stepCalendar = (dir) => {
+    const d = new Date(calCursor);
+    if (calView === 'month') d.setMonth(d.getMonth() + dir);
+    else if (calView === 'week') d.setDate(d.getDate() + dir * 7);
+    else d.setDate(d.getDate() + dir);
+    setCalCursor(d);
+  };
+
   const calYear = calCursor.getFullYear();
   const calMonth = calCursor.getMonth();
   const firstDayOfMonth = new Date(calYear, calMonth, 1).getDay();
   const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+
   const calendarDays = useMemo(() => {
     const arr = [];
     for (let i = 0; i < firstDayOfMonth; i++) arr.push(null);
@@ -391,6 +496,31 @@ export function BookingsPage() {
     }
     return arr;
   }, [calYear, calMonth, firstDayOfMonth, daysInMonth, bookings]);
+
+  const weekDays = useMemo(() => {
+    const start = new Date(calCursor);
+    start.setDate(start.getDate() - start.getDay());
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(start.getTime() + i * 86400000);
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return {
+        iso,
+        label: d.toLocaleDateString('ar-EG', { weekday: 'short', day: 'numeric', month: 'short' }),
+        items: bookings.filter((b) => (b.date || '').slice(0, 10) === iso),
+      };
+    });
+  }, [calCursor, bookings]);
+
+  const cursorIso = `${calCursor.getFullYear()}-${String(calCursor.getMonth() + 1).padStart(2, '0')}-${String(
+    calCursor.getDate()
+  ).padStart(2, '0')}`;
+
+  const calTitle =
+    calView === 'month'
+      ? calCursor.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' })
+      : calView === 'week'
+      ? `${weekDays[0]?.label} — ${weekDays[6]?.label}`
+      : calCursor.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   const getStatusMeta = (id) => BOOKING_STATUSES.find((s) => s.id === id) || BOOKING_STATUSES[0];
 
@@ -404,22 +534,38 @@ export function BookingsPage() {
 
   return (
     <div className="space-y-4 pb-8">
-      {/* Header + 5 Exact Pill Tabs */}
+      {/* Header + Branch Selector + 5 Exact Pill Tabs */}
       <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2.5">
-            <span
-              className="w-9 h-9 rounded-xl text-white flex items-center justify-center shadow-xs"
-              style={{
-                background: modSettings.menuGradient
-                  ? `linear-gradient(135deg, ${modSettings.menuColorStart}, ${modSettings.menuColorEnd})`
-                  : modSettings.menuColorStart,
-              }}
-            >
-              <CalendarCheck2 className="w-5 h-5" />
-            </span>
-            {t('حجوزات', 'Bookings')}
-          </h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-xl font-black text-slate-900 flex items-center gap-2.5">
+              <span
+                className="w-9 h-9 rounded-xl text-white flex items-center justify-center shadow-xs"
+                style={{
+                  background: modSettings.menuGradient
+                    ? `linear-gradient(135deg, ${modSettings.menuColorStart}, ${modSettings.menuColorEnd})`
+                    : modSettings.menuColorStart,
+                }}
+              >
+                <CalendarCheck2 className="w-5 h-5" />
+              </span>
+              {modSettings.menuLabel || t('حجوزات', 'Bookings')}
+            </h1>
+
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
+              <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+              <select
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="bg-transparent font-extrabold text-slate-700 outline-none cursor-pointer"
+              >
+                <option value="all">{t('كل الفروع', 'All Branches')}</option>
+                {branches.map((b, i) => (
+                  <option key={i} value={b}>{b}</option>
+                ))}
+              </select>
+            </div>
+          </div>
 
           <button
             type="button"
@@ -431,7 +577,6 @@ export function BookingsPage() {
           </button>
         </div>
 
-        {/* Exact Cash Cloud 5-Tab Pill Bar */}
         <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
           {tabs.map((tb) => {
             const Icon = tb.icon;
@@ -442,9 +587,7 @@ export function BookingsPage() {
                 type="button"
                 onClick={() => setActiveTab(tb.id)}
                 className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
-                  active
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  active ? 'bg-emerald-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -456,11 +599,10 @@ export function BookingsPage() {
       </div>
 
       {/* =====================================================================
-          TAB 1: لوحة عامة (8 KPIs + Today's Bookings + Calendar & Status Legend)
+          TAB 1: لوحة عامة (8 KPIs + Today's Bookings + Full Month/Week/Day/List Calendar)
          ===================================================================== */}
       {activeTab === 'dashboard' && (
         <div className="space-y-4">
-          {/* 8 Exact Cash Cloud KPI Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
             {[
               { label: t('حجوزات اليوم', "Today's Bookings"), val: kpis.todayCount, border: 'border-t-emerald-500', text: 'text-emerald-700', icon: Calendar },
@@ -486,7 +628,7 @@ export function BookingsPage() {
             })}
           </div>
 
-          {/* Today's Bookings Table (6 Exact Columns) */}
+          {/* Today's Bookings */}
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -500,11 +642,11 @@ export function BookingsPage() {
                 <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                   <tr>
                     <th className="px-3 py-2.5 text-start">{t('زبون', 'Customer')}</th>
-                    <th className="px-3 py-2.5 text-center">{t('يبدأ الحجز', 'Booking Starts')}</th>
-                    <th className="px-3 py-2.5 text-center">{t('ينتهي الحجز', 'Booking Ends')}</th>
+                    <th className="px-3 py-2.5 text-center">{t('يبدأ الحجز', 'Starts')}</th>
+                    <th className="px-3 py-2.5 text-center">{t('ينتهي الحجز', 'Ends')}</th>
                     <th className="px-3 py-2.5 text-start">{t('الطاولة او الجناح', 'Table / Suite')}</th>
                     <th className="px-3 py-2.5 text-start">{t('فرع', 'Branch')}</th>
-                    <th className="px-3 py-2.5 text-start">{t('طاقم الخدمة', 'Service Staff')}</th>
+                    <th className="px-3 py-2.5 text-start">{t('طاقم الخدمة', 'Staff')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -516,7 +658,7 @@ export function BookingsPage() {
                     </tr>
                   ) : (
                     kpis.todayList.map((b) => (
-                      <tr key={b.id} onClick={() => openEditBookingModal(b)} className="hover:bg-slate-50 cursor-pointer">
+                      <tr key={b.id} onClick={() => setInspectBooking(b)} className="hover:bg-slate-50 cursor-pointer">
                         <td className="px-3 py-2.5 font-extrabold text-slate-900">{b.customerName}</td>
                         <td className="px-3 py-2.5 text-center font-mono">{(b.startTime || '').replace('T', ' ')}</td>
                         <td className="px-3 py-2.5 text-center font-mono">{(b.endTime || '').replace('T', ' ')}</td>
@@ -531,38 +673,23 @@ export function BookingsPage() {
             </div>
           </div>
 
-          {/* Interactive Calendar + Status Legend Sidebar (Exact Cash Cloud Layout) */}
+          {/* Interactive Calendar (Month / Week / Day / List) + Status Legend */}
           <div className="grid lg:grid-cols-12 gap-4 items-start">
-            {/* Calendar */}
             <div className="lg:col-span-9 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setCalCursor(new Date(calYear, calMonth - 1, 1))}
-                    className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer"
-                  >
+                  <button type="button" onClick={() => stepCalendar(-1)} className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer">
                     <ChevronRight className="w-4 h-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setCalCursor(new Date(calYear, calMonth + 1, 1))}
-                    className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer"
-                  >
+                  <button type="button" onClick={() => stepCalendar(1)} className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer">
                     <ChevronLeft className="w-4 h-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setCalCursor(new Date())}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-extrabold cursor-pointer"
-                  >
+                  <button type="button" onClick={() => setCalCursor(new Date())} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-extrabold cursor-pointer">
                     {t('اليوم', 'Today')}
                   </button>
                 </div>
 
-                <h3 className="font-black text-base text-slate-900">
-                  {calCursor.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' })}
-                </h3>
+                <h3 className="font-black text-sm sm:text-base text-slate-900">{calTitle}</h3>
 
                 <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
                   {[
@@ -585,21 +712,16 @@ export function BookingsPage() {
                 </div>
               </div>
 
-              {calView === 'list' ? (
+              {/* LIST VIEW */}
+              {calView === 'list' && (
                 <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
                   {bookings.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-slate-400 font-bold">
-                      {t('لا توجد حجوزات في التقويم بعد', 'No bookings in calendar yet')}
-                    </div>
+                    <div className="p-8 text-center text-xs text-slate-400 font-bold">{t('لا توجد حجوزات في التقويم بعد', 'No bookings yet')}</div>
                   ) : (
                     bookings.map((b) => {
                       const sm = getStatusMeta(b.status);
                       return (
-                        <div
-                          key={b.id}
-                          onClick={() => openEditBookingModal(b)}
-                          className="p-3 hover:bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs cursor-pointer"
-                        >
+                        <div key={b.id} onClick={() => setInspectBooking(b)} className="p-3 hover:bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs cursor-pointer">
                           <div className="flex items-center gap-2.5">
                             <span className="w-2.5 h-2.5 rounded-full" style={{ background: sm.dot }} />
                             <span className="font-black text-slate-900">{b.bookingNo}</span>
@@ -617,7 +739,98 @@ export function BookingsPage() {
                     })
                   )}
                 </div>
-              ) : (
+              )}
+
+              {/* WEEK VIEW */}
+              {calView === 'week' && (
+                <div className="grid grid-cols-1 sm:grid-cols-7 gap-2 text-xs">
+                  {weekDays.map((wd) => (
+                    <div
+                      key={wd.iso}
+                      onDoubleClick={() => openNewBookingModal(wd.iso)}
+                      className={`min-h-[180px] p-2 rounded-xl border space-y-1.5 cursor-pointer ${
+                        wd.iso === todayStr ? 'bg-emerald-50/50 border-emerald-300' : 'bg-slate-50/50 border-slate-200'
+                      }`}
+                    >
+                      <div className={`text-[11px] font-black pb-1 border-b border-slate-200 text-center ${wd.iso === todayStr ? 'text-emerald-700' : 'text-slate-700'}`}>
+                        {wd.label}
+                      </div>
+                      {wd.items.length === 0 ? (
+                        <div className="text-[10px] text-slate-300 text-center pt-6">—</div>
+                      ) : (
+                        wd.items.map((bk) => {
+                          const sm = getStatusMeta(bk.status);
+                          return (
+                            <button
+                              key={bk.id}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setInspectBooking(bk);
+                              }}
+                              style={{ backgroundColor: sm.dot }}
+                              className="w-full text-start p-1.5 rounded-lg text-white text-[10px] font-bold space-y-0.5 cursor-pointer"
+                            >
+                              <div className="truncate font-black">{bk.customerName}</div>
+                              <div className="opacity-90 font-mono">{(bk.startTime || '').slice(11, 16)} • {bk.tableName}</div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* DAY VIEW (Hourly Timeline 08:00 - 23:00) */}
+              {calView === 'day' && (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden text-xs max-h-[460px] overflow-y-auto">
+                  {HOURS_SLOTS.map((hr) => {
+                    const hrStr = `${String(hr).padStart(2, '0')}:00`;
+                    const slotBookings = bookings.filter(
+                      (b) => (b.date || '').slice(0, 10) === cursorIso && Number((b.startTime || '').slice(11, 13)) === hr
+                    );
+                    return (
+                      <div
+                        key={hr}
+                        onDoubleClick={() => openNewBookingModal(cursorIso, hr)}
+                        className="flex items-stretch hover:bg-slate-50/80 cursor-pointer"
+                      >
+                        <div className="w-16 py-3 px-2 bg-slate-50 border-e border-slate-200 text-center font-mono font-bold text-slate-500 shrink-0">
+                          {hrStr}
+                        </div>
+                        <div className="flex-1 p-2 flex flex-wrap gap-2 items-center">
+                          {slotBookings.length === 0 ? (
+                            <span className="text-[10px] text-slate-300">{t('انقر مرتين للحجز في هذه الساعة', 'Double-click to book')}</span>
+                          ) : (
+                            slotBookings.map((bk) => {
+                              const sm = getStatusMeta(bk.status);
+                              return (
+                                <button
+                                  key={bk.id}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setInspectBooking(bk);
+                                  }}
+                                  style={{ backgroundColor: sm.dot }}
+                                  className="px-3 py-1.5 rounded-lg text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-xs"
+                                >
+                                  <span>{bk.customerName}</span>
+                                  <span className="opacity-90 text-[10px]">({bk.tableName})</span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* MONTH VIEW */}
+              {calView === 'month' && (
                 <div className="grid grid-cols-7 gap-1 text-xs">
                   {['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'].map((dayName) => (
                     <div key={dayName} className="py-2 text-center font-extrabold text-slate-500 bg-slate-50 rounded-lg">
@@ -650,7 +863,7 @@ export function BookingsPage() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  openEditBookingModal(bk);
+                                  setInspectBooking(bk);
                                 }}
                                 style={{ backgroundColor: sm.dot }}
                                 className="w-full text-start px-1.5 py-0.5 rounded text-[10px] font-bold text-white truncate block cursor-pointer"
@@ -670,11 +883,9 @@ export function BookingsPage() {
               )}
             </div>
 
-            {/* Status Legend Sidebar Card (دليل الحالات) */}
+            {/* Status Legend */}
             <div className="lg:col-span-3 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3 text-xs">
-              <h3 className="font-black text-sm text-slate-900 border-b border-slate-100 pb-2">
-                {t('دليل الحالات', 'Status Legend')}
-              </h3>
+              <h3 className="font-black text-sm text-slate-900 border-b border-slate-100 pb-2">{t('دليل الحالات', 'Status Legend')}</h3>
               <div className="flex flex-wrap gap-2">
                 {[
                   { label: t('بانتظار التأكيد', 'Pending'), bg: '#f59e0b' },
@@ -683,18 +894,14 @@ export function BookingsPage() {
                   { label: t('ألغيت', 'Cancelled'), bg: '#ef4444' },
                   { label: t('تم تحويله لفاتورة', 'Invoiced'), bg: '#6366f1' },
                 ].map((st, i) => (
-                  <span
-                    key={i}
-                    style={{ backgroundColor: st.bg }}
-                    className="px-3 py-1 rounded-full text-white font-extrabold text-[11px]"
-                  >
+                  <span key={i} style={{ backgroundColor: st.bg }} className="px-3 py-1 rounded-full text-white font-extrabold text-[11px]">
                     {st.label}
                   </span>
                 ))}
               </div>
               <div className="pt-2 border-t border-slate-100 space-y-1.5 text-[11px] text-slate-500 font-bold">
-                <p>• {t('انقر على أي حجز لعرض التفاصيل أو تغيير الحالة', 'Click any booking to view details or change status')}</p>
-                <p>• {t('انقر مرتين على أي يوم لإضافة حجز جديد', 'Double-click any day to add a new booking')}</p>
+                <p>• {t('انقر على أي حجز لعرض التفاصيل أو تغيير الحالة أو الطباعة', 'Click any booking for details/actions')}</p>
+                <p>• {t('انقر مرتين على أي يوم أو ساعة لإضافة حجز جديد', 'Double-click any day/hour to add booking')}</p>
               </div>
             </div>
           </div>
@@ -702,14 +909,34 @@ export function BookingsPage() {
       )}
 
       {/* =====================================================================
-          TAB 2: الحجوزات (Full 7-Filter + 10-Column Bookings List)
+          TAB 2: الحجوزات (7 Filters + 10 Columns)
          ===================================================================== */}
       {activeTab === 'bookings' && (
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-black text-base text-slate-900">{t('قائمة الحجوزات', 'Bookings List')}</h2>
+            <h2 className="font-black text-base text-slate-900">{t('قائمة الحجوزات', 'Bookings List')} ({filteredBookings.length})</h2>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={exportCsv} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1 cursor-pointer">
+              <button
+                type="button"
+                onClick={() =>
+                  exportCsv(
+                    filteredBookings.map((b) => [
+                      b.bookingNo,
+                      `"${b.customerName}"`,
+                      b.customerPhone || '-',
+                      (b.startTime || '').replace('T', ' '),
+                      b.items?.length || 0,
+                      b.total || 0,
+                      getStatusMeta(b.status).ar,
+                      b.orderNo || '-',
+                      b.invoiceNo || '-',
+                    ]),
+                    ['رقم الحجز', 'زبون', 'الموبايل', 'يبدأ الحجز', 'الأصناف', 'المجموع', 'الحالة', 'الطلبية', 'الفاتورة'],
+                    `ELMGHRABI-Bookings-${todayStr}.csv`
+                  )
+                }
+                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1 cursor-pointer"
+              >
                 <Download className="w-3.5 h-3.5" /> CSV
               </button>
               <button type="button" onClick={() => window.print()} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold flex items-center gap-1 cursor-pointer">
@@ -718,7 +945,6 @@ export function BookingsPage() {
             </div>
           </div>
 
-          {/* 7 Exact Filters */}
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
             <div>
               <label className="block font-bold text-slate-500 mb-1">{t('من', 'From')}</label>
@@ -747,7 +973,7 @@ export function BookingsPage() {
               <input value={filterPhone} onChange={(e) => setFilterPhone(e.target.value)} placeholder="01xxxxxxxxx" className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono" />
             </div>
             <div>
-              <label className="block font-bold text-slate-500 mb-1">{t('طلبية؟', 'Has Order?')}</label>
+              <label className="block font-bold text-slate-500 mb-1">{t('طلبية؟', 'Order?')}</label>
               <select value={filterHasOrder} onChange={(e) => setFilterHasOrder(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
                 <option value="all">{t('الكل', 'All')}</option>
                 <option value="yes">{t('نعم', 'Yes')}</option>
@@ -755,7 +981,7 @@ export function BookingsPage() {
               </select>
             </div>
             <div>
-              <label className="block font-bold text-slate-500 mb-1">{t('فاتورة؟', 'Has Invoice?')}</label>
+              <label className="block font-bold text-slate-500 mb-1">{t('فاتورة؟', 'Invoice?')}</label>
               <select value={filterHasInvoice} onChange={(e) => setFilterHasInvoice(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
                 <option value="all">{t('الكل', 'All')}</option>
                 <option value="yes">{t('نعم', 'Yes')}</option>
@@ -769,7 +995,6 @@ export function BookingsPage() {
             <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('بحث برقم الحجز أو العميل...', 'Search bookings...')} className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200" />
           </div>
 
-          {/* 10 Exact Columns */}
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-xs">
               <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
@@ -778,21 +1003,17 @@ export function BookingsPage() {
                   <th className="px-2.5 py-3 text-start">{t('زبون', 'Customer')}</th>
                   <th className="px-2.5 py-3 text-start">{t('الموبايل', 'Mobile')}</th>
                   <th className="px-2.5 py-3 text-center">{t('يبدأ الحجز', 'Starts')}</th>
-                  <th className="px-2.5 py-3 text-center">{t('عدد الأصناف', 'Items')}</th>
+                  <th className="px-2.5 py-3 text-center">{t('الأصناف', 'Items')}</th>
                   <th className="px-2.5 py-3 text-end">{t('المجموع', 'Total')}</th>
                   <th className="px-2.5 py-3 text-center">{t('تغيير حالة الحجز', 'Status')}</th>
-                  <th className="px-2.5 py-3 text-center">{t('رقم الطلبية', 'Order #')}</th>
-                  <th className="px-2.5 py-3 text-center">{t('حالة الفاتورة', 'Invoice')}</th>
+                  <th className="px-2.5 py-3 text-center">{t('الطلبية', 'Order #')}</th>
+                  <th className="px-2.5 py-3 text-center">{t('الفاتورة', 'Invoice')}</th>
                   <th className="px-2.5 py-3 text-center">{t('خيار', 'Action')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredBookings.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} className="p-8 text-center text-slate-400 font-bold">
-                      {t('لا توجد حجوزات مطابقة', 'No matching bookings')}
-                    </td>
-                  </tr>
+                  <tr><td colSpan={10} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد حجوزات مطابقة', 'No matching bookings')}</td></tr>
                 ) : (
                   filteredBookings.map((b) => (
                     <tr key={b.id} className="hover:bg-slate-50">
@@ -808,17 +1029,13 @@ export function BookingsPage() {
                           onChange={(e) => handleInlineStatusChange(b, e.target.value)}
                           className={`px-2 py-1 rounded-lg border text-[11px] font-extrabold cursor-pointer ${getStatusMeta(b.status).color}`}
                         >
-                          {BOOKING_STATUSES.map((s) => (
-                            <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>
-                          ))}
+                          {BOOKING_STATUSES.map((s) => <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>)}
                         </select>
                       </td>
                       <td className="px-2.5 py-2.5 text-center font-mono font-bold text-slate-600">{b.orderNo || '—'}</td>
                       <td className="px-2.5 py-2.5 text-center">
                         {b.invoiceNo ? (
-                          <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-mono font-extrabold text-[10px]">
-                            {b.invoiceNo}
-                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-mono font-extrabold text-[10px]">{b.invoiceNo}</span>
                         ) : (
                           <span className="text-slate-400">{t('غير مفوتر', 'Not Invoiced')}</span>
                         )}
@@ -826,28 +1043,20 @@ export function BookingsPage() {
                       <td className="px-2.5 py-2.5">
                         <div className="flex items-center justify-center gap-1">
                           {modSettings.allowConvertToInvoice && (!b.invoiceNo || !modSettings.preventDuplicateInvoice) && (
-                            <button
-                              type="button"
-                              onClick={() => handleConvertToInvoice(b)}
-                              title={t('تحويل إلى فاتورة مبيعات', 'Convert to Invoice')}
-                              className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-extrabold text-[10px] flex items-center gap-1 cursor-pointer"
-                            >
-                              <ArrowRightLeft className="w-3 h-3" />
-                              {t('لفاتورة', 'Invoice')}
+                            <button type="button" onClick={() => handleConvertToInvoice(b)} className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-extrabold text-[10px] flex items-center gap-1 cursor-pointer">
+                              <ArrowRightLeft className="w-3 h-3" /> {t('لفاتورة', 'Invoice')}
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => openEditBookingModal(b)}
-                            className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10px] cursor-pointer"
-                          >
+                          <button type="button" onClick={() => printBookingSlip(b)} title={t('طباعة إيصال الحجز', 'Print Slip')} className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                          <button type="button" onClick={() => shareBookingWhatsApp(b)} title="WhatsApp" className="p-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer">
+                            <MessageCircle className="w-3.5 h-3.5" />
+                          </button>
+                          <button type="button" onClick={() => openEditBookingModal(b)} className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[10px] cursor-pointer">
                             {t('تعديل', 'Edit')}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => removeAddonRecord('bookings', b.id)}
-                            className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
-                          >
+                          <button type="button" onClick={() => removeAddonRecord('bookings', b.id)} className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer">
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
@@ -862,14 +1071,19 @@ export function BookingsPage() {
       )}
 
       {/* =====================================================================
-          TAB 3: الطلبيات (11 Exact Columns — Orders linked to Bookings)
+          TAB 3: الطلبيات (11 Columns + Date & Search Filters)
          ===================================================================== */}
       {activeTab === 'orders' && (
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-black text-base text-slate-900">{t('طلبيات الحجوزات', 'Bookings Orders')}</h2>
+              <h2 className="font-black text-base text-slate-900">{t('طلبيات الحجوزات', 'Bookings Orders')} ({filteredOrders.length})</h2>
               <p className="text-[11px] text-slate-400">يعرض فقط الطلبيات المرتبطة بالحجوزات (source = bookings_module).</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input type="date" value={ordFrom} onChange={(e) => setOrdFrom(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+              <input type="date" value={ordTo} onChange={(e) => setOrdTo(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+              <input value={ordSearch} onChange={(e) => setOrdSearch(e.target.value)} placeholder={t('بحث...', 'Search...')} className="px-3 py-1.5 rounded-lg border border-slate-200" />
             </div>
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -883,17 +1097,17 @@ export function BookingsPage() {
                   <th className="px-2.5 py-2.5 text-center">{t('يبدأ الحجز', 'Starts')}</th>
                   <th className="px-2.5 py-2.5 text-center">{t('تاريخ', 'Date')}</th>
                   <th className="px-2.5 py-2.5 text-end">{t('المجموع', 'Total')}</th>
-                  <th className="px-2.5 py-2.5 text-center">{t('الحالة', 'Order Status')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('حالة الطلبية', 'Order Status')}</th>
                   <th className="px-2.5 py-2.5 text-center">{t('حالة الحجز', 'Booking Status')}</th>
-                  <th className="px-2.5 py-2.5 text-center">{t('حالة الفاتورة', 'Invoice')}</th>
+                  <th className="px-2.5 py-2.5 text-center">{t('الفاتورة', 'Invoice')}</th>
                   <th className="px-2.5 py-2.5 text-center">{t('خيار', 'Action')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {bookings.filter((b) => Boolean(b.orderNo)).length === 0 ? (
-                  <tr><td colSpan={11} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد طلبيات مرتبطة بحجوزات بعد', 'No booking orders yet')}</td></tr>
+                {filteredOrders.length === 0 ? (
+                  <tr><td colSpan={11} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد طلبيات مرتبطة بحجوزات', 'No booking orders')}</td></tr>
                 ) : (
-                  bookings.filter((b) => Boolean(b.orderNo)).map((b) => (
+                  filteredOrders.map((b) => (
                     <tr key={b.id} className="hover:bg-slate-50">
                       <td className="px-2.5 py-2.5 font-mono font-black text-blue-700">{b.orderNo}</td>
                       <td className="px-2.5 py-2.5 font-mono font-bold text-emerald-700">{b.bookingNo}</td>
@@ -903,7 +1117,15 @@ export function BookingsPage() {
                       <td className="px-2.5 py-2.5 text-center font-mono">{b.createdAt}</td>
                       <td className="px-2.5 py-2.5 text-end font-black">{formatMoney(b.total)}</td>
                       <td className="px-2.5 py-2.5 text-center">
-                        <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold">{b.orderStatus || 'ordered'}</span>
+                        <select
+                          value={b.orderStatus || 'ordered'}
+                          onChange={(e) => handleOrderStatusChange(b, e.target.value)}
+                          className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 font-bold text-[11px]"
+                        >
+                          <option value="ordered">Ordered</option>
+                          <option value="partial">Partial</option>
+                          <option value="completed">Completed</option>
+                        </select>
                       </td>
                       <td className="px-2.5 py-2.5 text-center">
                         <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${getStatusMeta(b.status).color}`}>
@@ -912,15 +1134,16 @@ export function BookingsPage() {
                       </td>
                       <td className="px-2.5 py-2.5 text-center font-mono">{b.invoiceNo || '—'}</td>
                       <td className="px-2.5 py-2.5 text-center">
-                        {!b.invoiceNo && (
-                          <button
-                            type="button"
-                            onClick={() => handleConvertToInvoice(b)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-extrabold text-[10px] cursor-pointer"
-                          >
-                            {t('تحويل لفاتورة', 'Convert')}
+                        <div className="flex items-center justify-center gap-1">
+                          {!b.invoiceNo && modSettings.allowConvertToInvoice && (
+                            <button type="button" onClick={() => handleConvertToInvoice(b)} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-extrabold text-[10px] cursor-pointer">
+                              {t('تحويل لفاتورة', 'Invoice')}
+                            </button>
+                          )}
+                          <button type="button" onClick={() => printBookingSlip(b)} className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer">
+                            <Printer className="w-3.5 h-3.5" />
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -932,13 +1155,20 @@ export function BookingsPage() {
       )}
 
       {/* =====================================================================
-          TAB 4: الفواتير (9 Exact Columns — Invoices generated from Bookings)
+          TAB 4: الفواتير (9 Columns + Date & Search Filters)
          ===================================================================== */}
       {activeTab === 'invoices' && (
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3 text-xs">
-          <div>
-            <h2 className="font-black text-base text-slate-900">{t('فواتير الحجوزات', 'Bookings Invoices')}</h2>
-            <p className="text-[11px] text-slate-400">يعرض فقط الفواتير الناتجة من حجوزات هذا الموديول.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-black text-base text-slate-900">{t('فواتير الحجوزات', 'Bookings Invoices')} ({filteredInvoices.length})</h2>
+              <p className="text-[11px] text-slate-400">يعرض فقط الفواتير الناتجة من حجوزات هذا الموديول.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input type="date" value={invFrom} onChange={(e) => setInvFrom(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+              <input type="date" value={invTo} onChange={(e) => setInvTo(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+              <input value={invSearch} onChange={(e) => setInvSearch(e.target.value)} placeholder={t('بحث...', 'Search...')} className="px-3 py-1.5 rounded-lg border border-slate-200" />
+            </div>
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-xs">
@@ -956,10 +1186,10 @@ export function BookingsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {bookings.filter((b) => Boolean(b.invoiceNo)).length === 0 ? (
+                {filteredInvoices.length === 0 ? (
                   <tr><td colSpan={9} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد فواتير محوّلة من الحجوزات بعد', 'No booking invoices yet')}</td></tr>
                 ) : (
-                  bookings.filter((b) => Boolean(b.invoiceNo)).map((b) => {
+                  filteredInvoices.map((b) => {
                     const matchedInv = invoices.find((inv) => inv.invoiceNumber === b.invoiceNo);
                     return (
                       <tr key={b.id} className="hover:bg-slate-50">
@@ -983,7 +1213,9 @@ export function BookingsPage() {
                                 matchedInv || {
                                   invoiceNumber: b.invoiceNo,
                                   date: b.date,
+                                  customerId: b.customerId,
                                   customerName: b.customerName,
+                                  customerPhone: b.customerPhone,
                                   items: b.items || [],
                                   subtotal: b.total,
                                   total: b.total,
@@ -1008,7 +1240,7 @@ export function BookingsPage() {
       )}
 
       {/* =====================================================================
-          TAB 5: الإعدادات (Exact Cash Cloud 6 Checkboxes + Defaults + Sidebar Styling)
+          TAB 5: الإعدادات (6 Checkboxes + Defaults + Sidebar Style)
          ===================================================================== */}
       {activeTab === 'settings' && (
         <form onSubmit={handleSaveSettings} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-5 text-xs">
@@ -1040,11 +1272,7 @@ export function BookingsPage() {
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label className="block font-extrabold text-slate-700 mb-1.5">{t('حالة الحجز الافتراضية', 'Default Booking Status')}</label>
-              <select
-                value={modSettings.defaultBookingStatus}
-                onChange={(e) => setModSettings((p) => ({ ...p, defaultBookingStatus: e.target.value }))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
-              >
+              <select value={modSettings.defaultBookingStatus} onChange={(e) => setModSettings((p) => ({ ...p, defaultBookingStatus: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
                 <option value="new">{t('جديد', 'New')}</option>
                 <option value="pending">{t('بانتظار التأكيد', 'Pending')}</option>
                 <option value="confirmed">{t('مؤكد', 'Confirmed')}</option>
@@ -1053,11 +1281,7 @@ export function BookingsPage() {
             </div>
             <div>
               <label className="block font-extrabold text-slate-700 mb-1.5">{t('حالة الطلبية الافتراضية', 'Default Order Status')}</label>
-              <select
-                value={modSettings.defaultOrderStatus}
-                onChange={(e) => setModSettings((p) => ({ ...p, defaultOrderStatus: e.target.value }))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
-              >
+              <select value={modSettings.defaultOrderStatus} onChange={(e) => setModSettings((p) => ({ ...p, defaultOrderStatus: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
                 <option value="ordered">Ordered (تم الطلب)</option>
                 <option value="partial">Partial (جزئي)</option>
                 <option value="completed">Completed (مكتمل)</option>
@@ -1067,25 +1291,12 @@ export function BookingsPage() {
 
           <div>
             <label className="block font-extrabold text-slate-700 mb-1.5">{t('نص الطباعة (تذييل)', 'Print Footer Text')}</label>
-            <textarea
-              rows={2}
-              value={modSettings.printFooterText}
-              onChange={(e) => setModSettings((p) => ({ ...p, printFooterText: e.target.value }))}
-              className="w-full p-2.5 rounded-xl border border-slate-200"
-            />
+            <textarea rows={2} value={modSettings.printFooterText} onChange={(e) => setModSettings((p) => ({ ...p, printFooterText: e.target.value }))} className="w-full p-2.5 rounded-xl border border-slate-200" />
           </div>
 
-          {/* Collapsible Sidebar Icon & Order Customization */}
           <div className="border border-slate-200 rounded-xl overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowSidebarStyle((v) => !v)}
-              className="w-full px-4 py-3 bg-slate-50 flex items-center justify-between font-extrabold text-slate-800 cursor-pointer"
-            >
-              <span className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-emerald-600" />
-                {t('أيقونة وترتيب القائمة الجانبية', 'Sidebar Icon & Ordering')}
-              </span>
+            <button type="button" onClick={() => setShowSidebarStyle((v) => !v)} className="w-full px-4 py-3 bg-slate-50 flex items-center justify-between font-extrabold text-slate-800 cursor-pointer">
+              <span className="flex items-center gap-2"><Sliders className="w-4 h-4 text-emerald-600" /> {t('أيقونة وترتيب القائمة الجانبية', 'Sidebar Icon & Ordering')}</span>
               <span>{showSidebarStyle ? '▲' : '▼'}</span>
             </button>
             {showSidebarStyle && (
@@ -1095,7 +1306,7 @@ export function BookingsPage() {
                   <input value={modSettings.menuLabel} onChange={(e) => setModSettings((p) => ({ ...p, menuLabel: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-slate-200 font-bold" />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-600 mb-1">{t('ترتيب الظهور (الافتراضي 65)', 'Order (Default 65)')}</label>
+                  <label className="block font-bold text-slate-600 mb-1">{t('ترتيب الظهور (65)', 'Order')}</label>
                   <input type="number" value={modSettings.menuOrder} onChange={(e) => setModSettings((p) => ({ ...p, menuOrder: Number(e.target.value) }))} className="w-full px-3 py-2 rounded-lg border border-slate-200 font-bold" />
                 </div>
                 <div>
@@ -1121,26 +1332,87 @@ export function BookingsPage() {
         </form>
       )}
 
-      {/* =====================================================================
-          MODAL: إضافة حجز جديد (Exact Cash Cloud 2-Section Modal)
-         ===================================================================== */}
+      {/* QUICK BOOKING DETAIL & STATUS ACTION MODAL */}
+      {inspectBooking && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-black text-base text-slate-900">
+                  {inspectBooking.bookingNo} — {inspectBooking.customerName}
+                </h3>
+                <div className="text-[11px] text-slate-500">
+                  {inspectBooking.tableName} • {(inspectBooking.startTime || '').replace('T', ' ')}
+                </div>
+              </div>
+              <button type="button" onClick={() => setInspectBooking(null)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="font-bold text-slate-600">{t('تغيير الحالة السريع:', 'Quick Status Change:')}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {BOOKING_STATUSES.slice(0, 7).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => handleInlineStatusChange(inspectBooking, st.id)}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-extrabold cursor-pointer ${
+                      inspectBooking.status === st.id ? 'ring-2 ring-slate-900 ' + st.color : st.color
+                    }`}
+                  >
+                    {t(st.ar, st.en)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+              {(inspectBooking.items || []).map((it, i) => (
+                <div key={i} className="flex justify-between font-bold">
+                  <span>{it.name} × {it.qty}</span>
+                  <span>{formatMoney(Number(it.qty) * Number(it.price))}</span>
+                </div>
+              ))}
+              <div className="flex justify-between pt-1.5 border-t border-slate-200 font-black text-sm text-blue-700">
+                <span>{t('الإجمالي:', 'Total:')}</span>
+                <span>{formatMoney(inspectBooking.total)}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 justify-end pt-1">
+              <button type="button" onClick={() => printBookingSlip(inspectBooking)} className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold inline-flex items-center gap-1 cursor-pointer">
+                <Printer className="w-3.5 h-3.5" /> {t('طباعة', 'Print')}
+              </button>
+              <button type="button" onClick={() => shareBookingWhatsApp(inspectBooking)} className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-extrabold inline-flex items-center gap-1 cursor-pointer">
+                <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+              </button>
+              <button type="button" onClick={() => openEditBookingModal(inspectBooking)} className="px-3.5 py-2 rounded-xl bg-blue-600 text-white font-extrabold cursor-pointer">
+                {t('تعديل', 'Edit')}
+              </button>
+              {modSettings.allowConvertToInvoice && (!inspectBooking.invoiceNo || !modSettings.preventDuplicateInvoice) && (
+                <button type="button" onClick={() => handleConvertToInvoice(inspectBooking)} className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer">
+                  <ArrowRightLeft className="w-3.5 h-3.5" /> {t('تحويل لفاتورة', 'To Invoice')}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: إضافة حجز جديد */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <form
-            onSubmit={handleSaveBooking}
-            className="bg-white rounded-2xl w-full max-w-3xl p-5 space-y-4 shadow-2xl text-xs my-auto max-h-[92vh] overflow-y-auto"
-          >
+          <form onSubmit={handleSaveBooking} className="bg-white rounded-2xl w-full max-w-3xl p-5 space-y-4 shadow-2xl text-xs my-auto max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
                 <CalendarCheck2 className="w-5 h-5 text-emerald-600" />
                 {editingBooking ? t(`تعديل الحجز ${editingBooking.bookingNo}`, 'Edit Booking') : t('إضافة حجز جديد', 'Add New Booking')}
               </h3>
-              <button type="button" onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
+              <button type="button" onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
 
-            {/* Section 1: بيانات الحجز */}
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
               <div className="font-black text-slate-800">{t('بيانات الحجز', 'Booking Details')}</div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1150,7 +1422,6 @@ export function BookingsPage() {
                     {branches.map((b, i) => <option key={i} value={b}>{b}</option>)}
                   </select>
                 </div>
-
                 <div>
                   <label className="block font-bold text-slate-600 mb-1">{t('زبون:*', 'Customer:*')}</label>
                   <div className="flex">
@@ -1158,32 +1429,26 @@ export function BookingsPage() {
                       <option value="walk-in">{t('عميل نقدي', 'Walk-In')}</option>
                       {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
-                    <button type="button" onClick={() => setShowQuickCustomer(true)} className="px-2.5 bg-blue-600 text-white rounded-e-xl cursor-pointer">
-                      <UserPlus className="w-4 h-4" />
-                    </button>
+                    <button type="button" onClick={() => setShowQuickCustomer(true)} className="px-2.5 bg-blue-600 text-white rounded-e-xl cursor-pointer"><UserPlus className="w-4 h-4" /></button>
                   </div>
                 </div>
-
                 <div>
                   <label className="block font-bold text-slate-600 mb-1">{t('الطاولة او الجناح', 'Table / Suite')}</label>
                   <input value={formTable} onChange={(e) => setFormTable(e.target.value)} placeholder={t('طاولة 4 / جناح VIP...', 'Table 4 / VIP Suite...')} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold" />
                 </div>
-
                 <div>
-                  <label className="block font-bold text-slate-600 mb-1">{t('اختر المراسلة (طاقم الخدمة)', 'Correspondent / Staff')}</label>
+                  <label className="block font-bold text-slate-600 mb-1">{t('اختر المراسلة (طاقم الخدمة)', 'Staff')}</label>
                   <select value={formCorrespondent} onChange={(e) => setFormCorrespondent(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold">
                     <option value="">{t('— غير محدد —', '— None —')}</option>
                     {(staffMembers || []).map((st) => <option key={st.id} value={st.name || st.email}>{st.name || st.email}</option>)}
                   </select>
                 </div>
-
                 <div>
                   <label className="block font-bold text-slate-600 mb-1">{t('تغيير حالة الحجز', 'Booking Status')}</label>
                   <select value={formStatus} onChange={(e) => setFormStatus(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold">
                     {BOOKING_STATUSES.slice(0, 6).map((s) => <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>)}
                   </select>
                 </div>
-
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block font-bold text-slate-600 mb-1">{t('وقت البدء:*', 'Start:*')}</label>
@@ -1198,33 +1463,28 @@ export function BookingsPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <button type="button" onClick={() => setShowNoteBox((v) => !v)} className="text-blue-600 font-extrabold hover:underline cursor-pointer">
-                  {showNoteBox ? t('إخفاء ملاحظة العميل', 'Hide Customer Note') : t('+ ملاحظة العميل', '+ Customer Note')}
+                  {showNoteBox ? t('إخفاء ملاحظة العميل', 'Hide Note') : t('+ ملاحظة العميل', '+ Customer Note')}
                 </button>
                 <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
                   <input type="checkbox" checked={formSendNotify} onChange={(e) => setFormSendNotify(e.target.checked)} className="accent-emerald-600" />
-                  <span>{t('إرسال إخطار عبر البريد الإلكتروني / الرسائل القصيرة إلى العميل', 'Send Email / SMS notification to customer')}</span>
+                  <span>{t('إرسال إخطار عبر البريد الإلكتروني / الرسائل القصيرة إلى العميل', 'Send Email / SMS notification')}</span>
                 </label>
               </div>
               {showNoteBox && (
-                <textarea rows={2} value={formNote} onChange={(e) => setFormNote(e.target.value)} placeholder={t('أضف ملاحظة العميل...', 'Customer note...')} className="w-full p-2.5 rounded-xl border border-slate-200 bg-white" />
+                <textarea rows={2} value={formNote} onChange={(e) => setFormNote(e.target.value)} placeholder={t('أضف ملاحظة العميل...', 'Note...')} className="w-full p-2.5 rounded-xl border border-slate-200 bg-white" />
               )}
             </div>
 
-            {/* Section 2: أصناف الطلبية (إجباري) */}
             <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="font-black text-slate-900">{t('أصناف الطلبية', 'Order Items')}</span>{' '}
                   <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-extrabold">{t('إجباري', 'Required')}</span>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    {t('عند الحفظ تُنشأ طلبية مركزية مرتبطة بالحجز (بدون خصم مخزون حتى التحويل لفاتورة).', 'Creates a central sales order without deducting stock until invoiced.')}
+                    {t('عند الحفظ تُنشأ طلبية مركزية مرتبطة بالحجز (بدون خصم مخزون حتى التحويل لفاتورة).', 'Creates a linked sales order without deducting stock until invoiced.')}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setFormItems((p) => [...p, { productId: '', name: '', qty: 1, price: 0 }])}
-                  className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold cursor-pointer"
-                >
+                <button type="button" onClick={() => setFormItems((p) => [...p, { productId: '', name: '', qty: 1, price: 0 }])} className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold cursor-pointer">
                   + {t('إضافة صنف', 'Add Item')}
                 </button>
               </div>
@@ -1233,7 +1493,7 @@ export function BookingsPage() {
                 <table className="w-full text-xs">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
-                      <th className="px-2.5 py-2 text-start">{t('اسم الصنف او الخدمة', 'Item / Service Name')}</th>
+                      <th className="px-2.5 py-2 text-start">{t('اسم الصنف او الخدمة', 'Item / Service')}</th>
                       <th className="px-2.5 py-2 text-center w-24">{t('الكمية', 'Qty')}</th>
                       <th className="px-2.5 py-2 text-center w-28">{t('سعر الوحدة', 'Unit Price')}</th>
                       <th className="px-2.5 py-2 text-end w-28">{t('المجموع', 'Total')}</th>
@@ -1263,7 +1523,7 @@ export function BookingsPage() {
                                 )
                               );
                             }}
-                            placeholder={t('اختر منتج أو اكتب اسم الخدمة...', 'Select product or type service...')}
+                            placeholder={t('اختر منتج أو اكتب اسم الخدمة...', 'Select product or service...')}
                             className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold"
                           />
                           <datalist id={`booking-prod-list-${idx}`}>
@@ -1271,40 +1531,15 @@ export function BookingsPage() {
                           </datalist>
                         </td>
                         <td className="p-2">
-                          <input
-                            type="number"
-                            min="1"
-                            value={row.qty}
-                            onChange={(e) =>
-                              setFormItems((prev) => prev.map((r, i) => (i === idx ? { ...r, qty: Number(e.target.value) } : r)))
-                            }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-center font-bold"
-                          />
+                          <input type="number" min="1" value={row.qty} onChange={(e) => setFormItems((prev) => prev.map((r, i) => (i === idx ? { ...r, qty: Number(e.target.value) } : r)))} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-center font-bold" />
                         </td>
                         <td className="p-2">
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={row.price}
-                            onChange={(e) =>
-                              setFormItems((prev) => prev.map((r, i) => (i === idx ? { ...r, price: Number(e.target.value) } : r)))
-                            }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-center font-bold"
-                          />
+                          <input type="number" min="0" step="any" value={row.price} onChange={(e) => setFormItems((prev) => prev.map((r, i) => (i === idx ? { ...r, price: Number(e.target.value) } : r)))} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-center font-bold" />
                         </td>
-                        <td className="p-2 text-end font-black text-blue-700">
-                          {formatMoney(Number(row.qty || 0) * Number(row.price || 0))}
-                        </td>
+                        <td className="p-2 text-end font-black text-blue-700">{formatMoney(Number(row.qty || 0) * Number(row.price || 0))}</td>
                         <td className="p-2 text-center">
                           {formItems.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => setFormItems((p) => p.filter((_, i) => i !== idx))}
-                              className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
+                            <button type="button" onClick={() => setFormItems((p) => p.filter((_, i) => i !== idx))} className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"><X className="w-4 h-4" /></button>
                           )}
                         </td>
                       </tr>
@@ -1320,12 +1555,8 @@ export function BookingsPage() {
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button type="button" onClick={() => setShowAddModal(false)} className="px-5 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">
-                {t('إغلاق', 'Close')}
-              </button>
-              <button type="submit" className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">
-                {t('حفظ', 'Save')}
-              </button>
+              <button type="button" onClick={() => setShowAddModal(false)} className="px-5 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">{t('إغلاق', 'Close')}</button>
+              <button type="submit" className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">{t('حفظ', 'Save')}</button>
             </div>
           </form>
         </div>
