@@ -148,6 +148,33 @@ export function PublicStorefrontPage({ storeId }) {
     const waPhone = waDigits.startsWith('0') ? `2${waDigits}` : waDigits;
     const waUrl = `https://wa.me/${waPhone}?text=${msg}`;
 
+    const orderObj = {
+      id: `ord-${Date.now()}`,
+      orderNo,
+      date: new Date().toISOString().slice(0, 10),
+      customerName: custName.trim(),
+      phone: custPhone.trim(),
+      address: deliveryType === 'delivery' ? custAddress.trim() : 'استلام من الفرع',
+      paymentMethod: payMethod,
+      pickupType: deliveryType === 'delivery' ? 'توصيل' : 'استلام من الفرع',
+      driver: '',
+      deliveryCost: deliveryFee,
+      branch: 'الفرع الرئيسي',
+      status: 'تم الطلب',
+      items: cart.map((c) => ({ productId: c.id, name: c.name, qty: c.qty, price: c.price })),
+      itemSummary: cart.map((c) => `${c.name} × ${c.qty}`).join('، '),
+      subtotal,
+      total: grandTotal,
+      notes: custNote.trim(),
+    };
+    try {
+      const qKey = `elmghrabi_incoming_orders_${storeId}`;
+      const existingQ = JSON.parse(localStorage.getItem(qKey) || '[]');
+      localStorage.setItem(qKey, JSON.stringify([orderObj, ...existingQ]));
+    } catch {
+      // ignore storage errors
+    }
+
     setPlacedOrder({ orderNo, total: grandTotal, waUrl });
     setCart([]);
     window.open(waUrl, '_blank', 'noopener,noreferrer');

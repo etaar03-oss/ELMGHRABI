@@ -23,12 +23,18 @@ import {
   CheckCircle2,
   X,
   ArrowRightLeft,
+  Eye,
+  MoreVertical,
+  MapPin,
+  Phone,
+  Ban,
 } from 'lucide-react';
 import { CURRENCIES } from '../data/seedData';
 import { useApp } from '../context/AppContext';
 import { db } from '../firebase';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { QrCodeSvg } from '../components/QrCodeSvg';
+import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
 
 const STORE_TABS = [
   { id: 'orders', label: 'الطلبات', icon: ShoppingCart },
@@ -47,6 +53,7 @@ const STORE_TABS = [
 export function StoreDashboardPage({ onSelectTab }) {
   const {
     products,
+    saveProduct,
     invoices,
     saveInvoice,
     contacts,
@@ -56,10 +63,14 @@ export function StoreDashboardPage({ onSelectTab }) {
     removeAddonRecord,
     settings,
     user,
+    hasPermission,
     formatMoney,
     showToast,
     t,
   } = useApp();
+
+  const canEditOrder = hasPermission('sell.update') || hasPermission('pos.create');
+  const canDeleteOrder = hasPermission('sell.delete');
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const [tab, setTab] = useState('orders');
@@ -130,10 +141,16 @@ export function StoreDashboardPage({ onSelectTab }) {
   const [fDriver, setFDriver] = useState('all');
   const [fPayMethod, setFPayMethod] = useState('all');
   const [fPickupType, setFPickupType] = useState('all');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [openActionId, setOpenActionId] = useState(null);
+  const [inspectOrder, setInspectOrder] = useState(null);
+  const [receiptModalInv, setReceiptModalInv] = useState(null);
+  const [editingOrderId, setEditingOrderId] = useState(null);
   const [orderModal, setOrderModal] = useState(false);
   const [oForm, setOForm] = useState({
     customerName: '',
     phone: '',
+    address: '',
     paymentMethod: 'الدفع عند الاستلام',
     pickupType: 'توصيل',
     driver: '',
@@ -141,7 +158,11 @@ export function StoreDashboardPage({ onSelectTab }) {
     branch: branchesList[0] || 'الفرع الرئيسي',
     status: 'تم الطلب',
     itemSummary: '',
+    selectedProductId: '',
+    selectedQty: '1',
+    items: [],
     total: '',
+    notes: '',
   });
 
   // Tab 3: Delivery modal
@@ -219,35 +240,163 @@ export function StoreDashboardPage({ onSelectTab }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [products.length]);
 
+  // Absorb incoming orders queued from PublicStorefrontPage on this device
+  useEffect(() => {
+    const qKey = `elmghrabi_incoming_orders_${storeId}`;
+    try {
+      const queued = JSON.parse(localStorage.getItem(qKey) || '[]');
+      if (Array.isArray(queued) && queued.length > 0) {
+        localStorage.removeItem(qKey);
+        (async () => {
+          for (const ord of queued) {
+            await saveAddonRecord('store_orders', ord);
+          }
+          showToast(t(`تم استقبال ${queued.length} طلب وارد جديد من المتجر الإلكتروني!`, `${queued.length} new store orders received!`));
+        })();
+      }
+    } catch {
+      // ignore parse errors
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storeId]);
+
   const newOrdersCount = orders.filter((o) => o.status === 'تم الطلب').length;
 
-  const filteredOrders = orders.filter(
-    (o) =>
-      (fBranch === 'all' || o.branch === fBranch) &&
-      (fStatus === 'all' || o.status === fStatus) &&
-      (fDriver === 'all' || o.driver === fDriver) &&
-      (fPayMethod === 'all' || o.paymentMethod === fPayMethod) &&
-      (fPickupType === 'all' || o.pickupType === fPickupType)
-  );
+  const filteredOrders = orders.filter((o) => {
+    if (fBranch !== 'all' && o.branch !== fBranch) return false;
+    if (fStatus !== 'all' && o.status !== fStatus) return false;
+    if (fDriver !== 'all' && o.driver !== fDriver) return false;
+    if (fPayMethod !== 'all' && o.paymentMethod !== fPayMethod) return false;
+    if (fPickupType !== 'all' && o.pickupType !== fPickupType) return false;
+    if (orderSearch.trim()) {
+      const q = orderSearch.trim().toLowerCase();
+      return (
+        String(o.orderNo || '').toLowerCase().includes(q) ||
+        String(o.customerName || '').toLowerCase().includes(q) ||
+        String(o.phone || '').toLowerCase().includes(q) ||
+        String(o.itemSummary || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
 
-  const handleConvertOrderToInvoice = async (ord) => {
-    await saveInvoice({
-      invoiceNumber: `STR-${String(Date.now()).slice(-5)}`,
-      date: todayIso,
+  const buildOrderInvoiceObj = (ord) => {
+    const lineItems =
+      Array.isArray(ord.items) && ord.items.length > 0
+        ? ord.items.map((it) => ({
+            productId: it.productId || 'store',
+            name: it.name,
+            qty: Number(it.qty || 1),
+            price: Number(it.price || 0),
+          }))
+        : [{ productId: 'store', name: ord.itemSummary || `طلب متجر ${ord.orderNo}`, qty: 1, price: Math.max(0, Number(ord.total || 0) - Number(ord.deliveryCost || 0)) }];
+
+    const sub = lineItems.reduce((s, it) => s + it.qty * it.price, 0);
+    return {
+      invoiceNumber: ord.invoiceNumber || `STR-${String(ord.orderNo || Date.now()).replace(/[^0-9]/g, '') || String(Date.now()).slice(-5)}`,
+      date: ord.date || todayIso,
       customerName: ord.customerName,
       customerPhone: ord.phone || '',
       branch: ord.branch || settings.branchName || 'الفرع الرئيسي',
+      items: lineItems,
+      subtotal: sub,
+      discount: 0,
+      vatAmount: 0,
       shipping: Number(ord.deliveryCost || 0),
-      total: Number(ord.total || 0),
-      paidAmount: Number(ord.total || 0),
+      total: Number(ord.total || sub + Number(ord.deliveryCost || 0)),
+      paidAmount: Number(ord.total || sub + Number(ord.deliveryCost || 0)),
       paymentMethod: ord.paymentMethod || 'الدفع عند الاستلام',
       status: 'paid',
-      notes: `طلب متجر إلكتروني ${ord.orderNo} — ${ord.itemSummary || ''}`,
+      notes: `طلب متجر إلكتروني ${ord.orderNo}${ord.driver ? ` — المندوب: ${ord.driver}` : ''}${ord.address ? ` — العنوان: ${ord.address}` : ''}`,
       cashier: user?.name || 'admin',
-      items: [{ name: ord.itemSummary || `طلب متجر ${ord.orderNo}`, qty: 1, price: Number(ord.total || 0) }],
+    };
+  };
+
+  const handleConvertOrderToInvoice = async (ord) => {
+    const invPayload = buildOrderInvoiceObj(ord);
+    const createdInv = await saveInvoice(invPayload);
+    // Deduct stock for matched products
+    if (Array.isArray(ord.items)) {
+      for (const it of ord.items) {
+        const prod = products.find((p) => p.id === it.productId || p.name === it.name);
+        if (prod && Number(prod.stock || 0) < 9000) {
+          await saveProduct({ ...prod, stock: Math.max(0, Number(prod.stock || 0) - Number(it.qty || 1)) });
+        }
+      }
+    }
+    await saveAddonRecord('store_orders', {
+      ...ord,
+      status: 'منجز',
+      invoiced: true,
+      invoiceNumber: createdInv?.invoiceNumber || invPayload.invoiceNumber,
     });
-    await saveAddonRecord('store_orders', { ...ord, status: 'منجز', invoiced: true });
-    showToast(t('تم تحويل طلب المتجر إلى فاتورة مبيعات فعلية بنجاح', 'Order converted to sales invoice'));
+    setReceiptModalInv(createdInv || invPayload);
+    showToast(t('تم تحويل طلب المتجر إلى فاتورة مبيعات فعلية وخصم المخزون بنجاح', 'Order converted to invoice & stock deducted'));
+  };
+
+  const handleSendOrderWhatsApp = (ord) => {
+    const tpl =
+      cfg.whatsappTemplate ||
+      'مرحباً {customer_name}، طلبك رقم {order_no} من {business_name} بقيمة {order_total} حالته الآن: {order_status}';
+    const filled = tpl
+      .replace(/\{customer_name\}/g, ord.customerName || 'عميلنا العزيز')
+      .replace(/\{order_no\}/g, ord.orderNo || '')
+      .replace(/\{order_total\}/g, formatMoney(ord.total || 0))
+      .replace(/\{order_status\}/g, ord.status || 'تم الطلب')
+      .replace(/\{business_name\}/g, cfg.storeName || settings.businessName || 'المتجر')
+      .replace(/\{location_name\}/g, ord.branch || 'الفرع الرئيسي')
+      .replace(/\{customer_phone\}/g, ord.phone || '')
+      .replace(/\{delivery_address\}/g, ord.address || 'استلام من الفرع');
+    const cleanPhone = String(ord.phone || '').replace(/[^0-9]/g, '');
+    const waPhone = cleanPhone.startsWith('0') ? `2${cleanPhone}` : cleanPhone;
+    const url = waPhone
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(filled)}`
+      : `https://wa.me/?text=${encodeURIComponent(filled)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const openAddOrEditOrderModal = (existing = null) => {
+    setOpenActionId(null);
+    if (existing) {
+      setEditingOrderId(existing.id);
+      setOForm({
+        customerName: existing.customerName || '',
+        phone: existing.phone || '',
+        address: existing.address || '',
+        paymentMethod: existing.paymentMethod || 'الدفع عند الاستلام',
+        pickupType: existing.pickupType || 'توصيل',
+        driver: existing.driver || '',
+        deliveryCost: String(existing.deliveryCost ?? cfg.defaultDeliveryFee ?? 45),
+        branch: existing.branch || branchesList[0] || 'الفرع الرئيسي',
+        status: existing.status || 'تم الطلب',
+        itemSummary: existing.itemSummary || '',
+        selectedProductId: '',
+        selectedQty: '1',
+        items: existing.items || [],
+        total: String(existing.total || ''),
+        notes: existing.notes || '',
+      });
+    } else {
+      setEditingOrderId(null);
+      setOForm({
+        customerName: '',
+        phone: '',
+        address: '',
+        paymentMethod: 'الدفع عند الاستلام',
+        pickupType: 'توصيل',
+        driver: deliveryDrivers[0]?.name || '',
+        deliveryCost: String(cfg.defaultDeliveryFee ?? 45),
+        branch: branchesList[0] || 'الفرع الرئيسي',
+        status: 'تم الطلب',
+        itemSummary: '',
+        selectedProductId: '',
+        selectedQty: '1',
+        items: [],
+        total: '',
+        notes: '',
+      });
+    }
+    setOrderModal(true);
   };
 
   return (
@@ -336,7 +485,7 @@ export function StoreDashboardPage({ onSelectTab }) {
                 headers={['رقم الطلب', 'اسم العميل', 'رقم الجوال', 'طريقة الدفع', 'نوع الاستلام', 'المندوب', 'تكلفة التوصيل', 'الفرع', 'الحالة', 'التاريخ', 'المجموع']}
                 rows={filteredOrders.map((o) => [o.orderNo, o.customerName, o.phone, o.paymentMethod, o.pickupType, o.driver || '—', o.deliveryCost || 0, o.branch, o.status, o.date, o.total])}
               />
-              <button onClick={() => setOrderModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+              <button onClick={() => openAddOrEditOrderModal(null)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
                 <Plus className="w-4 h-4" />{t('+ إضافة طلبية', '+ Add Order')}
               </button>
             </div>
@@ -344,7 +493,13 @@ export function StoreDashboardPage({ onSelectTab }) {
 
           {ordersSubTab === 'orders' ? (
             <>
-              <div className="bg-white rounded-2xl border border-slate-200/80 p-3 grid sm:grid-cols-5 gap-2.5 text-xs no-print">
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-3 grid sm:grid-cols-6 gap-2.5 text-xs no-print">
+                <input
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  placeholder={t('بحث برقم الطلب / العميل / الجوال...', 'Search order...')}
+                  className="px-2.5 py-2 rounded-xl border border-slate-200 outline-none focus:border-blue-500"
+                />
                 <select value={fBranch} onChange={(e) => setFBranch(e.target.value)} className="px-2.5 py-2 rounded-xl border border-slate-200 font-bold">
                   <option value="all">الفرع: الكل</option>
                   {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
@@ -352,8 +507,11 @@ export function StoreDashboardPage({ onSelectTab }) {
                 <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} className="px-2.5 py-2 rounded-xl border border-slate-200 font-bold">
                   <option value="all">الحالة: الكل</option>
                   <option value="تم الطلب">تم الطلب</option>
+                  <option value="جاري التجهيز">جاري التجهيز</option>
+                  <option value="خرج للتوصيل">خرج للتوصيل</option>
                   <option value="جزئي">جزئي</option>
                   <option value="منجز">منجز</option>
+                  <option value="ملغى">ملغى</option>
                 </select>
                 <select value={fDriver} onChange={(e) => setFDriver(e.target.value)} className="px-2.5 py-2 rounded-xl border border-slate-200 font-bold">
                   <option value="all">مندوب التوصيل: الكل</option>
@@ -372,7 +530,8 @@ export function StoreDashboardPage({ onSelectTab }) {
                 </select>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+              <div className="bg-white rounded-2xl border border-slate-200/80 overflow-visible shadow-xs">
+                <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                     <tr>
@@ -396,29 +555,134 @@ export function StoreDashboardPage({ onSelectTab }) {
                     ) : (
                       filteredOrders.map((ord) => (
                         <tr key={ord.id} className="hover:bg-slate-50/70">
-                          <td className="px-3 py-2.5 text-center no-print">
-                            <div className="inline-flex gap-1">
-                              {!ord.invoiced && (
-                                <button onClick={() => handleConvertOrderToInvoice(ord)} className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer">
-                                  <ArrowRightLeft className="w-3 h-3" />فاتورة
-                                </button>
-                              )}
-                              <button onClick={() => removeAddonRecord('store_orders', ord.id)} className="p-1 rounded bg-rose-50 text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                          <td className="px-3 py-2.5 text-center relative no-print">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                onClick={() => setOpenActionId(openActionId === ord.id ? null : ord.id)}
+                                className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <MoreVertical className="w-3 h-3" />
+                                {t('إجراءات', 'Actions')}
+                              </button>
                             </div>
+
+                            {openActionId === ord.id && (
+                              <div className="absolute start-3 top-9 z-40 w-52 bg-white rounded-2xl shadow-2xl border border-slate-200 py-1.5 text-start text-xs font-bold">
+                                <button
+                                  onClick={() => { setOpenActionId(null); setInspectOrder(ord); }}
+                                  className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-blue-600" />
+                                  {t('فحص تفاصيل الطلب', 'View Order Details')}
+                                </button>
+                                {canEditOrder && (
+                                  <button
+                                    onClick={() => openAddOrEditOrderModal(ord)}
+                                    className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
+                                    {t('تعديل وتعيين مندوب', 'Edit & Assign Driver')}
+                                  </button>
+                                )}
+                                {!ord.invoiced && canEditOrder && (
+                                  <button
+                                    onClick={() => { setOpenActionId(null); handleConvertOrderToInvoice(ord); }}
+                                    className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+                                  >
+                                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                                    {t('تحويل لفاتورة وخصم المخزون', 'Convert to Invoice')}
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => { setOpenActionId(null); setReceiptModalInv(buildOrderInvoiceObj(ord)); }}
+                                  className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+                                >
+                                  <Printer className="w-3.5 h-3.5 text-slate-700" />
+                                  {t('طباعة الإيصال / الفاتورة', 'Print Receipt')}
+                                </button>
+                                <button
+                                  onClick={() => { setOpenActionId(null); handleSendOrderWhatsApp(ord); }}
+                                  className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  {t('إرسال إشعار واتساب للعميل', 'Send WhatsApp')}
+                                </button>
+                                {canEditOrder && ord.status !== 'منجز' && (
+                                  <button
+                                    onClick={async () => {
+                                      setOpenActionId(null);
+                                      await saveAddonRecord('store_orders', { ...ord, status: 'منجز' });
+                                      showToast(t('تم اعتماد الطلب كمنجز', 'Order marked completed'));
+                                    }}
+                                    className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    {t('تعيين كمنجز', 'Mark Completed')}
+                                  </button>
+                                )}
+                                {canEditOrder && ord.status !== 'ملغى' && (
+                                  <button
+                                    onClick={async () => {
+                                      setOpenActionId(null);
+                                      await saveAddonRecord('store_orders', { ...ord, status: 'ملغى' });
+                                      showToast(t('تم إلغاء الطلب', 'Order cancelled'));
+                                    }}
+                                    className="w-full px-3 py-2 hover:bg-amber-50 flex items-center gap-2 text-amber-700 cursor-pointer"
+                                  >
+                                    <Ban className="w-3.5 h-3.5" />
+                                    {t('إلغاء الطلب', 'Cancel Order')}
+                                  </button>
+                                )}
+                                {canDeleteOrder && (
+                                  <button
+                                    onClick={() => {
+                                      setOpenActionId(null);
+                                      if (window.confirm(t(`حذف الطلب ${ord.orderNo} نهائياً؟`, `Delete order ${ord.orderNo}?`))) {
+                                        removeAddonRecord('store_orders', ord.id);
+                                      }
+                                    }}
+                                    className="w-full px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    {t('حذف الطلب', 'Delete Order')}
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </td>
-                          <td className="px-3 py-2.5 font-mono font-bold text-blue-700">{ord.orderNo}</td>
+                          <td className="px-3 py-2.5">
+                            <div className="font-mono font-bold text-blue-700">{ord.orderNo}</div>
+                            {ord.invoiced && <span className="text-[10px] font-black text-emerald-700">✓ {ord.invoiceNumber || 'مفوتر'}</span>}
+                          </td>
                           <td className="px-3 py-2.5 font-extrabold">{ord.customerName}</td>
                           <td className="px-3 py-2.5 font-mono">{ord.phone}</td>
                           <td className="px-3 py-2.5 text-center">{ord.paymentMethod}</td>
                           <td className="px-3 py-2.5 text-center">{ord.pickupType}</td>
-                          <td className="px-3 py-2.5">{ord.driver || '—'}</td>
+                          <td className="px-3 py-2.5 font-bold text-slate-700">{ord.driver || '—'}</td>
                           <td className="px-3 py-2.5 text-end">{formatMoney(ord.deliveryCost || 0)}</td>
                           <td className="px-3 py-2.5">{ord.branch}</td>
                           <td className="px-3 py-2.5 text-center">
-                            <select value={ord.status} onChange={async (e) => { await saveAddonRecord('store_orders', { ...ord, status: e.target.value }); showToast('تم تحديث حالة الطلب'); }} className="px-2 py-0.5 rounded-lg border border-slate-200 text-[11px] font-bold bg-blue-50 text-blue-800">
+                            <select
+                              value={ord.status}
+                              disabled={!canEditOrder}
+                              onChange={async (e) => {
+                                await saveAddonRecord('store_orders', { ...ord, status: e.target.value });
+                                showToast('تم تحديث حالة الطلب');
+                              }}
+                              className={`px-2 py-0.5 rounded-lg border border-slate-200 text-[11px] font-bold ${
+                                ord.status === 'منجز'
+                                  ? 'bg-emerald-50 text-emerald-800'
+                                  : ord.status === 'ملغى'
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : 'bg-blue-50 text-blue-800'
+                              }`}
+                            >
                               <option value="تم الطلب">تم الطلب</option>
+                              <option value="جاري التجهيز">جاري التجهيز</option>
+                              <option value="خرج للتوصيل">خرج للتوصيل</option>
                               <option value="جزئي">جزئي</option>
                               <option value="منجز">منجز</option>
+                              <option value="ملغى">ملغى</option>
                             </select>
                           </td>
                           <td className="px-3 py-2.5 font-mono">{ord.date}</td>
@@ -428,6 +692,7 @@ export function StoreDashboardPage({ onSelectTab }) {
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
             </>
           ) : (
@@ -891,42 +1156,177 @@ export function StoreDashboardPage({ onSelectTab }) {
         </div>
       )}
 
-      {/* MODALS: Add Order, Add Driver, Add Static Page */}
+      {/* MODALS: Add/Edit Order, Inspect Order, Receipt Modal, Add Driver, Add Static Page */}
       {orderModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-3 text-xs">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-2"><h3 className="font-black text-base">إضافة طلبية متجر جديدة</h3><button onClick={() => setOrderModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button></div>
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-3 text-xs max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-black text-base">
+                {editingOrderId ? t('تعديل طلب المتجر وتعيين المندوب', 'Edit Store Order') : t('إضافة طلبية متجر جديدة', 'Add Store Order')}
+              </h3>
+              <button onClick={() => setOrderModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                const existing = editingOrderId ? orders.find((x) => x.id === editingOrderId) : null;
+                const itemsTotal = (oForm.items || []).reduce((s, it) => s + Number(it.qty || 1) * Number(it.price || 0), 0);
+                const computedTotal = oForm.total !== '' ? Number(oForm.total) : itemsTotal + Number(oForm.deliveryCost || 0);
                 await saveAddonRecord('store_orders', {
-                  id: `ord-${Date.now()}`,
-                  orderNo: `ORD-${String(Date.now()).slice(-5)}`,
-                  date: todayIso,
-                  ...oForm,
+                  ...(existing || {}),
+                  id: editingOrderId || `ord-${Date.now()}`,
+                  orderNo: existing?.orderNo || `ORD-${String(Date.now()).slice(-5)}`,
+                  date: existing?.date || todayIso,
+                  customerName: oForm.customerName.trim(),
+                  phone: oForm.phone.trim(),
+                  address: oForm.address.trim(),
+                  paymentMethod: oForm.paymentMethod,
+                  pickupType: oForm.pickupType,
+                  driver: oForm.driver,
                   deliveryCost: Number(oForm.deliveryCost || 0),
-                  total: Number(oForm.total || 0),
+                  branch: oForm.branch,
+                  status: oForm.status,
+                  items: oForm.items || [],
+                  itemSummary: oForm.itemSummary.trim() || (oForm.items || []).map((it) => `${it.name} × ${it.qty}`).join('، '),
+                  total: computedTotal,
+                  notes: oForm.notes.trim(),
                 });
                 setOrderModal(false);
-                showToast('تمت إضافة طلبية المتجر بنجاح');
+                setEditingOrderId(null);
+                showToast(editingOrderId ? 'تم تحديث الطلب بنجاح' : 'تمت إضافة طلبية المتجر بنجاح');
               }}
               className="space-y-2.5"
             >
-              <input required placeholder="اسم العميل *" value={oForm.customerName} onChange={(e) => setOForm({ ...oForm, customerName: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-              <input required placeholder="رقم الجوال *" value={oForm.phone} onChange={(e) => setOForm({ ...oForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
-              <input required placeholder="تفاصيل الأصناف المطلوبة *" value={oForm.itemSummary} onChange={(e) => setOForm({ ...oForm, itemSummary: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              <div className="grid grid-cols-2 gap-2">
+                <input required placeholder="اسم العميل *" value={oForm.customerName} onChange={(e) => setOForm({ ...oForm, customerName: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
+                <input required placeholder="رقم الجوال *" value={oForm.phone} onChange={(e) => setOForm({ ...oForm, phone: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+              </div>
+              <input placeholder="عنوان التوصيل" value={oForm.address} onChange={(e) => setOForm({ ...oForm, address: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+
+              {/* Quick pick product from inventory */}
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="font-bold text-slate-600">إضافة أصناف من المخزون (اختياري):</div>
+                <div className="flex gap-1.5">
+                  <select value={oForm.selectedProductId} onChange={(e) => setOForm({ ...oForm, selectedProductId: e.target.value })} className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold">
+                    <option value="">اختر صنفاً لإضافته للطلب...</option>
+                    {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({formatMoney(p.salePrice)})</option>)}
+                  </select>
+                  <input type="number" min="1" value={oForm.selectedQty} onChange={(e) => setOForm({ ...oForm, selectedQty: e.target.value })} className="w-14 px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-center font-bold" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const p = products.find((x) => x.id === oForm.selectedProductId);
+                      if (!p) return;
+                      const q = Math.max(1, Number(oForm.selectedQty || 1));
+                      const nextItems = [...(oForm.items || []), { productId: p.id, name: p.name, qty: q, price: Number(p.salePrice || 0) }];
+                      const nextSum = nextItems.reduce((s, it) => s + it.qty * it.price, 0) + Number(oForm.deliveryCost || 0);
+                      setOForm({
+                        ...oForm,
+                        selectedProductId: '',
+                        selectedQty: '1',
+                        items: nextItems,
+                        itemSummary: nextItems.map((it) => `${it.name} × ${it.qty}`).join('، '),
+                        total: String(nextSum),
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-extrabold cursor-pointer"
+                  >
+                    + أضف
+                  </button>
+                </div>
+              </div>
+
+              <input required placeholder="ملخص الأصناف المطلوبة *" value={oForm.itemSummary} onChange={(e) => setOForm({ ...oForm, itemSummary: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+
               <div className="grid grid-cols-2 gap-2">
                 <select value={oForm.paymentMethod} onChange={(e) => setOForm({ ...oForm, paymentMethod: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold"><option value="الدفع عند الاستلام">الدفع عند الاستلام</option><option value="دفع نقدي">دفع نقدي</option><option value="تحويل بنكي">تحويل بنكي</option></select>
                 <select value={oForm.pickupType} onChange={(e) => setOForm({ ...oForm, pickupType: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold"><option value="توصيل">توصيل</option><option value="استلام من الفرع">استلام من الفرع</option></select>
               </div>
               <div className="grid grid-cols-2 gap-2">
+                <select value={oForm.driver} onChange={(e) => {
+                  const d = deliveryDrivers.find((x) => x.name === e.target.value);
+                  setOForm({ ...oForm, driver: e.target.value, deliveryCost: d ? String(d.fee) : oForm.deliveryCost });
+                }} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                  <option value="">بدون مندوب محدد</option>
+                  {deliveryDrivers.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+                </select>
+                <select value={oForm.status} onChange={(e) => setOForm({ ...oForm, status: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                  <option value="تم الطلب">تم الطلب</option>
+                  <option value="جاري التجهيز">جاري التجهيز</option>
+                  <option value="خرج للتوصيل">خرج للتوصيل</option>
+                  <option value="جزئي">جزئي</option>
+                  <option value="منجز">منجز</option>
+                  <option value="ملغى">ملغى</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 <input type="number" placeholder="تكلفة التوصيل" value={oForm.deliveryCost} onChange={(e) => setOForm({ ...oForm, deliveryCost: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono" />
                 <input type="number" required placeholder="الإجمالي الكلي *" value={oForm.total} onChange={(e) => setOForm({ ...oForm, total: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
               </div>
-              <button type="submit" className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">حفظ الطلبية</button>
+              <input placeholder="ملاحظات..." value={oForm.notes} onChange={(e) => setOForm({ ...oForm, notes: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              <button type="submit" className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">
+                {editingOrderId ? 'حفظ التعديلات' : 'حفظ الطلبية'}
+              </button>
             </form>
           </div>
         </div>
+      )}
+
+      {/* Inspect Order Details Modal (فحص) */}
+      {inspectOrder && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-black text-base text-slate-900">تفاصيل طلب المتجر: {inspectOrder.orderNo}</h3>
+                <div className="text-[11px] text-slate-500">{inspectOrder.date} • {inspectOrder.branch}</div>
+              </div>
+              <button onClick={() => setInspectOrder(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="bg-slate-50 rounded-2xl p-4 space-y-2 border border-slate-200/80">
+              <div className="flex justify-between"><span className="text-slate-500 font-bold">العميل:</span><span className="font-black">{inspectOrder.customerName}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500 font-bold inline-flex items-center gap-1"><Phone className="w-3 h-3" />الجوال:</span><span className="font-mono font-bold">{inspectOrder.phone}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500 font-bold inline-flex items-center gap-1"><MapPin className="w-3 h-3" />العنوان:</span><span>{inspectOrder.address || inspectOrder.pickupType}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500 font-bold">مندوب التوصيل:</span><span className="font-bold text-blue-700">{inspectOrder.driver || 'غير معين'}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500 font-bold">طريقة الدفع:</span><span className="font-bold">{inspectOrder.paymentMethod}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500 font-bold">الحالة:</span><span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-black">{inspectOrder.status}</span></div>
+            </div>
+            <div className="border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="bg-slate-50 px-3 py-2 font-black text-slate-700 border-b border-slate-200">الأصناف المطلوبة</div>
+              <div className="p-3 space-y-1.5">
+                {Array.isArray(inspectOrder.items) && inspectOrder.items.length > 0 ? (
+                  inspectOrder.items.map((it, i) => (
+                    <div key={i} className="flex justify-between font-bold">
+                      <span>{it.name} × {it.qty}</span>
+                      <span className="text-blue-700">{formatMoney(it.qty * it.price)}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="font-bold">{inspectOrder.itemSummary}</div>
+                )}
+                <div className="border-t border-slate-200 pt-2 mt-2 flex justify-between font-bold text-slate-600">
+                  <span>تكلفة التوصيل:</span><span>{formatMoney(inspectOrder.deliveryCost || 0)}</span>
+                </div>
+                <div className="flex justify-between text-sm font-black text-emerald-700">
+                  <span>الإجمالي الكلي:</span><span>{formatMoney(inspectOrder.total)}</span>
+                </div>
+              </div>
+            </div>
+            {inspectOrder.notes && <div className="text-slate-600 bg-amber-50 p-2.5 rounded-xl border border-amber-200"><b>ملاحظات:</b> {inspectOrder.notes}</div>}
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button onClick={() => handleSendOrderWhatsApp(inspectOrder)} className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"><MessageCircle className="w-3.5 h-3.5" />واتساب</button>
+              <button onClick={() => { setReceiptModalInv(buildOrderInvoiceObj(inspectOrder)); setInspectOrder(null); }} className="px-3.5 py-2 rounded-xl bg-slate-900 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"><Printer className="w-3.5 h-3.5" />طباعة</button>
+              {!inspectOrder.invoiced && canEditOrder && (
+                <button onClick={() => { handleConvertOrderToInvoice(inspectOrder); setInspectOrder(null); }} className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"><ArrowRightLeft className="w-3.5 h-3.5" />تحويل لفاتورة</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Invoice / Order Receipt Modal */}
+      {receiptModalInv && (
+        <InvoiceReceiptModal invoice={receiptModalInv} onClose={() => setReceiptModalInv(null)} />
       )}
 
       {drvModal && (
