@@ -176,10 +176,19 @@ export function PublicStorefrontPage({ storeId }) {
     );
   }
 
+  // Top Store Header + Announcement Bar
+  const primaryCol = storeData.theme?.primaryColor || '#1868db';
+  const accentCol = storeData.theme?.accentColor || '#05b874';
+
   return (
     <div className="min-h-screen bg-[#f4f7fa] text-slate-900 pb-24" dir="rtl">
+      {storeData.theme?.announcementBar && (
+        <div className="text-center py-1.5 px-3 text-xs font-extrabold text-white" style={{ backgroundColor: accentCol }}>
+          {storeData.theme.announcementBar}
+        </div>
+      )}
       {/* Top Store Header */}
-      <header className="sticky top-0 z-30 gradient-brand-rtl text-white shadow-md">
+      <header className="sticky top-0 z-30 text-white shadow-md" style={{ background: `linear-gradient(135deg, ${accentCol}, ${primaryCol})` }}>
         <div className="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
@@ -209,6 +218,12 @@ export function PublicStorefrontPage({ storeId }) {
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-5">
+        {storeData.theme?.heroTitle && (
+          <div className="rounded-3xl p-6 text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${accentCol}, ${primaryCol})` }}>
+            <h2 className="text-xl sm:text-2xl font-black">{storeData.theme.heroTitle}</h2>
+            {storeData.theme?.heroSubtitle && <p className="text-xs sm:text-sm text-white/90 mt-1">{storeData.theme.heroSubtitle}</p>}
+          </div>
+        )}
         {/* Search & Category Pills */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3 shadow-xs">
           <div className="relative">

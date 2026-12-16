@@ -7,10 +7,12 @@ import { HrPayrollPage } from './HrPayrollPage';
 import { HotelsTourismPage } from './HotelsTourismPage';
 import { TasksAndProjectsPage } from './TasksAndProjectsPage';
 import { RepairMaintenancePage } from './RepairMaintenancePage';
+import { StoreDashboardPage } from './StoreDashboardPage';
 
-const COMMERCE_HR_CRM = new Set(['ecommerce', 'multi-currency', 'crm']);
+const COMMERCE_HR_CRM = new Set(['multi-currency', 'crm']);
 
 export function AddonModulesPage({ moduleId, onSelectTab }) {
+  if (moduleId === 'ecommerce') return <StoreDashboardPage onSelectTab={onSelectTab} />;
   if (moduleId === 'emenu') return <DigitalMenuPage />;
   if (moduleId === 'bookings') return <BookingsPage />;
   if (moduleId === 'hr') return <HrPayrollPage />;
