@@ -361,6 +361,22 @@ export const PERMISSION_GROUPS = [
       { id: 'module.maintenance', label: 'إدارة مراكز الصيانة والضمان' },
       { id: 'module.hotels', label: 'الحجوزات والفنادق والشقق' },
       { id: 'module.api', label: 'الربط البرمجي (API Integration)' },
+      { id: 'module.multi_branches', label: 'إضافة وإدارة الفروع والمخازن المتعددة' },
+      { id: 'module.multi_printers', label: 'إدارة الطابعات المتعددة (كاشير / مطبخ / شبكة)' },
+    ],
+  },
+  {
+    id: 'branches_printers',
+    title: 'الفروع المتعددة وطابعات الإيصالات',
+    hasSelectAll: true,
+    items: [
+      { id: 'branches.view', label: 'عرض قائمة الفروع والمخازن' },
+      { id: 'branches.create', label: 'إضافة فرع / مخزن جديد' },
+      { id: 'branches.update', label: 'تعديل وإعدادات الفروع' },
+      { id: 'printers.view', label: 'عرض طابعات الإيصالات' },
+      { id: 'printers.create', label: 'إضافة طابعة إيصالات جديدة' },
+      { id: 'printers.update', label: 'تعديل إعدادات الطابعات' },
+      { id: 'printers.delete', label: 'حذف طابعة إيصالات' },
     ],
   },
 ];

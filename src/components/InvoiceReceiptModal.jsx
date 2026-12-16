@@ -177,11 +177,16 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
     settings,
     installments,
     contacts,
+    addonData,
     formatMoney,
     getCustomerPortalUrl,
     syncPublicCustomerPortal,
     t,
   } = useApp();
+  const savedPrinters = addonData?.printers || [];
+  const [selectedPrinterId, setSelectedPrinterId] = useState(
+    () => savedPrinters.find((p) => p.isDefault)?.id || savedPrinters[0]?.id || ''
+  );
   const [paperWidth, setPaperWidth] = useState(
     () => localStorage.getItem('elmghrabi_paper_width') || settings.thermalPaperWidth || '80mm'
   );
@@ -257,19 +262,40 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 no-print">
-          <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
-            {['80mm', '58mm', 'A4'].map((w) => (
-              <button
-                key={w}
-                type="button"
-                onClick={() => handleSelectPaper(w)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
-                  paperWidth === w ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
+              {['80mm', '58mm', 'A4'].map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => handleSelectPaper(w)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                    paperWidth === w ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {w === 'A4' ? 'A4' : `${t('حراري', 'Thermal')} ${w}`}
+                </button>
+              ))}
+            </div>
+            {savedPrinters.length > 0 && (
+              <select
+                value={selectedPrinterId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedPrinterId(id);
+                  const pr = savedPrinters.find((x) => x.id === id);
+                  if (pr?.paperWidth) handleSelectPaper(pr.paperWidth);
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-extrabold text-blue-700"
+                title={t('اختر طابعة الإيصالات', 'Select Receipt Printer')}
               >
-                {w === 'A4' ? 'A4' : `${t('حراري', 'Thermal')} ${w}`}
-              </button>
-            ))}
+                {savedPrinters.map((pr) => (
+                  <option key={pr.id} value={pr.id}>
+                    🖨️ {pr.name} ({pr.roleLabel || pr.connectionType})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">

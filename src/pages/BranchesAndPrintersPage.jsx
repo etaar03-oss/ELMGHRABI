@@ -1,0 +1,941 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Building2,
+  Printer,
+  Plus,
+  Edit3,
+  Settings,
+  Power,
+  Trash2,
+  X,
+  ChevronDown,
+  ChevronRight,
+  Lock,
+  CheckCircle2,
+  Search,
+  Info,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
+import { printThermalHtml } from '../components/InvoiceReceiptModal';
+import { buildAccountingSnapshot } from '../utils/accountingEngine';
+
+const DEFAULT_PAYMENT_OPTS = [
+  { key: 'cash', label: 'نقدا', enabled: true, accountId: 'acc-cash-main' },
+  { key: 'card', label: 'بطاقة', enabled: true, accountId: 'acc-bank-main' },
+  { key: 'cheque', label: 'شيك بنكي', enabled: true, accountId: 'acc-cheques-main' },
+  { key: 'bank_transfer', label: 'تحويل بنكي', enabled: true, accountId: 'acc-bank-main' },
+  { key: 'other', label: 'دفع مخصص', enabled: false, accountId: '' },
+];
+
+export function BranchesAndPrintersPage({ mode, onSelectTab }) {
+  const {
+    addonData,
+    saveAddonRecord,
+    removeAddonRecord,
+    settings,
+    plans,
+    isSuperAdmin,
+    hasPermission,
+    invoices,
+    purchases,
+    expenses,
+    products,
+    contacts,
+    checks,
+    formatMoney,
+    showToast,
+    t,
+  } = useApp();
+
+  // Check Super Admin Plan + Per-Account Individual Module Permissions
+  const activePlanObj = plans.find((p) => p.id === settings.subscription?.planId);
+  const effectiveAllowedModules =
+    settings.subscription?.allowedModules ?? activePlanObj?.allowedModules;
+  const isModuleAllowed = (modId) => {
+    if (isSuperAdmin) return true;
+    if (!effectiveAllowedModules) return true;
+    return effectiveAllowedModules.includes(modId);
+  };
+
+  const branchesAllowed = isModuleAllowed('multi_branches');
+  const printersAllowed = isModuleAllowed('multi_printers');
+  const maxBranches = Number(settings.subscription?.maxBranches || activePlanObj?.maxBranches || 1);
+
+  const canCreateBranch = isSuperAdmin || hasPermission('branches.create') || hasPermission('settings.access');
+  const canEditBranch = isSuperAdmin || hasPermission('branches.update') || hasPermission('settings.access');
+  const canCreatePrinter = isSuperAdmin || hasPermission('printers.create') || hasPermission('settings.access');
+  const canEditPrinter = isSuperAdmin || hasPermission('printers.update') || hasPermission('settings.access');
+  const canDeletePrinter = isSuperAdmin || hasPermission('printers.delete') || hasPermission('settings.access');
+
+  const snapshot = useMemo(
+    () => buildAccountingSnapshot({ addonData, invoices, purchases, expenses, products, contacts, checks, settings }),
+    [addonData, invoices, purchases, expenses, products, contacts, checks, settings]
+  );
+  const { accounts } = snapshot;
+
+  const savedPrinters = addonData.printers || [];
+  const savedBranches = useMemo(() => {
+    const list = addonData.branches || [];
+    if (list.length > 0) return list;
+    return [
+      {
+        id: 'BL0001',
+        locationId: 'BL0001',
+        name: settings.branchName || 'الفرع الرئيسي',
+        landmark: settings.address || 'المقر الرئيسي',
+        city: 'الحي الرئيسي',
+        zipCode: '11511',
+        state: 'القاهرة',
+        country: settings.country || 'مصر',
+        mobile: settings.phone || '',
+        email: settings.email || '',
+        priceGroup: 'سعر البيع الافتراضي',
+        invoiceSchemePos: 'الافتراضي',
+        invoiceSchemeSale: 'الافتراضي',
+        invoiceLayoutPos: 'Slim Thermal 80mm',
+        invoiceLayoutSale: 'Classic A4',
+        autoPrint: 'لا',
+        printerType: 'الطباعة القائمة على المتصفح',
+        printerId: '',
+        paymentOptions: DEFAULT_PAYMENT_OPTS,
+        active: true,
+        isPrimary: true,
+      },
+    ];
+  }, [addonData.branches, settings]);
+
+  // =========================================================================
+  // BRANCHES STATES
+  // =========================================================================
+  const [bSearch, setBSearch] = useState('');
+  const [bModal, setBModal] = useState(false);
+  const [bLimitModal, setBLimitModal] = useState(false);
+  const [editingBranchId, setEditingBranchId] = useState(null);
+  const [bExtraOpen, setBExtraOpen] = useState(false);
+  const [bPayOpen, setBPayOpen] = useState(false);
+  const [branchSettingsObj, setBranchSettingsObj] = useState(null);
+
+  const EMPTY_BRANCH = {
+    name: '',
+    city: '',
+    zipCode: '',
+    state: 'القاهرة',
+    country: settings.country || 'مصر',
+    locationId: '',
+    landmark: '',
+    mobile: '',
+    altMobile: '',
+    email: '',
+    website: '',
+    invoiceSchemePos: 'الافتراضي',
+    invoiceSchemeSale: 'الافتراضي',
+    invoiceLayoutPos: 'Slim Thermal 80mm',
+    invoiceLayoutSale: 'Classic A4',
+    priceGroup: 'سعر البيع الافتراضي',
+    customField1: '',
+    customField2: '',
+    paymentOptions: DEFAULT_PAYMENT_OPTS,
+    active: true,
+  };
+  const [bForm, setBForm] = useState(EMPTY_BRANCH);
+
+  // =========================================================================
+  // PRINTERS STATES
+  // =========================================================================
+  const [pView, setPView] = useState('list'); // 'list' | 'form'
+  const [editingPrinterId, setEditingPrinterId] = useState(null);
+  const EMPTY_PRINTER = {
+    name: '',
+    connectionType: 'Network',
+    capabilityProfile: 'Default',
+    charPerLine: 42,
+    ipAddress: '192.168.1.100',
+    port: '9100',
+    path: 'LPT1',
+    paperWidth: '80mm',
+    roleLabel: 'كاشير رئيسي',
+    isDefault: false,
+  };
+  const [pForm, setPForm] = useState(EMPTY_PRINTER);
+
+  // Locked module screen helper
+  const renderLockedNotice = (title, desc) => (
+    <div className="bg-white rounded-3xl border border-amber-200 p-8 max-w-xl mx-auto text-center space-y-4 shadow-xs my-8">
+      <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 mx-auto flex items-center justify-center">
+        <Lock className="w-7 h-7" />
+      </div>
+      <h2 className="text-lg font-black text-slate-900">{title}</h2>
+      <p className="text-xs text-slate-600 leading-relaxed">{desc}</p>
+      <div className="flex items-center justify-center gap-2 pt-2">
+        <button
+          onClick={() => onSelectTab?.('subscription')}
+          className="px-5 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+        >
+          {t('ترقية الباقة / تفعيل الميزة', 'Upgrade Plan')}
+        </button>
+      </div>
+    </div>
+  );
+
+  // =========================================================================
+  // SECTION 1: /business-location — فروع (مخازن)
+  // =========================================================================
+  if (mode === 'branches') {
+    if (!branchesAllowed) {
+      return renderLockedNotice(
+        t('ميزة الفروع والمخازن المتعددة غير مفعلة في باقتك الحالية', 'Multi-Branches Module Not Enabled'),
+        t(
+          'يمكن لمدير المنصة تفعيل ميزة الفروع المتعددة لهذه الباقة أو لحسابك بشكل فردي من لوحة المدير العام.',
+          'The Super Admin can enable Multi-Branches for your plan or individual account.'
+        )
+      );
+    }
+
+    // Sub-view: Branch Invoice & Printer Settings (/business-location/<id>/settings)
+    if (branchSettingsObj) {
+      return (
+        <div className="space-y-4 max-w-3xl">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setBranchSettingsObj(null)}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+                {t('العودة للفروع', 'Back to Branches')}
+              </button>
+              <h1 className="text-xl font-black text-slate-900">
+                {t('إعدادات موقع الشركة', 'Branch Settings')} — {branchSettingsObj.name}
+              </h1>
+            </div>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!(addonData.branches || []).length) {
+                for (const b of savedBranches) await saveAddonRecord('branches', b);
+              }
+              await saveAddonRecord('branches', branchSettingsObj);
+              setBranchSettingsObj(null);
+              showToast(t('تم تحديث إعدادات الفواتير والطابعة للفرع بنجاح', 'Branch invoice & printer settings updated'));
+            }}
+            className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-xs text-xs"
+          >
+            <div className="border-b border-slate-100 pb-2">
+              <div className="font-black text-sm text-slate-900">{t('إعدادات الفاتورة والطابعة للفرع', 'Branch Invoice & Printer Settings')}</div>
+              <p className="text-slate-500 mt-0.5">{t('جميع الإعدادات المتعلقة بالفواتير وطابعة الإيصالات لهذا الفرع', 'All invoice & printer settings for this branch')}</p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('الطباعة التلقائية للفاتورة بعد الانتهاء:', 'Auto-print invoice after finalizing:')}</label>
+                <select
+                  value={branchSettingsObj.autoPrint || 'لا'}
+                  onChange={(e) => setBranchSettingsObj({ ...branchSettingsObj, autoPrint: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value="لا">لا</option>
+                  <option value="نعم">نعم</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('نوع طابعة الفواتير:*', 'Receipt Printer Type:*')}</label>
+                <select
+                  value={branchSettingsObj.printerType || 'الطباعة القائمة على المتصفح'}
+                  onChange={(e) => setBranchSettingsObj({ ...branchSettingsObj, printerType: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value="الطباعة القائمة على المتصفح">الطباعة القائمة على المتصفح</option>
+                  <option value="استخدام طابعة الإيصالات المكونة">استخدام طابعة الإيصالات المكونة</option>
+                </select>
+              </div>
+
+              {branchSettingsObj.printerType === 'استخدام طابعة الإيصالات المكونة' && (
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">{t('طابعات الايصالات:*', 'Receipt Printer:*')}</label>
+                  <select
+                    value={branchSettingsObj.printerId || ''}
+                    onChange={(e) => setBranchSettingsObj({ ...branchSettingsObj, printerId: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                  >
+                    <option value="">{t('يرجى الاختيار', 'Please select')}</option>
+                    {savedPrinters.map((pr) => (
+                      <option key={pr.id} value={pr.id}>
+                        {pr.name} ({pr.connectionType} — {pr.paperWidth || '80mm'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('تصميم الفاتورة لنقاط البيع (POS):*', 'POS Invoice Layout:*')}</label>
+                <select
+                  value={branchSettingsObj.invoiceLayoutPos || 'Slim Thermal 80mm'}
+                  onChange={(e) => setBranchSettingsObj({ ...branchSettingsObj, invoiceLayoutPos: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value="Slim Thermal 80mm">Slim Thermal 80mm (افتراضي)</option>
+                  <option value="Thermal 58mm">Thermal 58mm</option>
+                  <option value="Classic A4">Classic A4</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('تصميم الفاتورة للمبيعات:*', 'Sale Invoice Layout:*')}</label>
+                <select
+                  value={branchSettingsObj.invoiceLayoutSale || 'Classic A4'}
+                  onChange={(e) => setBranchSettingsObj({ ...branchSettingsObj, invoiceLayoutSale: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value="Classic A4">Classic A4 (افتراضي)</option>
+                  <option value="Slim Thermal 80mm">Slim Thermal 80mm</option>
+                  <option value="ZATCA QR Layout">ZATCA QR Layout</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button type="button" onClick={() => setBranchSettingsObj(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">
+                {t('إلغاء', 'Cancel')}
+              </button>
+              <button type="submit" className="px-6 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">
+                {t('تحديث', 'Update')}
+              </button>
+            </div>
+          </form>
+        </div>
+      );
+    }
+
+    const filteredBranches = savedBranches.filter((b) => {
+      if (!bSearch.trim()) return true;
+      const q = bSearch.trim().toLowerCase();
+      return (
+        String(b.name || '').toLowerCase().includes(q) ||
+        String(b.locationId || b.id || '').toLowerCase().includes(q) ||
+        String(b.state || b.city || '').toLowerCase().includes(q)
+      );
+    });
+
+    const handleOpenAddBranch = () => {
+      if (!isSuperAdmin && savedBranches.length >= maxBranches) {
+        setBLimitModal(true);
+        return;
+      }
+      setEditingBranchId(null);
+      setBForm({
+        ...EMPTY_BRANCH,
+        locationId: `BL${String(savedBranches.length + 1).padStart(4, '0')}`,
+      });
+      setBExtraOpen(false);
+      setBPayOpen(false);
+      setBModal(true);
+    };
+
+    const handleSaveBranch = async (e) => {
+      e.preventDefault();
+      if (!bForm.name.trim()) return;
+      if (!(addonData.branches || []).length) {
+        for (const b of savedBranches) await saveAddonRecord('branches', b);
+      }
+      const id = editingBranchId || bForm.locationId || `BL${String(Date.now()).slice(-4)}`;
+      await saveAddonRecord('branches', {
+        ...bForm,
+        id,
+        locationId: bForm.locationId || id,
+        name: bForm.name.trim(),
+      });
+      setBModal(false);
+      setEditingBranchId(null);
+      showToast(editingBranchId ? t('تم تحديث بيانات الفرع بنجاح', 'Branch updated') : t('تم إضافة الفرع الجديد بنجاح', 'Branch added'));
+    };
+
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+              <Building2 className="w-5 h-5 text-emerald-600" />
+              {t('فروع (مخازن)', 'Business Locations')}
+            </h1>
+            <p className="text-xs text-slate-500">
+              {t(
+                `إدارة فروع المشروع الخاص بك — المستخدم: ${savedBranches.length} من أصل ${isSuperAdmin ? 'غير محدود' : maxBranches} فرع`,
+                `Manage business branches — ${savedBranches.length} / ${isSuperAdmin ? '∞' : maxBranches}`
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 no-print">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+              <input value={bSearch} onChange={(e) => setBSearch(e.target.value)} placeholder={t('بحث باسم الفرع...', 'Search branch...')} className="ps-8 pe-3 py-2 rounded-xl border border-slate-200 bg-white text-xs w-48 outline-none" />
+            </div>
+            <ExcelToolbar
+              fileName="الفروع-والمخازن"
+              sheetName="الفروع"
+              headers={['معرف الموقع', 'الإسم', 'العنوان', 'الحي', 'الرمز البريدي', 'المدينة', 'الدولة', 'مجموعة السعر', 'تنسيق POS', 'تخطيط البيع']}
+              rows={filteredBranches.map((b) => [b.locationId || b.id, b.name, b.landmark || '', b.city || '', b.zipCode || '', b.state || '', b.country || '', b.priceGroup || '', b.invoiceLayoutPos || '', b.invoiceLayoutSale || ''])}
+            />
+            {canCreateBranch && (
+              <button onClick={handleOpenAddBranch} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer shadow-sm">
+                <Plus className="w-4 h-4" />
+                {t('إضافة', 'Add')}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Exact 12-Column Branches Table */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
+                <th className="px-3 py-3 text-start">{t('الإسم', 'Name')}</th>
+                <th className="px-3 py-3 text-center">{t('معرف الموقع', 'Location ID')}</th>
+                <th className="px-3 py-3 text-start">{t('العنوان', 'Landmark')}</th>
+                <th className="px-3 py-3 text-start">{t('الحي', 'City')}</th>
+                <th className="px-3 py-3 text-center">{t('الرمز البريدي', 'Zip')}</th>
+                <th className="px-3 py-3 text-start">{t('المدينة', 'State')}</th>
+                <th className="px-3 py-3 text-start">{t('الدولة', 'Country')}</th>
+                <th className="px-3 py-3 text-start">{t('مجموعة السعر', 'Price Group')}</th>
+                <th className="px-3 py-3 text-start">{t('تنسيق POS', 'POS Layout')}</th>
+                <th className="px-3 py-3 text-start">{t('تخطيط البيع', 'Sale Layout')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredBranches.map((b) => (
+                <tr key={b.id} className={`hover:bg-slate-50/70 ${b.active === false ? 'opacity-50' : ''}`}>
+                  <td className="px-3 py-2.5 text-center no-print">
+                    <div className="inline-flex items-center gap-1">
+                      {canEditBranch && (
+                        <>
+                          <button
+                            onClick={() => {
+                              setEditingBranchId(b.id);
+                              setBForm({ ...EMPTY_BRANCH, ...b });
+                              setBModal(true);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" />{t('تعديل', 'Edit')}
+                          </button>
+                          <button
+                            onClick={() => setBranchSettingsObj({ ...b })}
+                            className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Settings className="w-3 h-3" />{t('إعدادات', 'Settings')}
+                          </button>
+                          {!b.isPrimary && (
+                            <button
+                              onClick={async () => {
+                                await saveAddonRecord('branches', { ...b, active: b.active === false });
+                                showToast(b.active === false ? t('تم تنشيط الفرع', 'Branch activated') : t('تم إلغاء تنشيط الفرع', 'Branch deactivated'));
+                              }}
+                              className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                                b.active === false ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              <Power className="w-3 h-3" />
+                              {b.active === false ? t('تنشيط', 'Activate') : t('إلغاء تنشيط', 'Deactivate')}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5 font-extrabold text-slate-900">{b.name}</td>
+                  <td className="px-3 py-2.5 text-center font-mono font-bold text-blue-600">{b.locationId || b.id}</td>
+                  <td className="px-3 py-2.5 text-slate-600">{b.landmark || '—'}</td>
+                  <td className="px-3 py-2.5 text-slate-600">{b.city || '—'}</td>
+                  <td className="px-3 py-2.5 text-center font-mono text-slate-500">{b.zipCode || '—'}</td>
+                  <td className="px-3 py-2.5 text-slate-600">{b.state || '—'}</td>
+                  <td className="px-3 py-2.5 text-slate-600">{b.country || '—'}</td>
+                  <td className="px-3 py-2.5 text-slate-600">{b.priceGroup || 'سعر البيع الافتراضي'}</td>
+                  <td className="px-3 py-2.5 font-bold text-emerald-700">{b.invoiceLayoutPos || 'الافتراضي'}</td>
+                  <td className="px-3 py-2.5 font-bold text-blue-700">{b.invoiceLayoutSale || 'الافتراضي'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Exact Cash Cloud Branch Limit Modal */}
+        {bLimitModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 mx-auto flex items-center justify-center">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h3 className="font-black text-base text-slate-900">{t('تم الوصول إلى الحد الأقصى للمواقع المحدودة', 'Max Branch Limit Reached')}</h3>
+              <p className="text-xs text-slate-600">
+                {t(
+                  `باقتك الحالية تسمح بعدد (${maxBranches}) فرع كحد أقصى. يرجى ترقية الباقة أو التواصل مع المدير العام لزيادة عدد الفروع.`,
+                  `Your plan allows up to ${maxBranches} branches. Please upgrade your plan.`
+                )}
+              </p>
+              <div className="flex justify-center gap-2">
+                <button onClick={() => setBLimitModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-xs font-extrabold cursor-pointer">{t('إغلاق', 'Close')}</button>
+                <button onClick={() => { setBLimitModal(false); onSelectTab?.('subscription'); }} className="px-5 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">{t('ترقية الباقة', 'Upgrade Plan')}</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Exact Add / Edit Branch Modal */}
+        {bModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900">
+                  {editingBranchId ? t('تغيير الموقع التجاري للشركة', 'Edit Business Location') : t('إضافة موقع تجاري (فرع / مخزن) جديد', 'Add Business Location')}
+                </h3>
+                <button onClick={() => setBModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+
+              <form onSubmit={handleSaveBranch} className="space-y-4 text-xs">
+                {/* Primary Visible Fields */}
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-slate-700 mb-1">{t('اسم الفرع:*', 'Branch Name:*')}</label>
+                    <input required placeholder={t('اسم الفرع', 'Branch Name')} value={bForm.name} onChange={(e) => setBForm({ ...bForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">{t('الحي:*', 'City:*')}</label>
+                    <input required placeholder={t('الحي', 'City')} value={bForm.city} onChange={(e) => setBForm({ ...bForm, city: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">{t('الرمز البريدي:*', 'Zip Code:*')}</label>
+                    <input required placeholder={t('الرمز البريدي', 'Zip Code')} value={bForm.zipCode} onChange={(e) => setBForm({ ...bForm, zipCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">{t('المدينة:*', 'State:*')}</label>
+                    <input required placeholder={t('المدينة', 'State')} value={bForm.state} onChange={(e) => setBForm({ ...bForm, state: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">{t('الدولة:*', 'Country:*')}</label>
+                    <input required placeholder={t('الدولة', 'Country')} value={bForm.country} onChange={(e) => setBForm({ ...bForm, country: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                  </div>
+                </div>
+
+                {/* Collapsible خيارات إضافية */}
+                <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                  <button type="button" onClick={() => setBExtraOpen((p) => !p)} className="w-full px-4 py-2.5 bg-slate-50 font-black text-slate-800 flex justify-between cursor-pointer">
+                    <span>{t('خيارات إضافية', 'Additional Options')}</span>
+                    <ChevronDown className={`w-4 h-4 ${bExtraOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {bExtraOpen && (
+                    <div className="p-4 grid sm:grid-cols-2 gap-3">
+                      <input placeholder={t('معرف الموقع (BL0002)', 'Location ID')} value={bForm.locationId} onChange={(e) => setBForm({ ...bForm, locationId: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+                      <input placeholder={t('العنوان / المعلم', 'Landmark')} value={bForm.landmark} onChange={(e) => setBForm({ ...bForm, landmark: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
+                      <input placeholder={t('الموبايل', 'Mobile')} value={bForm.mobile} onChange={(e) => setBForm({ ...bForm, mobile: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+                      <input placeholder={t('رقم موبايل بديل', 'Alternate Number')} value={bForm.altMobile} onChange={(e) => setBForm({ ...bForm, altMobile: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+                      <input type="email" placeholder={t('الايميل', 'Email')} value={bForm.email} onChange={(e) => setBForm({ ...bForm, email: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
+                      <input placeholder={t('موقع الكتروني', 'Website')} value={bForm.website} onChange={(e) => setBForm({ ...bForm, website: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
+                      <select value={bForm.invoiceLayoutPos} onChange={(e) => setBForm({ ...bForm, invoiceLayoutPos: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                        <option value="Slim Thermal 80mm">تنسيق POS: Slim Thermal 80mm</option>
+                        <option value="Thermal 58mm">تنسيق POS: Thermal 58mm</option>
+                        <option value="Classic A4">تنسيق POS: Classic A4</option>
+                      </select>
+                      <select value={bForm.invoiceLayoutSale} onChange={(e) => setBForm({ ...bForm, invoiceLayoutSale: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                        <option value="Classic A4">تخطيط البيع: Classic A4</option>
+                        <option value="Slim Thermal 80mm">تخطيط البيع: Slim Thermal 80mm</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                {/* Collapsible خيارات الدفع */}
+                <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                  <button type="button" onClick={() => setBPayOpen((p) => !p)} className="w-full px-4 py-2.5 bg-slate-50 font-black text-slate-800 flex justify-between cursor-pointer">
+                    <span>{t('خيارات الدفع والحسابات الافتراضية (عرض المزيد)', 'Payment Options & Default Accounts')}</span>
+                    <ChevronDown className={`w-4 h-4 ${bPayOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {bPayOpen && (
+                    <div className="p-3 overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-slate-50 text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2 text-start">{t('طريقة الدفع', 'Method')}</th>
+                            <th className="px-3 py-2 text-center">{t('ممكن', 'Enabled')}</th>
+                            <th className="px-3 py-2 text-start">{t('الحساب الافتراضي', 'Default Account')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(bForm.paymentOptions || DEFAULT_PAYMENT_OPTS).map((po, idx) => (
+                            <tr key={po.key}>
+                              <td className="px-3 py-2 font-bold">{po.label}</td>
+                              <td className="px-3 py-2 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={po.enabled}
+                                  onChange={(e) => {
+                                    const next = [...(bForm.paymentOptions || DEFAULT_PAYMENT_OPTS)];
+                                    next[idx] = { ...next[idx], enabled: e.target.checked };
+                                    setBForm({ ...bForm, paymentOptions: next });
+                                  }}
+                                  className="accent-emerald-600"
+                                />
+                              </td>
+                              <td className="px-3 py-2">
+                                <select
+                                  value={po.accountId || ''}
+                                  onChange={(e) => {
+                                    const next = [...(bForm.paymentOptions || DEFAULT_PAYMENT_OPTS)];
+                                    next[idx] = { ...next[idx], accountId: e.target.value };
+                                    setBForm({ ...bForm, paymentOptions: next });
+                                  }}
+                                  className="w-full px-2 py-1 rounded-lg border border-slate-200 font-bold"
+                                >
+                                  <option value="">{t('غير ذلك', 'None')}</option>
+                                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                                </select>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setBModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">{t('إغلاق', 'Close')}</button>
+                  <button type="submit" className="px-6 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">{t('حفظ', 'Save')}</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // SECTION 2: /printers & /printers/create — طابعات الإيصالات المتعددة
+  // =========================================================================
+  if (!printersAllowed) {
+    return renderLockedNotice(
+      t('ميزة الطابعات المتعددة غير مفعلة في باقتك الحالية', 'Multi-Printers Module Not Enabled'),
+      t(
+        'يمكن لمدير المنصة تفعيل ميزة الطابعات المتعددة (طابعات الكاشير والمطبخ والشبكة) لهذه الباقة أو لحسابك بشكل فردي من لوحة المدير العام.',
+        'The Super Admin can enable Multi-Printers for your plan or individual account.'
+      )
+    );
+  }
+
+  const handleTestPrint = (pr) => {
+    const sampleInvoice = {
+      invoiceNumber: 'TEST-PRINTER-01',
+      date: new Date().toISOString().slice(0, 10),
+      customerName: `اختبار طابعة: ${pr.name}`,
+      paymentMethod: pr.connectionType,
+      status: 'paid',
+      subtotal: 100,
+      discount: 0,
+      shipping: 0,
+      vatAmount: 0,
+      total: 100,
+      paidAmount: 100,
+      items: [
+        { name: `طابعة ${pr.name} (${pr.roleLabel || 'كاشير'})`, qty: 1, price: 100 },
+      ],
+    };
+    printThermalHtml({
+      invoice: sampleInvoice,
+      settings,
+      paperWidth: pr.paperWidth || '80mm',
+      formatMoney,
+    });
+  };
+
+  if (pView === 'form') {
+    return (
+      <div className="space-y-4 max-w-3xl">
+        <div className="flex items-center justify-between">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <Printer className="w-5 h-5 text-blue-600" />
+            {editingPrinterId ? t('تعديل طابعة إيصالات', 'Edit Printer') : t('أضف طابعة', 'Add Printer')}
+          </h1>
+          <button onClick={() => setPView('list')} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold cursor-pointer">
+            <ChevronRight className="w-4 h-4" />
+            {t('العودة لقائمة الطابعات', 'Back to Printers')}
+          </button>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!pForm.name.trim()) return;
+            await saveAddonRecord('printers', {
+              id: editingPrinterId || `prt-${Date.now()}`,
+              ...pForm,
+              name: pForm.name.trim(),
+              charPerLine: Number(pForm.charPerLine || 42),
+            });
+            setPView('list');
+            setEditingPrinterId(null);
+            showToast(t('تم حفظ إعدادات الطابعة بنجاح', 'Printer saved'));
+          }}
+          className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-xs text-xs"
+        >
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block font-bold text-slate-700 mb-1">{t('اسم الطابعة:*', 'Printer Name:*')}</label>
+              <input
+                required
+                placeholder={t('اسم وصفي قصير للتعرف على الطابعة (مثال: طابعة الكاشير 1 / طابعة المطبخ)', 'Short descriptive name')}
+                value={pForm.name}
+                onChange={(e) => setPForm({ ...pForm, name: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">{t('نوع الاتصال:*', 'Connection Type:*')}</label>
+              <select
+                value={pForm.connectionType}
+                onChange={(e) => setPForm({ ...pForm, connectionType: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="Network">Network</option>
+                <option value="Windows">Windows</option>
+                <option value="Linux">Linux</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
+                <span>{t('القدرة:*', 'Capability Profile:*')}</span>
+                <Info className="w-3.5 h-3.5 text-blue-500" />
+              </label>
+              <select
+                value={pForm.capabilityProfile}
+                onChange={(e) => setPForm({ ...pForm, capabilityProfile: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="Default">Default</option>
+                <option value="Simple">Simple</option>
+                <option value="Star Branded">Star Branded</option>
+                <option value="Espon Tep">Espon Tep</option>
+                <option value="P822D">P822D</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">{t('الأحرف في كل سطر:*', 'Characters per line:*')}</label>
+              <input
+                type="number"
+                required
+                min="24"
+                max="80"
+                value={pForm.charPerLine}
+                onChange={(e) => setPForm({ ...pForm, charPerLine: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-mono font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">{t('مقاس الورق:', 'Paper Width:')}</label>
+              <select
+                value={pForm.paperWidth}
+                onChange={(e) => setPForm({ ...pForm, paperWidth: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="80mm">حراري 80mm</option>
+                <option value="58mm">حراري 58mm</option>
+                <option value="A4">ورق A4 قياسي</option>
+              </select>
+            </div>
+
+            {/* Conditional Fields: Network vs Windows/Linux */}
+            {pForm.connectionType === 'Network' ? (
+              <>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{t('عنوان IP:*', 'IP Address:*')}</label>
+                  <input
+                    required
+                    placeholder="192.168.1.100"
+                    value={pForm.ipAddress}
+                    onChange={(e) => setPForm({ ...pForm, ipAddress: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{t('المنفذ:*', 'Port:*')}</label>
+                  <input
+                    required
+                    placeholder="9100"
+                    value={pForm.port}
+                    onChange={(e) => setPForm({ ...pForm, port: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-mono"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">{t('تعمل معظم الطابعات على منفذ 9100', 'Most printers work on port 9100')}</p>
+                </div>
+              </>
+            ) : (
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-700 mb-1">{t('المسار:*', 'Path:*')}</label>
+                <input
+                  required
+                  placeholder={pForm.connectionType === 'Windows' ? 'LPT1 / COM1 / smb://PC/XPrinter' : '/dev/usb/lp1'}
+                  value={pForm.path}
+                  onChange={(e) => setPForm({ ...pForm, path: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-mono"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  {pForm.connectionType === 'Windows'
+                    ? 'نوع الاتصال Windows: ستكون ملفات الجهاز على غرار LPT1 (parallel) / COM1 (serial) أو اسم الطابعة المشتركة.'
+                    : 'نوع الاتصال Linux: ملف جهاز الطابعة سيكون مثل /dev/lp0 أو /dev/usb/lp1 أو /dev/ttyUSB0.'}
+                </p>
+              </div>
+            )}
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">{t('وظيفة الطابعة (التوجيه):', 'Printer Role:')}</label>
+              <select
+                value={pForm.roleLabel}
+                onChange={(e) => setPForm({ ...pForm, roleLabel: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+              >
+                <option value="كاشير رئيسي">كاشير رئيسي (فواتير العملاء)</option>
+                <option value="طابعة المطبخ">طابعة المطبخ (أوردرات المطبخ)</option>
+                <option value="طابعة البار / العصائر">طابعة البار / المشروبات</option>
+                <option value="طابعة المخزن / التجهيز">طابعة المخزن / التجهيز</option>
+              </select>
+            </div>
+
+            <div className="flex items-end pb-2">
+              <label className="inline-flex items-center gap-2 font-bold text-emerald-700 cursor-pointer">
+                <input type="checkbox" checked={!!pForm.isDefault} onChange={(e) => setPForm({ ...pForm, isDefault: e.target.checked })} className="w-4 h-4 accent-emerald-600" />
+                {t('تعيين كطابعة افتراضية للكاشير', 'Set as default POS printer')}
+              </label>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" onClick={() => setPView('list')} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+            <button type="submit" className="px-6 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">{t('حفظ', 'Save')}</button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  // Printers List Page (/printers)
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <Printer className="w-5 h-5 text-blue-600" />
+            {t('الطابعات (طابعات الإيصالات المتعددة)', 'Receipt Printers')}
+          </h1>
+          <p className="text-xs text-slate-500">{t('إدارة الطابعات الخاصة بك (كاشير، مطبخ، مخزن، شبكة LAN/USB)', 'Manage all your receipt printers')}</p>
+        </div>
+        <div className="flex items-center gap-2 no-print">
+          <ExcelToolbar
+            fileName="طابعات-الايصالات"
+            sheetName="الطابعات"
+            headers={['اسم الطابعة', 'نوع الاتصال', 'القدرة', 'الأحرف/سطر', 'عنوان IP', 'المنفذ', 'المسار']}
+            rows={savedPrinters.map((pr) => [pr.name, pr.connectionType, pr.capabilityProfile, pr.charPerLine, pr.ipAddress || '—', pr.port || '—', pr.path || '—'])}
+          />
+          {canCreatePrinter && (
+            <button
+              onClick={() => {
+                setEditingPrinterId(null);
+                setPForm(EMPTY_PRINTER);
+                setPView('form');
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              {t('إضافة', 'Add')}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Exact 8-Column Printers Table */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+        <table className="w-full text-xs">
+          <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <tr>
+              <th className="px-3 py-3 text-start">{t('اسم الطابعة', 'Printer Name')}</th>
+              <th className="px-3 py-3 text-center">{t('نوع الاتصال', 'Connection Type')}</th>
+              <th className="px-3 py-3 text-center">{t('القدرة', 'Capability')}</th>
+              <th className="px-3 py-3 text-center">{t('الأحرف في كل سطر', 'Chars/Line')}</th>
+              <th className="px-3 py-3 text-center">{t('عنوان IP', 'IP Address')}</th>
+              <th className="px-3 py-3 text-center">{t('المنفذ', 'Port')}</th>
+              <th className="px-3 py-3 text-start">{t('المسار', 'Path')}</th>
+              <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {savedPrinters.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="px-4 py-10 text-center text-slate-400 font-bold">
+                  {t('لا توجد بيانات متاحة في الجدول — اضغط «إضافة» لتعريف أول طابعة إيصالات', 'No printers configured yet')}
+                </td>
+              </tr>
+            ) : (
+              savedPrinters.map((pr) => (
+                <tr key={pr.id} className="hover:bg-slate-50/70">
+                  <td className="px-3 py-2.5">
+                    <div className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                      <span>{pr.name}</span>
+                      {pr.isDefault && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-black inline-flex items-center gap-0.5">
+                          <CheckCircle2 className="w-2.5 h-2.5" />افتراضي
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-slate-500">{pr.roleLabel || 'كاشير'} — {pr.paperWidth || '80mm'}</div>
+                  </td>
+                  <td className="px-3 py-2.5 text-center font-bold text-blue-700">{pr.connectionType}</td>
+                  <td className="px-3 py-2.5 text-center">{pr.capabilityProfile}</td>
+                  <td className="px-3 py-2.5 text-center font-mono font-bold">{pr.charPerLine}</td>
+                  <td className="px-3 py-2.5 text-center font-mono text-slate-600">{pr.connectionType === 'Network' ? pr.ipAddress : '—'}</td>
+                  <td className="px-3 py-2.5 text-center font-mono text-slate-600">{pr.connectionType === 'Network' ? pr.port : '—'}</td>
+                  <td className="px-3 py-2.5 font-mono text-slate-500">{pr.connectionType !== 'Network' ? pr.path : '—'}</td>
+                  <td className="px-3 py-2.5 text-center no-print">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        onClick={() => handleTestPrint(pr)}
+                        className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Printer className="w-3 h-3" />{t('اختبار', 'Test')}
+                      </button>
+                      {canEditPrinter && (
+                        <button
+                          onClick={() => {
+                            setEditingPrinterId(pr.id);
+                            setPForm({ ...EMPTY_PRINTER, ...pr });
+                            setPView('form');
+                          }}
+                          className="p-1.5 rounded-lg bg-blue-50 text-blue-700 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {canDeletePrinter && (
+                        <button
+                          onClick={() => removeAddonRecord('printers', pr.id)}
+                          className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

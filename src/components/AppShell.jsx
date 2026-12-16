@@ -249,10 +249,14 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             label: t('الإعدادات', 'Settings'),
             children: [
               { id: 'settings', label: t('الإعدادات الرئيسية', 'Main Settings') },
-              { id: 'branches', label: t('فروع (مخازن)', 'Branches & Warehouses') },
+              ...(isModuleAllowed('multi_branches')
+                ? [{ id: 'branches', label: t('فروع (مخازن)', 'Branches & Warehouses') }]
+                : []),
               { id: 'invoice-schemes', label: t('شكل الفاتورة', 'Invoice Schemes') },
               { id: 'barcodes', label: t('إعدادات الباركود', 'Barcode Settings') },
-              { id: 'printers', label: t('طابعات الايصالات', 'Receipt Printers') },
+              ...(isModuleAllowed('multi_printers')
+                ? [{ id: 'printers', label: t('طابعات الايصالات', 'Receipt Printers') }]
+                : []),
               { id: 'tax-rates', label: t('معدلات الضرائب', 'Tax Rates') },
               { id: 'notification-templates', label: t('نماذج الإشعارات', 'Notification Templates') },
             ],
@@ -265,7 +269,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
         section: t('موديولات مضافة', 'Add-on Modules'),
         items: [
           ...MARKETPLACE_MODULES.filter((mod) => {
-            if (mod.id === 'emenu' || mod.id === 'bookings' || mod.id === 'hr') return false;
+            if (mod.id === 'emenu' || mod.id === 'bookings' || mod.id === 'hr' || mod.id === 'multi_branches' || mod.id === 'multi_printers') return false;
             const isEnabled = (settings.subscription?.enabledModules || []).includes(mod.id);
             if (!isEnabled) return false;
             return isModuleAllowed(mod.id);

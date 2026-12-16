@@ -129,7 +129,7 @@ export const PRICING_PLANS = [
     maxBranches: 3,
     maxUsers: 5,
     maxPos: 3,
-    allowedModules: ['zatca', 'emenu', 'installments', 'assets', 'maintenance', 'multi-currency'],
+    allowedModules: ['zatca', 'emenu', 'installments', 'assets', 'maintenance', 'multi-currency', 'multi_branches', 'multi_printers'],
     popular: true,
     featuresAr: [
       'حتى 3 فروع ومخازن',
@@ -162,6 +162,8 @@ export const PRICING_PLANS = [
       'maintenance',
       'hotels',
       'api',
+      'multi_branches',
+      'multi_printers',
     ],
     popular: false,
     featuresAr: [
@@ -189,6 +191,8 @@ export const MARKETPLACE_MODULES = [
   { id: 'maintenance', nameAr: 'إدارة مراكز الصيانة والضمان', priceUsd: 12, category: 'خدمات', desc: 'تذاكر الصيانة، السيريال نمبر، وحالة الأجهزة للعملاء.', icon: '🔧' },
   { id: 'hotels', nameAr: 'الحجوزات والفنادق والشقق', priceUsd: 15, category: 'سياحة', desc: 'تقويم الغرف، تسجيل الدخول والخروج، وفواتير الإقامة.', icon: '🏨' },
   { id: 'api', nameAr: 'الربط البرمجي (API Integration)', priceUsd: 15, category: 'تقني', desc: 'ربط ELMGHRABI مع متاجرك وتطبيقاتك الخارجية عبر REST API.', icon: '🔌' },
+  { id: 'multi_branches', nameAr: 'إضافة وإدارة الفروع والمخازن المتعددة', priceUsd: 10, category: 'نظام', desc: 'إضافة فروع ومخازن متعددة مع إعدادات الفاتورة وطرق الدفع والحسابات لكل فرع.', icon: '🏢' },
+  { id: 'multi_printers', nameAr: 'إدارة الطابعات المتعددة (كاشير / مطبخ / شبكة)', priceUsd: 10, category: 'نظام', desc: 'توصيل وإدارة عدة طابعات إيصالات حرارية (Network / Windows / Linux) مع اختيار الطابعة عند الطباعة.', icon: '🖨️' },
 ];
 
 export const SEED_TENANTS = [

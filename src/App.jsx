@@ -38,6 +38,7 @@ import { UsersManagementSuitePage } from './pages/UsersManagementSuitePage';
 import { AdditionalReportsSuitePage } from './pages/AdditionalReportsSuitePage';
 import { SalesOpsSuitePage } from './pages/SalesOpsSuitePage';
 import { PurchasesExpensesContactsSuitePage } from './pages/PurchasesExpensesContactsSuitePage';
+import { BranchesAndPrintersPage } from './pages/BranchesAndPrintersPage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
@@ -386,6 +387,9 @@ function AppRouter() {
           ? 'cheques'
           : activeTab;
       return <ManagementSuitePage mode={normalized} />;
+    }
+    if (activeTab === 'branches' || activeTab === 'printers') {
+      return <BranchesAndPrintersPage mode={activeTab} onSelectTab={guardedSelectTab} />;
     }
     if (SYSTEM_TABS.has(activeTab)) {
       return <SystemSuitePage mode={activeTab} />;
