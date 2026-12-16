@@ -1,78 +1,71 @@
 import React, { useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { FileSpreadsheet, Upload, Download } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-// Clean CSV/Excel parser supporting quoted values and Arabic UTF-8
-export function parseCsvText(text) {
-  const clean = String(text || '').replace(/^\uFEFF/, '');
-  const lines = clean
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return [];
+/**
+ * Exports a REAL multi-column Microsoft Excel (.xlsx) workbook with RTL Arabic sheet view
+ * and auto-fitted column widths so columns NEVER collapse into a single column!
+ */
+export function downloadExcelCsv({ headers, rows, filename, sheetName = 'ELMGHRABI' }) {
+  const aoa = [headers, ...(rows || [])];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
 
-  const splitRow = (line) => {
-    const out = [];
-    let cur = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQuotes && line[i + 1] === '"') {
-          cur += '"';
-          i++;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if ((ch === ',' || ch === ';') && !inQuotes) {
-        out.push(cur.trim());
-        cur = '';
-      } else {
-        cur += ch;
-      }
-    }
-    out.push(cur.trim());
-    return out;
-  };
-
-  const headers = splitRow(lines[0]);
-  return lines.slice(1).map((line) => {
-    const vals = splitRow(line);
-    const obj = {};
-    headers.forEach((h, idx) => {
-      obj[h] = vals[idx] ?? '';
+  // Auto-size every column based on max text length in header & rows
+  const colWidths = headers.map((h, colIdx) => {
+    let maxLen = String(h ?? '').length;
+    (rows || []).forEach((r) => {
+      const cellLen = String(r?.[colIdx] ?? '').length;
+      if (cellLen > maxLen) maxLen = cellLen;
     });
-    return { _cols: vals, ...obj };
+    return { wch: Math.min(48, Math.max(12, maxLen + 5)) };
   });
-}
+  ws['!cols'] = colWidths;
 
-export function downloadExcelCsv({ headers, rows, filename }) {
-  const esc = (v) => {
-    const s = String(v ?? '');
-    return s.includes(',') || s.includes('"') || s.includes('\n')
-      ? `"${s.replace(/"/g, '""')}"`
-      : s;
-  };
-  const csv =
-    '\uFEFF' + [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+
+  const outName = String(filename || 'ELMGHRABI-export.xlsx')
+    .replace(/\.csv$/i, '.xlsx')
+    .replace(/(?<!\.xlsx)$/i, '.xlsx');
+  XLSX.writeFile(wb, outName);
 }
 
 /**
- * Reusable Excel Export & Import Toolbar.
+ * Parses real .xlsx, .xls, OR .csv files into an array of row objects with `{ _cols, ...byHeader }`.
+ */
+export async function parseExcelFile(file) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array' });
+  const firstSheet = wb.SheetNames[0];
+  if (!firstSheet) return [];
+  const ws = wb.Sheets[firstSheet];
+  const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  if (!aoa || aoa.length < 2) return [];
+
+  const headers = aoa[0].map((h) => String(h ?? '').trim());
+  return aoa
+    .slice(1)
+    .filter((r) => Array.isArray(r) && r.some((cell) => String(cell ?? '').trim() !== ''))
+    .map((vals) => {
+      const obj = { _cols: vals.map((v) => String(v ?? '').trim()) };
+      headers.forEach((h, idx) => {
+        if (h) obj[h] = vals[idx] ?? '';
+      });
+      return obj;
+    });
+}
+
+/**
+ * Reusable Excel Export & Import Toolbar (.xlsx native!).
  * Strictly visible ONLY to Company Admin / Super Admin or staff whose Role grants
- * `excel.export` / `excel.import` permission!
+ * `excel.export` / `excel.import` permission.
  */
 export function ExcelToolbar({
   headers = [],
   rows = [],
-  filename = 'ELMGHRABI-export.csv',
+  filename = 'ELMGHRABI-export.xlsx',
   templateHeaders = null,
   templateSampleRow = null,
   onImportRows = null,
@@ -86,14 +79,14 @@ export function ExcelToolbar({
 
   const handleExport = () => {
     downloadExcelCsv({ headers, rows, filename });
-    showToast(t('تم التصدير إلى ملف Excel (CSV) بنجاح', 'Exported to Excel (CSV) successfully'));
+    showToast(t('تم التصدير إلى ملف Excel (.xlsx) بأعمدة منسقة بنجاح', 'Exported to Excel (.xlsx) successfully'));
   };
 
   const handleDownloadTemplate = () => {
     const h = templateHeaders || headers;
     const sample = templateSampleRow ? [templateSampleRow] : [];
     downloadExcelCsv({ headers: h, rows: sample, filename: `template-${filename}` });
-    showToast(t('تم تحميل نموذج Excel الجاهز للاستيراد', 'Excel import template downloaded'));
+    showToast(t('تم تحميل نموذج Excel (.xlsx) الجاهز للتعبئة والاستيراد', 'Excel (.xlsx) template downloaded'));
   };
 
   const handleFileChange = async (e) => {
@@ -101,8 +94,7 @@ export function ExcelToolbar({
     if (!file || !onImportRows) return;
     setImporting(true);
     try {
-      const text = await file.text();
-      const parsed = parseCsvText(text);
+      const parsed = await parseExcelFile(file);
       if (parsed.length === 0) {
         showToast(t('الملف فارغ أو لا يحتوي على صفوف صالحة', 'File is empty or invalid'), 'error');
       } else {
@@ -142,7 +134,7 @@ export function ExcelToolbar({
           <input
             ref={fileRef}
             type="file"
-            accept=".csv,.txt,text/csv"
+            accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
             className="hidden"
             onChange={handleFileChange}
           />
@@ -158,7 +150,7 @@ export function ExcelToolbar({
           <button
             type="button"
             onClick={handleDownloadTemplate}
-            title={t('تحميل نموذج Excel فارغ للتعبئة والاستيراد', 'Download Excel Import Template')}
+            title={t('تحميل نموذج Excel (.xlsx) فارغ للتعبئة والاستيراد', 'Download Excel Template')}
             className={`inline-flex items-center gap-1 ${pad} rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer transition`}
           >
             <Download className="w-3.5 h-3.5" />

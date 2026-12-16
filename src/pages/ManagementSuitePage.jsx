@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { downloadExcelCsv } from '../components/ExcelToolbar';
 
 export function ManagementSuitePage({ mode }) {
   const {
@@ -1089,13 +1090,13 @@ export function ManagementSuitePage({ mode }) {
 
   const handleExportActivityCsv = () => {
     const headers = ['التاريخ', 'نوع الموضوع', 'الإجراء', 'بواسطة', 'التفاصيل'];
-    const rows = logs.map((l) => [l.date || '', `"${l.subject}"`, `"${l.action}"`, `"${l.by}"`, `"${l.note}"`]);
-    const csv = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `ELMGHRABI-Activity-Log-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
+    const rows = logs.map((l) => [l.date || '', l.subject, l.action, l.by, l.note]);
+    downloadExcelCsv({
+      headers,
+      rows,
+      filename: `ELMGHRABI-Activity-Log-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: 'سجل النشاط',
+    });
   };
 
   return (

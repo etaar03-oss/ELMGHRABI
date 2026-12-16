@@ -20,7 +20,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ExcelToolbar } from '../components/ExcelToolbar';
+import { ExcelToolbar, downloadExcelCsv } from '../components/ExcelToolbar';
 
 export function HrPayrollPage() {
   const {
@@ -424,8 +424,8 @@ export function HrPayrollPage() {
   const exportPayrollCsv = () => {
     const headers = ['الموظف', 'الوظيفة', 'الراتب الأساسي', 'أيام الحضور', 'أيام الغياب', 'خصم الغياب', 'الحوافز', 'الخصومات', 'السلف', 'صافي القبض', 'الحالة'];
     const rows = payrollRows.map((r) => [
-      `"${r.emp.name}"`,
-      `"${r.emp.jobTitle || ''}"`,
+      r.emp.name,
+      r.emp.jobTitle || '',
       r.base,
       r.presentDays,
       r.absentDays,
@@ -436,12 +436,7 @@ export function HrPayrollPage() {
       r.netSalary,
       r.paidRec ? 'تم القبض' : 'مستحق',
     ]);
-    const csv = '\uFEFF' + [headers.join(','), ...rows.map((x) => x.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `ELMGHRABI-Payroll-${selectedMonth}.csv`;
-    a.click();
+    downloadExcelCsv({ headers, rows, filename: `ELMGHRABI-Payroll-${selectedMonth}.xlsx`, sheetName: 'كشف الرواتب' });
   };
 
   // --- Top KPIs ---
