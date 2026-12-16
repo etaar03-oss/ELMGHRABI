@@ -170,7 +170,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: Tags,
             label: t('الأصناف', 'Products'),
             children: [
-              { id: 'products', label: t('اضافة صنف', 'Add Product') },
+              { id: 'products-create', label: t('اضافة صنف', 'Add Product') },
               { id: 'products', label: t('كل الاصناف', 'All Products') },
               { id: 'stock-transfers', label: t('نقل مخزني', 'Stock Transfers') },
               { id: 'stock-adjustments', label: t('المخزون التالف', 'Damaged Stock') },

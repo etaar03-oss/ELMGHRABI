@@ -33,19 +33,29 @@ import { AuditReconciliationReportPage } from './pages/AuditReconciliationReport
 import { EquityPartnersPage } from './pages/EquityPartnersPage';
 import { AccountingSuitePage } from './pages/AccountingSuitePage';
 import { VouchersAndChequesPage } from './pages/VouchersAndChequesPage';
+import { InventoryOpsPage } from './pages/InventoryOpsPage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
+
+const INVENTORY_OPS_TABS = new Set([
+  'stock-transfers',
+  'stock-adjustments',
+  'barcode-labels',
+  'units',
+  'categories',
+  'price-update',
+  'price-groups',
+  'brands',
+  'import-products',
+  'import-opening-stock',
+]);
 
 const OPS_TABS = new Set([
   'quotations',
   'sell-return',
   'shipments',
   'discounts',
-  'stock-transfers',
-  'stock-adjustments',
-  'barcode-labels',
-  'price-update',
   'catalog-meta',
   'customer-groups',
 ]);
@@ -132,7 +142,8 @@ const PAGE_TITLES = {
   'expense-categories': ['فئات المصاريف', 'Expense Categories'],
   contacts: ['الموردين والعملاء', 'Contacts'],
   'customer-groups': ['مجموعات العملاء', 'Customer Groups'],
-  products: ['الأصناف والمخزون', 'Products'],
+  products: ['كل الأصناف والمخزون', 'All Products'],
+  'products-create': ['إضافة صنف جديد', 'Add Product'],
   'stock-transfers': ['نقل مخزني', 'Stock Transfers'],
   'stock-adjustments': ['المخزون التالف والجرد', 'Stock Adjustments'],
   'barcode-labels': ['طباعة الملصقات', 'Print Barcode Labels'],
@@ -300,6 +311,9 @@ function AppRouter() {
     if (activeTab.startsWith('addon-')) {
       return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} />;
     }
+    if (INVENTORY_OPS_TABS.has(activeTab)) {
+      return <InventoryOpsPage mode={activeTab} onSelectTab={guardedSelectTab} />;
+    }
     if (OPS_TABS.has(activeTab)) {
       return <OperationsModulesPage mode={activeTab} onSelectTab={guardedSelectTab} />;
     }
@@ -337,7 +351,8 @@ function AppRouter() {
       case 'pos':
         return <PosPage />;
       case 'products':
-        return <ProductsPage />;
+      case 'products-create':
+        return <ProductsPage mode={activeTab} onSelectTab={guardedSelectTab} />;
       case 'sales':
         return <SalesPage onSelectTab={guardedSelectTab} />;
       case 'sales-create':
