@@ -41,6 +41,7 @@ import { PurchasesExpensesContactsSuitePage } from './pages/PurchasesExpensesCon
 import { BranchesAndPrintersPage } from './pages/BranchesAndPrintersPage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
+import { PublicStorefrontPage } from './pages/PublicStorefrontPage';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
 
 const INVENTORY_OPS_TABS = new Set([
@@ -468,10 +469,14 @@ function AppRouter() {
 }
 
 export default function App() {
-  const portalId =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('portal')
-      : null;
+  const params =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const portalId = params ? params.get('portal') : null;
+  const storeId = params ? params.get('store') : null;
+
+  if (storeId) {
+    return <PublicStorefrontPage storeId={storeId} />;
+  }
 
   if (portalId) {
     return <CustomerPortalPage portalId={portalId} />;

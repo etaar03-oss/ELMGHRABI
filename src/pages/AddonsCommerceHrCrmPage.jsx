@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { doc, setDoc } from 'firebase/firestore';
 import {
   ShoppingBag,
   Globe,
@@ -14,15 +15,18 @@ import {
   Clock,
   FilePlus2,
   UserPlus,
+  ExternalLink,
 } from 'lucide-react';
 import { CURRENCIES } from '../data/seedData';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { useApp } from '../context/AppContext';
+import { db } from '../firebase';
 
 export function AddonsCommerceHrCrmPage({ moduleId }) {
   const {
     products,
     settings,
+    user,
     addonData,
     updateAddonData,
     createInvoice,
@@ -31,6 +35,54 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
     showToast,
     t,
   } = useApp();
+
+  const storeId = (user?.businessId || user?.uid || 'elmghrabi-main').replace(/[^a-zA-Z0-9_-]/g, '');
+  const liveStoreUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}?store=${encodeURIComponent(storeId)}`
+      : `https://etaar03-oss.github.io/ELMGHRABI/?store=${encodeURIComponent(storeId)}`;
+
+  const syncPublicStore = async (customEcom) => {
+    const cfg = customEcom || addonData.ecommerce || {};
+    const hidden = new Set(cfg.hiddenIds || []);
+    const currObj = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
+    const payload = {
+      storeId,
+      storeName: cfg.storeName || settings.businessName || 'متجر المغربي',
+      address: settings.address || '',
+      whatsapp: cfg.whatsapp || settings.phone || '01124158545',
+      deliveryFee: Number(cfg.deliveryFee ?? 45),
+      currency: settings.currency || 'EGP',
+      currencySymbol: currObj?.symbol || 'ج.م',
+      updatedAt: new Date().toISOString(),
+      products: (products || [])
+        .filter((p) => p.active !== false && !p.notForSelling && !hidden.has(p.id))
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          sku: p.sku || '',
+          category: p.category || 'عام',
+          salePrice: Number(p.salePrice || 0),
+          stock: Number(p.stock || 0),
+          description: p.description || '',
+        })),
+    };
+    try {
+      localStorage.setItem(`elmghrabi_public_store_${storeId}`, JSON.stringify(payload));
+      if (db) {
+        await setDoc(doc(db, 'publicCustomerPortals', `store_${storeId}`), JSON.parse(JSON.stringify(payload)));
+      }
+    } catch {
+      // ignore offline sync errors
+    }
+  };
+
+  useEffect(() => {
+    if (moduleId === 'ecommerce') {
+      syncPublicStore();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleId, products.length, addonData.ecommerce]);
 
   const [subTab, setSubTab] = useState(0);
 
@@ -101,7 +153,7 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
 
   // ======================== RENDER 1: E-COMMERCE ========================
   if (moduleId === 'ecommerce') {
-    const storeUrl = 'https://etaar03-oss.github.io/ELMGHRABI/';
+    const storeUrl = liveStoreUrl;
     const convertOrderToInvoice = async (ord) => {
       await createInvoice({
         customerName: ord.customer,
@@ -129,9 +181,27 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
             </h1>
             <p className="text-xs text-blue-100 mt-1">{t('إدارة المتجر، المنتجات المعروضة، الطلبات الواردة، والتحويل المباشر لفواتير.', 'Manage storefront, products, online orders, and invoice conversion.')}</p>
           </div>
-          <button onClick={() => { navigator.clipboard?.writeText(storeUrl); showToast(t('تم نسخ رابط المتجر', 'Copied')); }} className="px-4 py-2 rounded-xl bg-white text-blue-700 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
-            <Copy className="w-4 h-4" /> {t('نسخ رابط المتجر', 'Copy URL')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={storeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => syncPublicStore(ecom)}
+              className="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-4 h-4" /> {t('فتح المتجر العام', 'Open Public Store')}
+            </a>
+            <button
+              onClick={async () => {
+                await syncPublicStore(ecom);
+                navigator.clipboard?.writeText(storeUrl);
+                showToast(t('تم مزامنة المتجر ونسخ الرابط العام بنجاح!', 'Store synced & public URL copied!'));
+              }}
+              className="px-4 py-2 rounded-xl bg-white text-blue-700 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Copy className="w-4 h-4" /> {t('نسخ رابط المتجر', 'Copy URL')}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-1.5">

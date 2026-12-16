@@ -34,6 +34,9 @@ import {
   CalendarClock,
   CalendarCheck2,
   QrCode,
+  Clock,
+  Wrench,
+  PlusCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -52,6 +55,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     expenses,
     subscriptionRequests,
     globalAnnouncement,
+    saveAddonRecord,
+    showToast,
     formatMoney,
     logout,
     toast,
@@ -62,10 +67,14 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const [menuSearch, setMenuSearch] = useState('');
   const [openGroups, setOpenGroups] = useState({});
 
-  // Top bar popovers
+  // Top bar popovers & dynamic module modals
   const [showCalc, setShowCalc] = useState(false);
   const [calcExpr, setCalcExpr] = useState('');
   const [showQuickCreate, setShowQuickCreate] = useState(false);
+  const [showSyncApps, setShowSyncApps] = useState(false);
+  const [showCalHelp, setShowCalHelp] = useState(false);
+  const [showClockModal, setShowClockModal] = useState(false);
+  const [clockNote, setClockNote] = useState('');
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showProfitModal, setShowProfitModal] = useState(false);
 
@@ -571,6 +580,70 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               )}
             </button>
 
+            {/* 1. Synced Apps Grid Dropdown (التطبيقات المتزامنة) */}
+            <div className="relative hidden sm:block">
+              <button
+                onClick={() => { setShowSyncApps((p) => !p); setShowCalHelp(false); setShowCalc(false); setShowQuickCreate(false); }}
+                className="p-1.5 rounded-lg hover:bg-white/15 transition cursor-pointer"
+                title={t('التطبيقات المتزامنة', 'Synced Apps')}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              {showSyncApps && (
+                <div className="absolute top-11 start-0 w-48 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs font-bold space-y-1">
+                  <div className="px-2.5 py-1 text-[10px] font-black text-slate-400">{t('التطبيقات المتزامنة', 'Synced Apps')}</div>
+                  {['Windows', 'Mac', 'Android', 'IOS'].map((os) => (
+                    <button
+                      key={os}
+                      onClick={() => { setShowSyncApps(false); showToast(t(`تطبيق المغربي كلاود متوافق مع ${os} — يمكنك التثبيت من المتصفح`, `ELMGHRABI works on ${os}`)); }}
+                      className="w-full text-start px-3 py-1.5 rounded-xl hover:bg-blue-50 text-slate-700 cursor-pointer"
+                    >
+                      💻 {os}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 2. DYNAMIC HR Clock-In / Clock-Out Button (ساعة الدخول) */}
+            {(isSuperAdmin || (settings.subscription?.enabledModules || []).includes('hr') || isModuleAllowed('hr')) && (
+              <button
+                onClick={() => setShowClockModal(true)}
+                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 transition cursor-pointer"
+                title={t('ساعة الدخول / تسجيل الحضور والانصراف', 'Clock In / Out')}
+              >
+                <Clock className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* 3. DYNAMIC Calendar & Tasks Quick Menu (+ circle) */}
+            <div className="relative hidden sm:block">
+              <button
+                onClick={() => { setShowCalHelp((p) => !p); setShowSyncApps(false); setShowCalc(false); setShowQuickCreate(false); }}
+                className="p-1.5 rounded-lg hover:bg-white/15 transition cursor-pointer"
+                title={t('التقويم والمهام والمساعدة', 'Calendar, Tasks & Help')}
+              >
+                <PlusCircle className="w-4 h-4" />
+              </button>
+              {showCalHelp && (
+                <div className="absolute top-11 start-0 w-48 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs font-bold space-y-1">
+                  {isModuleAllowed('bookings') && (
+                    <button onClick={() => { setShowCalHelp(false); onSelectTab('bookings'); }} className="w-full text-start px-3 py-2 rounded-xl hover:bg-blue-50 cursor-pointer">
+                      📅 {t('التقويم والحجوزات', 'Calendar')}
+                    </button>
+                  )}
+                  {(isSuperAdmin || (settings.subscription?.enabledModules || []).includes('tasks')) && (
+                    <button onClick={() => { setShowCalHelp(false); onSelectTab('addon-tasks'); }} className="w-full text-start px-3 py-2 rounded-xl hover:bg-emerald-50 cursor-pointer">
+                      ✅ {t('أضف المهام', 'Add Tasks')}
+                    </button>
+                  )}
+                  <a href="https://wa.me/201124158545" target="_blank" rel="noopener noreferrer" onClick={() => setShowCalHelp(false)} className="block w-full text-start px-3 py-2 rounded-xl hover:bg-slate-50">
+                    💬 {t('مركز المساعدة', 'Help Center')}
+                  </a>
+                </div>
+              )}
+            </div>
+
             {/* Calculator Button */}
             <div className="relative">
               <button
@@ -636,14 +709,13 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                 <ChevronDown className="w-3 h-3" />
               </button>
               {showQuickCreate && (
-                <div className="absolute top-11 start-0 w-52 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs font-bold">
+                <div className="absolute top-11 start-0 w-56 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs font-bold">
+                  <div className="px-2.5 py-1 text-[10px] font-black text-emerald-600">{t('العمليات الأساسية', 'Core Operations')}</div>
                   {[
-                    { tab: 'pos', label: t('اضافة مبيعات / كاشير', 'New POS Sale') },
-                    { tab: 'products', label: t('اضافة صنف جديد', 'Add Product') },
-                    { tab: 'purchases', label: t('اضافة مشتريات', 'Add Purchase') },
-                    { tab: 'expenses', label: t('اضافة مصروف', 'Add Expense') },
-                    { tab: 'contacts', label: t('إضافة عميل / مورد', 'Add Contact') },
-                    { tab: 'checks', label: t('إضافة شيك', 'Add Check') },
+                    { tab: 'products-create', label: t('اضافة صنف', 'Add Product') },
+                    { tab: 'sales-create', label: t('اضافة مبيعات', 'Add Sale') },
+                    { tab: 'purchases-create', label: t('اضافة مشتريات', 'Add Purchase') },
+                    { tab: 'expenses-create', label: t('اضافة مصروف', 'Add Expense') },
                   ].map((item) => (
                     <button
                       key={item.tab}
@@ -651,7 +723,24 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                         onSelectTab(item.tab);
                         setShowQuickCreate(false);
                       }}
-                      className="w-full text-start px-3 py-2 rounded-xl hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer"
+                      className="w-full text-start px-3 py-1.5 rounded-xl hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer"
+                    >
+                      + {item.label}
+                    </button>
+                  ))}
+                  <div className="px-2.5 pt-2 pb-1 text-[10px] font-black text-blue-600 border-t border-slate-100 mt-1">{t('الأشخاص والحسابات', 'Contacts & Accounts')}</div>
+                  {[
+                    { tab: 'contacts-customers', label: t('إضافة عميل', 'Add Customer') },
+                    { tab: 'contacts-suppliers', label: t('إضافة مورد', 'Add Supplier') },
+                    { tab: 'vouchers', label: t('دفعات العملاء / الموردين', 'Vouchers') },
+                  ].map((item) => (
+                    <button
+                      key={item.tab}
+                      onClick={() => {
+                        onSelectTab(item.tab);
+                        setShowQuickCreate(false);
+                      }}
+                      className="w-full text-start px-3 py-1.5 rounded-xl hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer"
                     >
                       + {item.label}
                     </button>
@@ -671,6 +760,18 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
 
             {/* How to Start? Video Tutorials Widget (كيف أبدأ؟) */}
             <HowToStartWidget onSelectTab={onSelectTab} />
+
+            {/* DYNAMIC Repair Quick Button (إدارة قسم الصيانة — appears when Repair module is enabled) */}
+            {(isSuperAdmin || (settings.subscription?.enabledModules || []).includes('maintenance')) && (
+              <button
+                onClick={() => onSelectTab('addon-maintenance')}
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer transition"
+                title={t('إدارة قسم الصيانة', 'Repair & Maintenance')}
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                <span>{t('إدارة قسم الصيانة', 'Repair')}</span>
+              </button>
+            )}
 
             <button
               onClick={() => onSelectTab('subscription')}
@@ -832,6 +933,71 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       </nav>
 
       {/* Today's Profit Modal */}
+      {showClockModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                <Clock className="w-5 h-5 text-emerald-600" />
+                {t('ساعة الدخول / الانصراف', 'Clock In / Clock Out')}
+              </h3>
+              <button onClick={() => setShowClockModal(false)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="text-slate-600 font-bold">
+              {t('الموظف:', 'Employee:')} <span className="text-slate-900">{user?.name || settings.ownerName}</span>
+            </div>
+            <input
+              placeholder={t('ملاحظة الحضور (اختياري)...', 'Attendance note...')}
+              value={clockNote}
+              onChange={(e) => setClockNote(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={async () => {
+                  const nowTime = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+                  await saveAddonRecord('hr_attendance', {
+                    id: `att-${Date.now()}`,
+                    employeeName: user?.name || settings.ownerName || 'موظف',
+                    date: todayIso,
+                    checkIn: nowTime,
+                    checkOut: '—',
+                    status: 'حاضر',
+                    note: clockNote,
+                  });
+                  setClockNote('');
+                  setShowClockModal(false);
+                  showToast(t(`تم تسجيل الحضور الساعة ${nowTime}`, `Clocked in at ${nowTime}`));
+                }}
+                className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer"
+              >
+                {t('تسجيل حضور (دخول)', 'Clock In')}
+              </button>
+              <button
+                onClick={async () => {
+                  const nowTime = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+                  await saveAddonRecord('hr_attendance', {
+                    id: `att-out-${Date.now()}`,
+                    employeeName: user?.name || settings.ownerName || 'موظف',
+                    date: todayIso,
+                    checkIn: '—',
+                    checkOut: nowTime,
+                    status: 'انصراف',
+                    note: clockNote,
+                  });
+                  setClockNote('');
+                  setShowClockModal(false);
+                  showToast(t(`تم تسجيل الانصراف الساعة ${nowTime}`, `Clocked out at ${nowTime}`));
+                }}
+                className="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer"
+              >
+                {t('تسجيل انصراف (خروج)', 'Clock Out')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showProfitModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
