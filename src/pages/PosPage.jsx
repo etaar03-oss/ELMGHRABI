@@ -29,6 +29,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
+import {
+  useBarcodeScanner,
+  matchProductByBarcode,
+  playScannerBeep,
+} from '../hooks/useBarcodeScanner';
 
 export function PosPage({ onExitPos }) {
   const {
@@ -66,6 +71,8 @@ export function PosPage({ onExitPos }) {
   const [calcExpr, setCalcExpr] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [bottomExpanded, setBottomExpanded] = useState(false);
+  const [scannerEnabled, setScannerEnabled] = useState(true);
+  const [lastScannedCode, setLastScannedCode] = useState('');
   const [receiptInvoice, setReceiptInvoice] = useState(null);
 
   // Multi-pay state (with live Change Return calculator)
@@ -241,6 +248,24 @@ export function PosPage({ onExitPos }) {
     }
   };
 
+  // Global USB / Bluetooth Hardware Barcode Scanner (works even when search input is not focused!)
+  useBarcodeScanner({
+    enabled: scannerEnabled && !showQuickCustomer && !showMultiPayModal && !showCreditModal,
+    onScan: (code) => {
+      setLastScannedCode(code);
+      const found = matchProductByBarcode(products, code);
+      if (found) {
+        addToCart(found);
+        playScannerBeep(true);
+        setSearch('');
+        showToast(t(`تمت قراءة الصنف بالباركود: ${found.name}`, `Scanned: ${found.name}`));
+      } else {
+        playScannerBeep(false);
+        showToast(t(`لم يتم العثور على صنف بالباركود: ${code}`, `No product found for barcode: ${code}`), 'error');
+      }
+    },
+  });
+
   // Keyboard shortcuts (exact Cash Cloud POS shortcuts!)
   useEffect(() => {
     const onKey = (e) => {
@@ -411,6 +436,7 @@ export function PosPage({ onExitPos }) {
                 <Barcode className="w-4 h-4 text-emerald-600 absolute top-1/2 -translate-y-1/2 start-3" />
                 <input
                   ref={barcodeRef}
+                  data-barcode-input="true"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={handleBarcodeKeyDown}
@@ -442,9 +468,28 @@ export function PosPage({ onExitPos }) {
                   </button>
                 ))}
               </div>
-              <span className="text-[11px] font-bold text-slate-400">
-                {t('اختصارات: F2 باركود • Shift+E نقدي • Shift+M متعدد', 'F2 Barcode • Shift+E Cash • Shift+M Multi')}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setScannerEnabled((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold border cursor-pointer transition ${
+                    scannerEnabled
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                      : 'bg-slate-100 text-slate-500 border-slate-200'
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${scannerEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                  {scannerEnabled
+                    ? t('قارئ الباركود USB/بلوتوث: جاهز تلقائياً', 'Barcode Scanner: Auto Ready')
+                    : t('قارئ الباركود: متوقف', 'Barcode Scanner: Off')}
+                  {lastScannedCode && scannerEnabled && (
+                    <span className="font-mono text-[10px] text-emerald-800">({lastScannedCode})</span>
+                  )}
+                </button>
+                <span className="text-[11px] font-bold text-slate-400">
+                  {t('F2 باركود • Shift+E نقدي • Shift+M متعدد', 'F2 Barcode • Shift+E Cash • Shift+M Multi')}
+                </span>
+              </div>
             </div>
 
             {/* Scrollable Cart Table */}

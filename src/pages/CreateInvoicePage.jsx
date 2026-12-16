@@ -34,6 +34,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
+import {
+  useBarcodeScanner,
+  matchProductByBarcode,
+  playScannerBeep,
+} from '../hooks/useBarcodeScanner';
 
 export function CreateInvoicePage({ onSelectTab }) {
   const {
@@ -171,6 +176,8 @@ export function CreateInvoicePage({ onSelectTab }) {
 
   const [receiptInvoice, setReceiptInvoice] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [scannerEnabled, setScannerEnabled] = useState(true);
+  const [lastScannedCode, setLastScannedCode] = useState('');
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.id === customerId) || null,
@@ -226,6 +233,23 @@ export function CreateInvoicePage({ onSelectTab }) {
     });
     setSearch('');
   };
+
+  // Global USB / Bluetooth Hardware Barcode Scanner for Add Sales
+  useBarcodeScanner({
+    enabled: scannerEnabled && !showQuickCustomer && !showQuickProduct,
+    onScan: (code) => {
+      setLastScannedCode(code);
+      const found = matchProductByBarcode(products, code);
+      if (found) {
+        addProductRow(found);
+        playScannerBeep(true);
+        showToast(t(`تمت إضافة الصنف بالباركود: ${found.name}`, `Scanned: ${found.name}`));
+      } else {
+        playScannerBeep(false);
+        showToast(t(`لم يتم العثور على صنف بالباركود: ${code}`, `No product found for barcode: ${code}`), 'error');
+      }
+    },
+  });
 
   const handleSearchKeyDown = (e) => {
     if (e.key === 'Enter' && search.trim()) {
@@ -838,6 +862,7 @@ export function CreateInvoicePage({ onSelectTab }) {
               <ScanBarcode className="w-4 h-4 text-blue-600" />
             </span>
             <input
+              data-barcode-input="true"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={handleSearchKeyDown}
@@ -878,6 +903,26 @@ export function CreateInvoicePage({ onSelectTab }) {
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="flex items-center justify-center mt-2">
+            <button
+              type="button"
+              onClick={() => setScannerEnabled((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border cursor-pointer transition ${
+                scannerEnabled
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                  : 'bg-slate-100 text-slate-500 border-slate-200'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${scannerEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              {scannerEnabled
+                ? t('قارئ الباركود (USB / بلوتوث): متصل ويقرأ الأصناف تلقائياً', 'Barcode Scanner (USB / Bluetooth): Auto-Read Active')
+                : t('قارئ الباركود التلقائي: متوقف', 'Auto Barcode Scanner: Off')}
+              {lastScannedCode && scannerEnabled && (
+                <span className="font-mono text-[10px] text-emerald-800">({lastScannedCode})</span>
+              )}
+            </button>
           </div>
 
           {products.length > 0 && (
