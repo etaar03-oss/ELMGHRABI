@@ -84,7 +84,11 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const bellWrapRef = useRef(null);
   const [showProfitModal, setShowProfitModal] = useState(false);
 
-  const pendingReqCount = subscriptionRequests.filter((r) => r.status === 'pending').length;
+  const pendingReqs = useMemo(
+    () => subscriptionRequests.filter((r) => r.status === 'pending'),
+    [subscriptionRequests]
+  );
+  const pendingReqCount = pendingReqs.length;
   const storeMessages = useMemo(() => addonData?.store_messages || [], [addonData?.store_messages]);
   const storeOrders = useMemo(() => addonData?.store_orders || [], [addonData?.store_orders]);
   const unreadStoreMsgs = useMemo(
@@ -99,10 +103,54 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     () => (isSuperAdmin ? [] : subscriptionRequests.filter((r) => r.status === 'approved' || r.status === 'rejected')),
     [isSuperAdmin, subscriptionRequests]
   );
-  const totalBellCount =
-    unreadStoreMsgs.length +
-    newStoreOrders.length +
-    (isSuperAdmin ? pendingReqCount : customerSubNotifs.length + (globalAnnouncement ? 1 : 0));
+
+  // Per-item signature keys so reading from Bell clears the red badge, and ANY new item/reply lights it up again
+  const activeBellKeys = useMemo(() => {
+    const keys = [];
+    unreadStoreMsgs.forEach((m) => keys.push(`msg:${m.id}:${m.updatedAt || m.date || ''}:${m.status || ''}`));
+    newStoreOrders.forEach((o) => keys.push(`ord:${o.id}:${o.updatedAt || o.date || ''}:${o.status || ''}`));
+    if (isSuperAdmin) {
+      pendingReqs.forEach((r) => keys.push(`req:${r.id}:${r.status}`));
+    } else {
+      customerSubNotifs.forEach((r) => keys.push(`sub:${r.id}:${r.status}:${r.approvedAt || ''}`));
+      if (globalAnnouncement) keys.push(`ann:${globalAnnouncement}`);
+    }
+    return keys;
+  }, [unreadStoreMsgs, newStoreOrders, isSuperAdmin, pendingReqs, customerSubNotifs, globalAnnouncement]);
+
+  const seenBellStorageKey = `elmghrabi_seen_bell_${user?.uid || 'guest'}`;
+  const [seenBellKeys, setSeenBellKeys] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`elmghrabi_seen_bell_${user?.uid || 'guest'}`) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(seenBellStorageKey) || '[]');
+      setSeenBellKeys(Array.isArray(saved) ? saved : []);
+    } catch {
+      setSeenBellKeys([]);
+    }
+  }, [seenBellStorageKey]);
+
+  const unreadBellCount = useMemo(
+    () => activeBellKeys.filter((k) => !seenBellKeys.includes(k)).length,
+    [activeBellKeys, seenBellKeys]
+  );
+
+  const markBellAllRead = () => {
+    const merged = Array.from(new Set([...seenBellKeys, ...activeBellKeys])).slice(-200);
+    setSeenBellKeys(merged);
+    try {
+      localStorage.setItem(seenBellStorageKey, JSON.stringify(merged));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     if (!showBellMenu) return undefined;
@@ -896,7 +944,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             <div className="relative" ref={bellWrapRef}>
               <button
                 onClick={() => {
-                  setShowBellMenu((p) => !p);
+                  const nextOpen = !showBellMenu;
+                  setShowBellMenu(nextOpen);
+                  if (nextOpen) markBellAllRead();
                   setShowUserMenu(false);
                   setShowQuickCreate(false);
                   setShowSyncApps(false);
@@ -906,9 +956,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                 title={t('الإشعارات ورسائل المتجر', 'Notifications & Store Messages')}
               >
                 <Bell className="w-4 h-4" />
-                {totalBellCount > 0 && (
+                {unreadBellCount > 0 && (
                   <span className="min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center absolute -top-0.5 -end-0.5 shadow-xs">
-                    {totalBellCount > 9 ? '9+' : totalBellCount}
+                    {unreadBellCount > 9 ? '9+' : unreadBellCount}
                   </span>
                 )}
               </button>
@@ -921,7 +971,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                       {t('مركز الإشعارات ورسائل المتجر', 'Notifications & Store Messages')}
                     </div>
                     <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-black">
-                      {totalBellCount}
+                      {unreadBellCount > 0 ? `${unreadBellCount} جديد` : 'تمت القراءة'}
                     </span>
                   </div>
 

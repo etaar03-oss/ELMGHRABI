@@ -74,6 +74,15 @@ export function PublicStorefrontPage({ storeId }) {
   const [contactForm, setContactForm] = useState({ name: '', phone: '', email: '', subject: '', message: '' });
   const [sentMsgCard, setSentMsgCard] = useState(null);
   const [bellOpen, setBellOpen] = useState(false);
+  const seenStoreBellStorageKey = `elmghrabi_storefront_seen_bell_${storeId}`;
+  const [seenStoreBellKeys, setSeenStoreBellKeys] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`elmghrabi_storefront_seen_bell_${storeId}`) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
 
   useEffect(() => {
     let active = true;
@@ -389,10 +398,23 @@ export function PublicStorefrontPage({ storeId }) {
   const customerMergedMsgs = Array.from(storefrontMsgMap.values());
   const customerMsgUpdates = customerMergedMsgs.filter((m) => m.replyNote || m.status === 'تم الرد' || m.status === 'قيد المتابعة');
   const customerOrderUpdates = myOrders.map((o) => mergedTrackedMap.get(String(o.orderNo || '').toUpperCase()) || o);
-  const storefrontBellCount =
-    customerMsgUpdates.length +
-    customerOrderUpdates.length +
-    (storeData.theme?.announcementBar ? 1 : 0);
+  const activeStoreBellKeys = [
+    ...customerMsgUpdates.map((m) => `msg:${m.id}:${m.status || ''}:${m.replyNote || ''}`),
+    ...customerOrderUpdates.map((o) => `ord:${o.orderNo}:${o.status || ''}:${o.driver || ''}`),
+    ...(storeData.theme?.announcementBar ? [`ann:${storeData.theme.announcementBar}`] : []),
+  ];
+  const storefrontBellCount = activeStoreBellKeys.filter((k) => !seenStoreBellKeys.includes(k)).length;
+
+  const openAndClearStoreBell = () => {
+    const merged = Array.from(new Set([...seenStoreBellKeys, ...activeStoreBellKeys])).slice(-150);
+    setSeenStoreBellKeys(merged);
+    try {
+      localStorage.setItem(seenStoreBellStorageKey, JSON.stringify(merged));
+    } catch {
+      // ignore
+    }
+    setBellOpen(true);
+  };
 
   return (
     <div className="min-h-screen bg-[#f4f7fa] text-slate-900 pb-24" dir="rtl">
@@ -419,7 +441,7 @@ export function PublicStorefrontPage({ storeId }) {
 
           <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={() => setBellOpen(true)}
+              onClick={openAndClearStoreBell}
               className="relative p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white backdrop-blur-xs cursor-pointer"
               title="الإشعارات وردود المتجر"
             >
