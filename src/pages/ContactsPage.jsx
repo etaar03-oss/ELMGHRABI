@@ -15,9 +15,12 @@ const EMPTY_FORM = {
   balance: 0,
 };
 
-export function ContactsPage() {
+export function ContactsPage({ initialTab = 'customer' }) {
   const { contacts, saveContact, removeContact, hasPermission, formatMoney, t } = useApp();
-  const [tab, setTab] = useState('customer');
+  const [tab, setTab] = useState(initialTab);
+  React.useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   const canEditContact = hasPermission(tab === 'supplier' ? 'supplier.update' : 'customer.update');
   const canDeleteContact = hasPermission(tab === 'supplier' ? 'supplier.delete' : 'customer.delete');
   const [search, setSearch] = useState('');

@@ -121,7 +121,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               { id: 'shipments', label: t('الشحن والتوصيل', 'Shipments') },
               { id: 'discounts', label: t('خصومات ترويجية', 'Discounts') },
               { id: 'import-sales', label: t('استيراد بيانات المبيعات', 'Import Sales') },
-              { id: 'reports', label: t('تقرير المبيعات مفصل', 'Detailed Sales Report') },
+              { id: 'product-sell-report', label: t('تقرير المبيعات مفصل', 'Detailed Sales Report') },
             ],
           },
           {
@@ -129,12 +129,12 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: ShoppingCart,
             label: t('المشتريات', 'Purchases'),
             children: [
-              { id: 'purchases', label: t('اضافة مشتريات', 'Add Purchase') },
+              { id: 'purchases-create', label: t('اضافة مشتريات', 'Add Purchase') },
               { id: 'purchase-requisition', label: t('طلب شراء', 'Purchase Requisition') },
               { id: 'purchase-order', label: t('طلبية الشراء', 'Purchase Order') },
               { id: 'purchases', label: t('كل المشتريات', 'All Purchases') },
               { id: 'purchase-return', label: t('مرجع المشتريات', 'Purchase Return') },
-              { id: 'trading-report', label: t('تقرير المشتريات', 'Purchases Report') },
+              { id: 'product-purchase-report', label: t('تقرير المشتريات', 'Purchases Report') },
             ],
           },
           {
@@ -143,9 +143,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             label: t('المصاريف', 'Expenses'),
             children: [
               { id: 'expenses', label: t('قائمة المصاريف', 'Expenses List') },
-              { id: 'expenses', label: t('اضافة مصروف', 'Add Expense') },
+              { id: 'expenses-create', label: t('اضافة مصروف', 'Add Expense') },
               { id: 'expense-categories', label: t('فئات المصاريف', 'Expense Categories') },
-              { id: 'reports', label: t('تقرير المصاريف', 'Expenses Report') },
+              { id: 'expense-report', label: t('تقرير المصاريف', 'Expenses Report') },
             ],
           },
           {
@@ -153,8 +153,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: BookUser,
             label: t('الموردين والعملاء', 'Contacts'),
             children: [
-              { id: 'contacts', label: t('الموردين', 'Suppliers') },
-              { id: 'contacts', label: t('العملاء', 'Customers') },
+              { id: 'contacts-suppliers', label: t('الموردين', 'Suppliers') },
+              { id: 'contacts-customers', label: t('العملاء', 'Customers') },
               { id: 'customer-groups', label: t('مجموعات العملاء', 'Customer Groups') },
               { id: 'contacts-report', label: t('تقرير الموردين والعملاء', 'Contacts Report') },
               { id: 'import-contacts', label: t('استيراد العملاء والموردين', 'Import Contacts') },

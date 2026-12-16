@@ -36,6 +36,8 @@ import { VouchersAndChequesPage } from './pages/VouchersAndChequesPage';
 import { InventoryOpsPage } from './pages/InventoryOpsPage';
 import { UsersManagementSuitePage } from './pages/UsersManagementSuitePage';
 import { AdditionalReportsSuitePage } from './pages/AdditionalReportsSuitePage';
+import { SalesOpsSuitePage } from './pages/SalesOpsSuitePage';
+import { PurchasesExpensesContactsSuitePage } from './pages/PurchasesExpensesContactsSuitePage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
@@ -53,14 +55,30 @@ const INVENTORY_OPS_TABS = new Set([
   'import-opening-stock',
 ]);
 
-const OPS_TABS = new Set([
+const SALES_OPS_TABS = new Set([
   'quotations',
   'sell-return',
   'shipments',
   'discounts',
-  'catalog-meta',
-  'customer-groups',
+  'import-sales',
+  'product-sell-report',
 ]);
+
+const PURCHASES_EXPENSES_CONTACTS_TABS = new Set([
+  'purchases-create',
+  'purchase-requisition',
+  'purchase-order',
+  'purchase-return',
+  'product-purchase-report',
+  'expenses-create',
+  'expense-categories',
+  'expense-report',
+  'customer-groups',
+  'contacts-report',
+  'import-contacts',
+]);
+
+const OPS_TABS = new Set(['catalog-meta']);
 
 const ACCOUNTING_TABS = new Set([
   'accounts-chart',
@@ -146,7 +164,14 @@ const PAGE_TITLES = {
   emenu: ['المنيو الإلكتروني', 'Digital Menu'],
   'hr-payroll': ['شؤون الموظفين والرواتب (HR)', 'HR & Payroll'],
   'audit-report': ['تقرير الموظفين والقبض والصرف والجرد', 'Staff, Cash & Audit Report'],
-  purchases: ['المشتريات', 'Purchases'],
+  'product-sell-report': ['تقرير المبيعات مفصل', 'Product Sell Report'],
+  'purchases-create': ['إضافة مشتريات', 'Add Purchase'],
+  'product-purchase-report': ['تقرير المشتريات', 'Product Purchase Report'],
+  'expenses-create': ['إضافة مصروف', 'Add Expense'],
+  'expense-report': ['تقرير المصاريف', 'Expense Report'],
+  'contacts-suppliers': ['الموردين', 'Suppliers'],
+  'contacts-customers': ['العملاء', 'Customers'],
+  purchases: ['كل المشتريات', 'All Purchases'],
   'purchase-requisition': ['طلب شراء', 'Purchase Requisition'],
   'purchase-order': ['طلبية الشراء', 'Purchase Order'],
   'purchase-return': ['مرتجع المشتريات', 'Purchase Return'],
@@ -328,6 +353,12 @@ function AppRouter() {
     if (activeTab.startsWith('addon-')) {
       return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} />;
     }
+    if (SALES_OPS_TABS.has(activeTab)) {
+      return <SalesOpsSuitePage mode={activeTab} onSelectTab={guardedSelectTab} />;
+    }
+    if (PURCHASES_EXPENSES_CONTACTS_TABS.has(activeTab)) {
+      return <PurchasesExpensesContactsSuitePage mode={activeTab} onSelectTab={guardedSelectTab} />;
+    }
     if (INVENTORY_OPS_TABS.has(activeTab)) {
       return <InventoryOpsPage mode={activeTab} onSelectTab={guardedSelectTab} />;
     }
@@ -393,7 +424,10 @@ function AppRouter() {
       case 'purchases':
         return <PurchasesPage />;
       case 'contacts':
-        return <ContactsPage />;
+      case 'contacts-customers':
+        return <ContactsPage initialTab="customer" />;
+      case 'contacts-suppliers':
+        return <ContactsPage initialTab="supplier" />;
       case 'expenses':
         return <ExpensesPage />;
       case 'reports':
