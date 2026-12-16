@@ -1,0 +1,2109 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Wallet,
+  Plus,
+  BookOpen,
+  ArrowLeftRight,
+  ArrowDownToLine,
+  Edit3,
+  Lock,
+  Unlock,
+  Printer,
+  Filter,
+  Search,
+  AlertCircle,
+  X,
+  TrendingUp,
+  Scale,
+  Activity,
+  Landmark,
+  FileSpreadsheet,
+  ChevronRight,
+  Trash2,
+  Link2,
+  Info,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
+import {
+  DEFAULT_ACCOUNT_TYPES,
+  DEFAULT_ACCOUNTS,
+  buildAccountingSnapshot,
+} from '../utils/accountingEngine';
+
+const ACCOUNTING_QUICK_ROUTES = [
+  { id: 'accounts-chart', label: 'قائمة الحسابات' },
+  { id: 'profit-loss', label: 'الدخل (الربح / الخسارة)' },
+  { id: 'trading-report', label: 'تقرير المتاجرة' },
+  { id: 'trial-balance', label: 'ميزان المراجعة' },
+  { id: 'cash-flow', label: 'التدفق النقدي' },
+  { id: 'balance-sheet', label: 'المركز المالي' },
+  { id: 'vouchers', label: 'السندات' },
+  { id: 'account-movements', label: 'حركة الحسابات' },
+  { id: 'cheques', label: 'الشيكات' },
+  { id: 'equity-partners', label: 'الشركاء' },
+];
+
+export function AccountingSuitePage({ mode, onSelectTab }) {
+  const {
+    addonData,
+    saveAddonRecord,
+    removeAddonRecord,
+    invoices,
+    purchases,
+    expenses,
+    products,
+    contacts,
+    checks,
+    settings,
+    user,
+    hasPermission,
+    formatMoney,
+    showToast,
+    t,
+  } = useApp();
+
+  const canManage = hasPermission('account.access') || hasPermission('settings.access') || user?.role === 'superadmin';
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const yearStartIso = `${new Date().getFullYear()}-01-01`;
+
+  // Unified live accounting snapshot
+  const snapshot = useMemo(
+    () =>
+      buildAccountingSnapshot({
+        addonData,
+        invoices,
+        purchases,
+        expenses,
+        products,
+        contacts,
+        checks,
+        settings,
+      }),
+    [addonData, invoices, purchases, expenses, products, contacts, checks, settings]
+  );
+
+  const { accountTypes, accounts, unifiedTxns, unlinkedCount, metrics } = snapshot;
+
+  // Ensure default accounts/types are seeded in Firebase on first write
+  const ensureDefaultAccountsPersisted = async () => {
+    if (!(addonData.accounts || []).length) {
+      for (const acc of DEFAULT_ACCOUNTS) {
+        await saveAddonRecord('accounts', acc);
+      }
+    }
+  };
+  const ensureDefaultTypesPersisted = async () => {
+    if (!(addonData.account_types || []).length) {
+      for (const tp of DEFAULT_ACCOUNT_TYPES) {
+        await saveAddonRecord('account_types', tp);
+      }
+    }
+  };
+
+  // =========================================================================
+  // Shared Navigation Strip across all 10 Accounting Routes
+  // =========================================================================
+  const renderAccountingNavStrip = () => (
+    <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 flex flex-wrap gap-1 no-print overflow-x-auto">
+      {ACCOUNTING_QUICK_ROUTES.map((r) => {
+        const active = mode === r.id;
+        return (
+          <button
+            key={r.id}
+            onClick={() => onSelectTab?.(r.id)}
+            className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap ${
+              active
+                ? 'gradient-brand-rtl text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {r.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  // =========================================================================
+  // Local States for Accounts Chart & Account Book
+  // =========================================================================
+  const [chartTab, setChartTab] = useState('accounts'); // 'accounts' | 'types'
+  const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'closed' | 'all'
+  const [accSearch, setAccSearch] = useState('');
+  const [selectedLedgerAccId, setSelectedLedgerAccId] = useState(null);
+  const [ledgerFrom, setLedgerFrom] = useState(yearStartIso);
+  const [ledgerTo, setLedgerTo] = useState(todayIso);
+  const [ledgerType, setLedgerType] = useState('all'); // 'all' | 'debit' | 'credit'
+
+  // Modals: Add/Edit Account, Deposit, Transfer, Account Type
+  const [accModal, setAccModal] = useState(false);
+  const [editingAccId, setEditingAccId] = useState(null);
+  const [accForm, setAccForm] = useState({
+    name: '',
+    accountNumber: '',
+    accountTypeId: 'at-curr-assets',
+    openingBalance: '0',
+    note: '',
+  });
+
+  const [depositModal, setDepositModal] = useState(false);
+  const [depositForm, setDepositForm] = useState({
+    accountId: 'acc-cash-main',
+    amount: '',
+    date: todayIso,
+    note: '',
+  });
+
+  const [transferModal, setTransferModal] = useState(false);
+  const [transferForm, setTransferForm] = useState({
+    fromAccountId: 'acc-cash-main',
+    toAccountId: 'acc-bank-main',
+    amount: '',
+    date: todayIso,
+    note: '',
+  });
+
+  const [typeModal, setTypeModal] = useState(false);
+  const [editingTypeId, setEditingTypeId] = useState(null);
+  const [typeForm, setTypeForm] = useState({
+    name: '',
+    primaryType: 'debit',
+    parentId: '',
+  });
+
+  // Shared Date/Branch Filter States for Reports
+  const [dateFrom, setDateFrom] = useState(yearStartIso);
+  const [dateTo, setDateTo] = useState(todayIso);
+  const [branchFilter, setBranchFilter] = useState('all');
+  const [showFilters, setShowFilters] = useState(true);
+
+  // P&L states
+  const [plTab, setPlTab] = useState('products');
+  const [plSearch, setPlSearch] = useState('');
+  const [plExplainModal, setPlExplainModal] = useState(null);
+
+  // Cash Flow states
+  const [cfAccountId, setCfAccountId] = useState('all');
+  const [cfTxnType, setCfTxnType] = useState('all');
+  const [cfSearch, setCfSearch] = useState('');
+
+  // Account Movements states
+  const [mvAccountId, setMvAccountId] = useState('all');
+  const [mvSearch, setMvSearch] = useState('');
+  const [linkModalTx, setLinkModalTx] = useState(null);
+  const [linkAccountId, setLinkAccountId] = useState('');
+
+  const branchesList = useMemo(() => {
+    const s = new Set([settings.branchName || 'الفرع الرئيسي']);
+    (addonData.branches || []).forEach((b) => b.name && s.add(b.name));
+    invoices.forEach((i) => i.branch && s.add(i.branch));
+    return Array.from(s);
+  }, [settings.branchName, addonData.branches, invoices]);
+
+  // =========================================================================
+  // Handlers for Accounts Chart
+  // =========================================================================
+  const handleSaveAccount = async (e) => {
+    e.preventDefault();
+    if (!canManage) return showToast(t('ليس لديك صلاحية تعديل الحسابات', 'No permission'), 'error');
+    if (!accForm.name.trim() || !accForm.accountNumber.trim()) return;
+    await ensureDefaultAccountsPersisted();
+    const existing = editingAccId ? accounts.find((a) => a.id === editingAccId) : null;
+    const rec = {
+      id: editingAccId || `acc-${Date.now()}`,
+      name: accForm.name.trim(),
+      accountNumber: accForm.accountNumber.trim(),
+      accountTypeId: accForm.accountTypeId || 'at-curr-assets',
+      openingBalance: Number(accForm.openingBalance || 0),
+      note: accForm.note.trim(),
+      status: existing?.status || 'active',
+      createdBy: existing?.createdBy || user?.name || 'admin',
+      createdAt: existing?.createdAt || todayIso,
+    };
+    await saveAddonRecord('accounts', rec);
+    setAccModal(false);
+    setEditingAccId(null);
+    showToast(editingAccId ? t('تم تحديث الحساب المالي بنجاح', 'Account updated') : t('تم إضافة الحساب المالي بنجاح', 'Account created'));
+  };
+
+  const handleToggleAccountStatus = async (acc) => {
+    if (!canManage) return showToast(t('ليس لديك صلاحية', 'No permission'), 'error');
+    await ensureDefaultAccountsPersisted();
+    const nextStatus = acc.status === 'closed' ? 'active' : 'closed';
+    await saveAddonRecord('accounts', { ...acc, status: nextStatus });
+    showToast(nextStatus === 'closed' ? t('تم إغلاق الحساب', 'Account closed') : t('تم إعادة تفعيل الحساب', 'Account reopened'));
+  };
+
+  const handleSaveDeposit = async (e) => {
+    e.preventDefault();
+    if (!canManage) return showToast(t('ليس لديك صلاحية', 'No permission'), 'error');
+    const amt = Number(depositForm.amount || 0);
+    if (amt <= 0) return showToast(t('أدخل مبلغ إيداع صحيح', 'Invalid amount'), 'error');
+    await ensureDefaultAccountsPersisted();
+    await saveAddonRecord('account_txns', {
+      id: `dep-${Date.now()}`,
+      kind: 'deposit',
+      accountId: depositForm.accountId,
+      amount: amt,
+      date: depositForm.date || todayIso,
+      note: depositForm.note.trim(),
+      refNo: `DEP-${String(Date.now()).slice(-5)}`,
+      createdBy: user?.name || 'admin',
+      branch: settings.branchName || 'الفرع الرئيسي',
+    });
+    setDepositModal(false);
+    setDepositForm({ accountId: accounts[0]?.id || 'acc-cash-main', amount: '', date: todayIso, note: '' });
+    showToast(t('تم تسجيل الإيداع الافتتاحي وتحديث رصيد الحساب', 'Deposit recorded'));
+  };
+
+  const handleSaveTransfer = async (e) => {
+    e.preventDefault();
+    if (!canManage) return showToast(t('ليس لديك صلاحية', 'No permission'), 'error');
+    const amt = Number(transferForm.amount || 0);
+    if (amt <= 0) return showToast(t('أدخل مبلغ تحويل صحيح', 'Invalid amount'), 'error');
+    if (transferForm.fromAccountId === transferForm.toAccountId) {
+      return showToast(t('اختر حسابين مختلفين للتحويل', 'Select two different accounts'), 'error');
+    }
+    await ensureDefaultAccountsPersisted();
+    await saveAddonRecord('account_txns', {
+      id: `trf-${Date.now()}`,
+      kind: 'transfer',
+      fromAccountId: transferForm.fromAccountId,
+      toAccountId: transferForm.toAccountId,
+      amount: amt,
+      date: transferForm.date || todayIso,
+      note: transferForm.note.trim(),
+      refNo: `TRF-${String(Date.now()).slice(-5)}`,
+      createdBy: user?.name || 'admin',
+      branch: settings.branchName || 'الفرع الرئيسي',
+    });
+    setTransferModal(false);
+    setTransferForm({
+      fromAccountId: accounts[0]?.id || 'acc-cash-main',
+      toAccountId: accounts[1]?.id || accounts[0]?.id || 'acc-bank-main',
+      amount: '',
+      date: todayIso,
+      note: '',
+    });
+    showToast(t('تم تنفيذ التحويل بين الحسابات بنجاح', 'Fund transfer completed'));
+  };
+
+  const handleSaveAccountType = async (e) => {
+    e.preventDefault();
+    if (!canManage) return showToast(t('ليس لديك صلاحية', 'No permission'), 'error');
+    if (!typeForm.name.trim()) return;
+    await ensureDefaultTypesPersisted();
+    const rec = {
+      id: editingTypeId || `at-${Date.now()}`,
+      name: typeForm.name.trim(),
+      primaryType: typeForm.primaryType || 'debit',
+      parentId: typeForm.parentId || null,
+    };
+    await saveAddonRecord('account_types', rec);
+    setTypeModal(false);
+    setEditingTypeId(null);
+    showToast(t('تم حفظ نوع الحساب بنجاح', 'Account type saved'));
+  };
+
+  const handleDeleteAccountType = async (tp) => {
+    if (!canManage) return showToast(t('ليس لديك صلاحية الحذف', 'No permission'), 'error');
+    if (tp.isSystem) return showToast(t('لا يمكن حذف التصنيف الأساسي للنظام', 'Cannot delete system type'), 'error');
+    if (!window.confirm(t(`حذف نوع الحساب "${tp.name}"؟`, `Delete "${tp.name}"?`))) return;
+    await removeAddonRecord('account_types', tp.id);
+    showToast(t('تم حذف نوع الحساب', 'Account type deleted'));
+  };
+
+  // =========================================================================
+  // 1. /account/account/{id} — دفتر الأستاذ (Account Book View)
+  // =========================================================================
+  if (mode === 'accounts-chart' && selectedLedgerAccId) {
+    const ledgerAcc = accounts.find((a) => a.id === selectedLedgerAccId);
+    if (!ledgerAcc) {
+      setSelectedLedgerAccId(null);
+    } else {
+      const accTxns = unifiedTxns
+        .filter((tx) => tx.accountId === ledgerAcc.id)
+        .filter((tx) => (!ledgerFrom || tx.date >= ledgerFrom) && (!ledgerTo || tx.date <= ledgerTo))
+        .filter((tx) => (ledgerType === 'all' ? true : ledgerType === 'debit' ? tx.debit > 0 : tx.credit > 0));
+
+      let running = 0;
+      const rowsWithBalance = accTxns.map((tx) => {
+        if (ledgerAcc.primaryType === 'credit') {
+          running += Number(tx.credit || 0) - Number(tx.debit || 0);
+        } else {
+          running += Number(tx.debit || 0) - Number(tx.credit || 0);
+        }
+        return { ...tx, runningBalance: Number(running.toFixed(2)) };
+      });
+
+      const sumDebit = rowsWithBalance.reduce((s, r) => s + Number(r.debit || 0), 0);
+      const sumCredit = rowsWithBalance.reduce((s, r) => s + Number(r.credit || 0), 0);
+
+      return (
+        <div className="space-y-4">
+          {renderAccountingNavStrip()}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setSelectedLedgerAccId(null)}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-slate-700 hover:bg-slate-50 cursor-pointer no-print"
+              >
+                <ChevronRight className="w-4 h-4" />
+                {t('العودة لقائمة الحسابات', 'Back to Accounts')}
+              </button>
+              <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-blue-600" />
+                {t('دفتر الأستاذ', 'Account Book')} — {ledgerAcc.name}
+              </h1>
+            </div>
+            <div className="flex items-center gap-2 no-print">
+              <ExcelToolbar
+                fileName={`دفتر-الأستاذ-${ledgerAcc.accountNumber}`}
+                sheetName="دفتر الأستاذ"
+                headers={['التاريخ', 'الوصف', 'طريقة الدفع', 'تفاصيل الدفع', 'ملاحظة', 'أضيفت بواسطة', 'مدين', 'دائن', 'الرصيد']}
+                rows={rowsWithBalance.map((r) => [
+                  r.date,
+                  r.description,
+                  r.paymentMethod,
+                  r.paymentDetails,
+                  r.note,
+                  r.createdBy,
+                  r.debit,
+                  r.credit,
+                  r.runningBalance,
+                ])}
+              />
+              <button
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                {t('طباعة', 'Print')}
+              </button>
+            </div>
+          </div>
+
+          {/* Account Summary Card */}
+          <div className="grid sm:grid-cols-4 gap-3">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80">
+              <div className="text-[11px] font-bold text-slate-500">{t('اسم الحساب', 'Account Name')}</div>
+              <div className="text-sm font-black text-slate-900 mt-1">{ledgerAcc.name}</div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80">
+              <div className="text-[11px] font-bold text-slate-500">{t('نوع الحساب', 'Account Type')}</div>
+              <div className="text-sm font-black text-blue-700 mt-1">
+                {ledgerAcc.parentTypeName} {ledgerAcc.subTypeName !== '—' ? `— ${ledgerAcc.subTypeName}` : ''}
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80">
+              <div className="text-[11px] font-bold text-slate-500">{t('رقم الحساب', 'Account Number')}</div>
+              <div className="text-sm font-mono font-black text-slate-800 mt-1">{ledgerAcc.accountNumber}</div>
+            </div>
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80">
+              <div className="text-[11px] font-bold text-slate-500">{t('الرصيد الحالي', 'Current Balance')}</div>
+              <div className={`text-lg font-black mt-0.5 ${ledgerAcc.balance >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                {formatMoney(ledgerAcc.balance)}
+              </div>
+            </div>
+          </div>
+
+          {/* Filter Box */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 grid sm:grid-cols-3 gap-3 no-print">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('من تاريخ', 'From Date')}</label>
+              <input type="date" value={ledgerFrom} onChange={(e) => setLedgerFrom(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('إلى تاريخ', 'To Date')}</label>
+              <input type="date" value={ledgerTo} onChange={(e) => setLedgerTo(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('نوع العملية', 'Transaction Type')}</label>
+              <select value={ledgerType} onChange={(e) => setLedgerType(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+                <option value="all">{t('كل', 'All')}</option>
+                <option value="debit">{t('مدين', 'Debit')}</option>
+                <option value="credit">{t('دائن', 'Credit')}</option>
+              </select>
+            </div>
+          </div>
+
+          {/* 10-Column Account Book Table */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="px-3 py-3 text-start">{t('تاريخ', 'Date')}</th>
+                  <th className="px-3 py-3 text-start">{t('الوصف', 'Description')}</th>
+                  <th className="px-3 py-3 text-start">{t('طريقة الدفع', 'Payment Method')}</th>
+                  <th className="px-3 py-3 text-start">{t('تفاصيل الدفع', 'Payment Details')}</th>
+                  <th className="px-3 py-3 text-start">{t('ملاحظة', 'Note')}</th>
+                  <th className="px-3 py-3 text-center">{t('أضيفت بواسطة', 'Added By')}</th>
+                  <th className="px-3 py-3 text-end">{t('مدين', 'Debit')}</th>
+                  <th className="px-3 py-3 text-end">{t('دائن', 'Credit')}</th>
+                  <th className="px-3 py-3 text-end">{t('الرصيد', 'Balance')}</th>
+                  <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rowsWithBalance.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="px-4 py-10 text-center text-slate-400 font-bold">
+                      {t('لا توجد حركات مسجلة لهذا الحساب في الفترة المحددة', 'No transactions found for this period')}
+                    </td>
+                  </tr>
+                ) : (
+                  rowsWithBalance.map((r) => (
+                    <tr key={r.id} className="hover:bg-slate-50/70">
+                      <td className="px-3 py-2.5 font-mono text-slate-600 whitespace-nowrap">{r.date}</td>
+                      <td className="px-3 py-2.5 font-bold text-slate-800">{r.description}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{r.paymentMethod}</td>
+                      <td className="px-3 py-2.5 text-slate-500">{r.paymentDetails}</td>
+                      <td className="px-3 py-2.5 text-slate-500">{r.note || '—'}</td>
+                      <td className="px-3 py-2.5 text-center text-slate-600">{r.createdBy}</td>
+                      <td className="px-3 py-2.5 text-end font-black text-emerald-700">{r.debit > 0 ? formatMoney(r.debit) : '—'}</td>
+                      <td className="px-3 py-2.5 text-end font-black text-rose-700">{r.credit > 0 ? formatMoney(r.credit) : '—'}</td>
+                      <td className="px-3 py-2.5 text-end font-black text-slate-900">{formatMoney(r.runningBalance)}</td>
+                      <td className="px-3 py-2.5 text-center no-print">
+                        {r.isManual && r.raw?.id && canManage ? (
+                          <button
+                            onClick={async () => {
+                              if (!window.confirm(t('حذف هذه الحركة اليدوية؟', 'Delete manual transaction?'))) return;
+                              await removeAddonRecord('account_txns', r.raw.id);
+                              showToast(t('تم حذف الحركة', 'Transaction deleted'));
+                            }}
+                            className="p-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title={t('حذف الحركة', 'Delete')}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              <tfoot className="bg-slate-100 font-black border-t border-slate-200">
+                <tr>
+                  <td colSpan={6} className="px-3 py-3">{t('المجموع:', 'Total:')}</td>
+                  <td className="px-3 py-3 text-end text-emerald-700">{formatMoney(sumDebit)}</td>
+                  <td className="px-3 py-3 text-end text-rose-700">{formatMoney(sumCredit)}</td>
+                  <td className="px-3 py-3 text-end text-blue-700">{formatMoney(ledgerAcc.balance)}</td>
+                  <td className="no-print" />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      );
+    }
+  }
+
+  // =========================================================================
+  // 2. /account/account — عرض قائمة الحسابات (Chart of Accounts + Account Types)
+  // =========================================================================
+  if (mode === 'accounts-chart') {
+    const filteredAccounts = accounts.filter((a) => {
+      if (statusFilter === 'active' && a.status === 'closed') return false;
+      if (statusFilter === 'closed' && a.status !== 'closed') return false;
+      if (accSearch.trim()) {
+        const q = accSearch.trim().toLowerCase();
+        return (
+          String(a.name || '').toLowerCase().includes(q) ||
+          String(a.accountNumber || '').toLowerCase().includes(q) ||
+          String(a.parentTypeName || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+    const totalBalances = filteredAccounts.reduce((s, a) => s + Number(a.balance || 0), 0);
+
+    // Organize account types as parent -> children tree
+    const parentTypes = accountTypes.filter((tp) => !tp.parentId);
+    const orderedTypes = [];
+    parentTypes.forEach((pt) => {
+      orderedTypes.push({ ...pt, isChild: false });
+      accountTypes
+        .filter((c) => c.parentId === pt.id)
+        .forEach((child) => orderedTypes.push({ ...child, isChild: true }));
+    });
+
+    return (
+      <div className="space-y-4">
+        {renderAccountingNavStrip()}
+
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-emerald-600" />
+              {t('ادارة الحسابات', 'Accounts Management')}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {t('إدارة هيكل الحسابات المالية والنقدية', 'Manage financial and cash accounts structure')}
+            </p>
+          </div>
+          <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 shadow-xs">
+            <button
+              onClick={() => setChartTab('accounts')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+                chartTab === 'accounts' ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {t('الحسابات', 'Accounts')}
+            </button>
+            <button
+              onClick={() => setChartTab('types')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+                chartTab === 'types' ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {t('انواع الحسابات (الاصول | الالتزامات)', 'Account Types (Assets | Liabilities)')}
+            </button>
+          </div>
+        </div>
+
+        {/* Unlinked Payments Alert Banner */}
+        <div
+          className={`rounded-2xl border px-4 py-2.5 text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${
+            unlinkedCount > 0
+              ? 'bg-amber-50 border-amber-200 text-amber-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>
+              {t(
+                `عدد الدفعات غير المرتبطة بأي حساب = ${unlinkedCount} دفعة`,
+                `Unlinked payments = ${unlinkedCount}`
+              )}
+            </span>
+          </div>
+          <button
+            onClick={() => onSelectTab?.('account-movements')}
+            className="px-3 py-1 rounded-lg bg-white/80 hover:bg-white border border-current/20 text-[11px] font-black cursor-pointer"
+          >
+            {t('عرض التفاصيل', 'View Details')}
+          </button>
+        </div>
+
+        {chartTab === 'accounts' ? (
+          <>
+            {/* Toolbar */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-2 no-print">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-extrabold text-slate-700 bg-slate-50"
+                >
+                  <option value="active">{t('نشيط', 'Active')}</option>
+                  <option value="closed">{t('مغلق', 'Closed')}</option>
+                  <option value="all">{t('الكل', 'All')}</option>
+                </select>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={accSearch}
+                    onChange={(e) => setAccSearch(e.target.value)}
+                    placeholder={t('بحث باسم الحساب أو الرقم...', 'Search account...')}
+                    className="ps-8 pe-3 py-2 rounded-xl border border-slate-200 text-xs w-56 outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <ExcelToolbar
+                  fileName="قائمة-الحسابات"
+                  sheetName="الحسابات"
+                  headers={['اسم الحساب', 'التصنيف', 'نوع الحساب', 'نوع الحساب الفرعي', 'رقم الحساب', 'ملاحظة', 'الرصيد', 'أضيفت بواسطة']}
+                  rows={filteredAccounts.map((a) => [
+                    a.name,
+                    a.primaryType === 'credit' ? 'دائن' : 'مدين',
+                    a.parentTypeName,
+                    a.subTypeName,
+                    a.accountNumber,
+                    a.note || '',
+                    a.balance,
+                    a.createdBy || '',
+                  ])}
+                />
+                <button
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  {t('طباعة', 'Print')}
+                </button>
+                {canManage && (
+                  <button
+                    onClick={() => {
+                      setEditingAccId(null);
+                      setAccForm({
+                        name: '',
+                        accountNumber: String(1001 + accounts.length),
+                        accountTypeId: 'at-curr-assets',
+                        openingBalance: '0',
+                        note: '',
+                      });
+                      setAccModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold shadow-sm cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {t('إضافة', 'Add')}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Exact 9-Column Accounts Table */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-3 text-start">{t('اسم', 'Name')}</th>
+                    <th className="px-3 py-3 text-start">{t('نوع الحساب', 'Account Type')}</th>
+                    <th className="px-3 py-3 text-start">{t('نوع الحساب الفرعي', 'Sub Type')}</th>
+                    <th className="px-3 py-3 text-start">{t('رقم الحساب', 'Account #')}</th>
+                    <th className="px-3 py-3 text-start">{t('ملاحظة', 'Note')}</th>
+                    <th className="px-3 py-3 text-end">{t('الرصيد', 'Balance')}</th>
+                    <th className="px-3 py-3 text-start">{t('تفاصيل الحساب', 'Details')}</th>
+                    <th className="px-3 py-3 text-center">{t('أضيفت بواسطة', 'Added By')}</th>
+                    <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredAccounts.map((acc) => (
+                    <tr key={acc.id} className="hover:bg-slate-50/70">
+                      <td className="px-3 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-extrabold text-slate-900">{acc.name}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                              acc.primaryType === 'credit'
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'bg-blue-50 text-blue-700'
+                            }`}
+                          >
+                            {acc.primaryType === 'credit' ? t('دائن', 'Credit') : t('مدين', 'Debit')}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-slate-700 font-bold">{acc.parentTypeName}</td>
+                      <td className="px-3 py-3 text-slate-500">{acc.subTypeName}</td>
+                      <td className="px-3 py-3 font-mono font-bold text-blue-600">{acc.accountNumber}</td>
+                      <td className="px-3 py-3 text-slate-500 max-w-[160px] truncate">{acc.note || '—'}</td>
+                      <td className={`px-3 py-3 text-end font-black whitespace-nowrap ${acc.balance >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {formatMoney(acc.balance)}
+                      </td>
+                      <td className="px-3 py-3 text-[11px] text-slate-500">
+                        {acc.status === 'closed' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 font-bold">{t('مغلق', 'Closed')}</span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">{t('نشيط', 'Active')}</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-center text-slate-500">{acc.createdBy || 'النظام'}</td>
+                      <td className="px-3 py-3 no-print">
+                        <div className="flex flex-wrap items-center justify-center gap-1">
+                          {canManage && (
+                            <button
+                              onClick={() => {
+                                setEditingAccId(acc.id);
+                                setAccForm({
+                                  name: acc.name,
+                                  accountNumber: acc.accountNumber,
+                                  accountTypeId: acc.accountTypeId || 'at-curr-assets',
+                                  openingBalance: String(acc.openingBalance || 0),
+                                  note: acc.note || '',
+                                });
+                                setAccModal(true);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              {t('تعديل', 'Edit')}
+                            </button>
+                          )}
+                          <button
+                            onClick={() => setSelectedLedgerAccId(acc.id)}
+                            className="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <BookOpen className="w-3 h-3" />
+                            {t('دفتر الأستاذ', 'Book')}
+                          </button>
+                          {canManage && (
+                            <>
+                              <button
+                                onClick={() => {
+                                  setDepositForm({ accountId: acc.id, amount: '', date: todayIso, note: '' });
+                                  setDepositModal(true);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <ArrowDownToLine className="w-3 h-3" />
+                                {t('إيداع افتتاحي', 'Deposit')}
+                              </button>
+                              <button
+                                onClick={() => {
+                                  const other = accounts.find((x) => x.id !== acc.id)?.id || acc.id;
+                                  setTransferForm({
+                                    fromAccountId: acc.id,
+                                    toAccountId: other,
+                                    amount: '',
+                                    date: todayIso,
+                                    note: '',
+                                  });
+                                  setTransferModal(true);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <ArrowLeftRight className="w-3 h-3" />
+                                {t('تحويل بين الحسابات', 'Transfer')}
+                              </button>
+                              <button
+                                onClick={() => handleToggleAccountStatus(acc)}
+                                className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {acc.status === 'closed' ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                                {acc.status === 'closed' ? t('فتح', 'Reopen') : t('إغلاق', 'Close')}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-slate-100 font-black border-t border-slate-200">
+                  <tr>
+                    <td colSpan={5} className="px-3 py-3">{t('المجموع:', 'Total:')}</td>
+                    <td className={`px-3 py-3 text-end ${totalBalances >= 0 ? 'text-blue-700' : 'text-rose-700'}`}>
+                      {formatMoney(totalBalances)}
+                    </td>
+                    <td colSpan={3} />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </>
+        ) : (
+          /* Tab 2: Account Types Hierarchy */
+          <div className="space-y-3">
+            <div className="flex justify-end no-print">
+              {canManage && (
+                <button
+                  onClick={() => {
+                    setEditingTypeId(null);
+                    setTypeForm({ name: '', primaryType: 'debit', parentId: '' });
+                    setTypeModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  {t('إضافة نوع حساب', 'Add Account Type')}
+                </button>
+              )}
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3 text-start">{t('اسم', 'Name')}</th>
+                    <th className="px-4 py-3 text-center">{t('تصنيف', 'Classification')}</th>
+                    <th className="px-4 py-3 text-center">{t('خيار', 'Action')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {orderedTypes.map((tp) => (
+                    <tr key={tp.id} className={tp.isChild ? 'bg-white' : 'bg-slate-50/60'}>
+                      <td className={`px-4 py-3 ${tp.isChild ? 'ps-10 text-slate-700 font-bold' : 'font-black text-slate-900'}`}>
+                        {tp.isChild ? `-- ${tp.name}` : tp.name}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${
+                            tp.primaryType === 'credit'
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-blue-50 text-blue-700'
+                          }`}
+                        >
+                          {tp.primaryType === 'credit' ? t('دائن', 'Credit') : t('مدين', 'Debit')}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <div className="inline-flex items-center gap-1.5">
+                          {canManage && (
+                            <button
+                              onClick={() => {
+                                setEditingTypeId(tp.id);
+                                setTypeForm({
+                                  name: tp.name,
+                                  primaryType: tp.primaryType,
+                                  parentId: tp.parentId || '',
+                                });
+                                setTypeModal(true);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-bold cursor-pointer"
+                            >
+                              {t('تعديل', 'Edit')}
+                            </button>
+                          )}
+                          {canManage && !tp.isSystem && (
+                            <button
+                              onClick={() => handleDeleteAccountType(tp)}
+                              className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
+                            >
+                              {t('حذف', 'Delete')}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL 1: Add / Edit Account */}
+        {accModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900">
+                  {editingAccId ? t('تعديل الحساب', 'Edit Account') : t('إضافة حساب جديد', 'Add New Account')}
+                </h3>
+                <button onClick={() => setAccModal(false)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={handleSaveAccount} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('اسم:*', 'Name:*')}</label>
+                  <input
+                    required
+                    value={accForm.name}
+                    onChange={(e) => setAccForm({ ...accForm, name: e.target.value })}
+                    placeholder={t('مثال: خزينة الفرع الثاني / بنك مصر', 'Account name')}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('رقم الحساب:*', 'Account Number:*')}</label>
+                  <input
+                    required
+                    value={accForm.accountNumber}
+                    onChange={(e) => setAccForm({ ...accForm, accountNumber: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('نوع الحساب:', 'Account Type:')}</label>
+                  <select
+                    value={accForm.accountTypeId}
+                    onChange={(e) => setAccForm({ ...accForm, accountTypeId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  >
+                    {parentTypes.map((pt) => {
+                      const children = accountTypes.filter((c) => c.parentId === pt.id);
+                      if (children.length === 0) {
+                        return (
+                          <option key={pt.id} value={pt.id}>
+                            {pt.name}
+                          </option>
+                        );
+                      }
+                      return (
+                        <optgroup key={pt.id} label={pt.name}>
+                          {children.map((ch) => (
+                            <option key={ch.id} value={ch.id}>
+                              {ch.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('الرصيد الافتتاحي:', 'Opening Balance:')}</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={accForm.openingBalance}
+                    onChange={(e) => setAccForm({ ...accForm, openingBalance: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('ملاحظة', 'Note')}</label>
+                  <textarea
+                    rows={2}
+                    value={accForm.note}
+                    onChange={(e) => setAccForm({ ...accForm, note: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setAccModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold cursor-pointer">
+                    {t('إغلاق', 'Close')}
+                  </button>
+                  <button type="submit" className="px-5 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+                    {t('حفظ', 'Save')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL 2: Opening / Direct Deposit */}
+        {depositModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900">{t('إيداع افتتاحي / نقدي', 'Account Deposit')}</h3>
+                <button onClick={() => setDepositModal(false)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+              <form onSubmit={handleSaveDeposit} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('إيداع في:', 'Deposit To:')}</label>
+                  <select
+                    value={depositForm.accountId}
+                    onChange={(e) => setDepositForm({ ...depositForm, accountId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name} ({a.accountNumber})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('مبلغ الإيداع:*', 'Amount:*')}</label>
+                  <input
+                    type="number"
+                    required
+                    min="0.01"
+                    step="0.01"
+                    value={depositForm.amount}
+                    onChange={(e) => setDepositForm({ ...depositForm, amount: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('تاريخ:*', 'Date:*')}</label>
+                  <input
+                    type="date"
+                    required
+                    value={depositForm.date}
+                    onChange={(e) => setDepositForm({ ...depositForm, date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('ملاحظة', 'Note')}</label>
+                  <textarea
+                    rows={2}
+                    value={depositForm.note}
+                    onChange={(e) => setDepositForm({ ...depositForm, note: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setDepositModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold cursor-pointer">
+                    {t('إغلاق', 'Close')}
+                  </button>
+                  <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">
+                    {t('إرسال', 'Submit')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL 3: Fund Transfer */}
+        {transferModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900">{t('تحويل بين الحسابات', 'Fund Transfer')}</h3>
+                <button onClick={() => setTransferModal(false)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+              <form onSubmit={handleSaveTransfer} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('تحويل من:*', 'Transfer From:*')}</label>
+                  <select
+                    value={transferForm.fromAccountId}
+                    onChange={(e) => setTransferForm({ ...transferForm, fromAccountId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name} ({formatMoney(a.balance)})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('تحويل إلى:*', 'Transfer To:*')}</label>
+                  <select
+                    value={transferForm.toAccountId}
+                    onChange={(e) => setTransferForm({ ...transferForm, toAccountId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name} ({formatMoney(a.balance)})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('المبلغ المدفوع:*', 'Amount:*')}</label>
+                  <input
+                    type="number"
+                    required
+                    min="0.01"
+                    step="0.01"
+                    value={transferForm.amount}
+                    onChange={(e) => setTransferForm({ ...transferForm, amount: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('تاريخ:*', 'Date:*')}</label>
+                  <input
+                    type="date"
+                    required
+                    value={transferForm.date}
+                    onChange={(e) => setTransferForm({ ...transferForm, date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('ملاحظة', 'Note')}</label>
+                  <textarea
+                    rows={2}
+                    value={transferForm.note}
+                    onChange={(e) => setTransferForm({ ...transferForm, note: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setTransferModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold cursor-pointer">
+                    {t('إغلاق', 'Close')}
+                  </button>
+                  <button type="submit" className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold cursor-pointer">
+                    {t('إرسال', 'Submit')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL 4: Add / Edit Account Type */}
+        {typeModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900">
+                  {editingTypeId ? t('تعديل نوع الحساب', 'Edit Account Type') : t('إضافة نوع الحساب', 'Add Account Type')}
+                </h3>
+                <button onClick={() => setTypeModal(false)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+              <form onSubmit={handleSaveAccountType} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('اسم:*', 'Name:*')}</label>
+                  <input
+                    required
+                    value={typeForm.name}
+                    onChange={(e) => setTypeForm({ ...typeForm, name: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('تصنيف:', 'Primary Type:')}</label>
+                  <select
+                    value={typeForm.primaryType}
+                    onChange={(e) => setTypeForm({ ...typeForm, primaryType: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  >
+                    <option value="debit">{t('مدين', 'Debit')}</option>
+                    <option value="credit">{t('دائن', 'Credit')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('نوع الحساب الرئيسي:', 'Parent Account Type:')}</label>
+                  <select
+                    value={typeForm.parentId}
+                    onChange={(e) => setTypeForm({ ...typeForm, parentId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  >
+                    <option value="">{t('— رئيسي بدون أب —', '— Top Level —')}</option>
+                    {parentTypes.map((pt) => (
+                      <option key={pt.id} value={pt.id}>{pt.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setTypeModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold cursor-pointer">
+                    {t('إغلاق', 'Close')}
+                  </button>
+                  <button type="submit" className="px-5 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+                    {t('حفظ', 'Save')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 3. /reports/profit-loss — الدخل (الربح / الخسارة) + 8 Breakdown Tabs
+  // =========================================================================
+  if (mode === 'profit-loss') {
+    const fInvoices = invoices.filter(
+      (i) =>
+        (branchFilter === 'all' || (i.branch || settings.branchName) === branchFilter) &&
+        (!dateFrom || (i.date || '') >= dateFrom) &&
+        (!dateTo || (i.date || '') <= dateTo)
+    );
+    const fPurchases = purchases.filter(
+      (p) =>
+        (branchFilter === 'all' || (p.branch || settings.branchName) === branchFilter) &&
+        (!dateFrom || (p.date || '') >= dateFrom) &&
+        (!dateTo || (p.date || '') <= dateTo)
+    );
+    const fExpenses = expenses.filter(
+      (e) =>
+        (branchFilter === 'all' || (e.branch || settings.branchName) === branchFilter) &&
+        (!dateFrom || (e.date || '') >= dateFrom) &&
+        (!dateTo || (e.date || '') <= dateTo)
+    );
+
+    const pSales = fInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
+    const pSalesDisc = fInvoices.reduce((s, i) => s + Number(i.discount || 0), 0);
+    const pSalesShip = fInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
+    const pPurch = fPurchases.reduce((s, p) => s + Number(p.total || 0), 0);
+    const pExp = fExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+
+    const prodMap = {};
+    products.forEach((p) => { prodMap[p.id] = p; });
+    let pCogs = 0;
+    fInvoices.forEach((inv) => {
+      if (Array.isArray(inv.items) && inv.items.length) {
+        inv.items.forEach((it) => {
+          const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
+          pCogs += uc * Number(it.qty || 1);
+        });
+      } else {
+        pCogs += Number(inv.total || 0) * 0.62;
+      }
+    });
+    pCogs = Math.round(pCogs * 100) / 100;
+    const pGross = pSales - pCogs;
+    const pNet = pGross - pExp + pSalesShip;
+
+    // Build 8 breakdown dimensions
+    const breakdownTabs = [
+      { id: 'products', label: 'الربح حسب الاصناف' },
+      { id: 'categories', label: 'الربح حسب المجموعات' },
+      { id: 'brands', label: 'الربح حسب الماركات' },
+      { id: 'branches', label: 'الربح حسب الفروع' },
+      { id: 'invoices', label: 'الربح حسب الفاتورة' },
+      { id: 'dates', label: 'الربح حسب التاريخ' },
+      { id: 'customers', label: 'الربح حسب العملاء' },
+      { id: 'weekdays', label: 'الربح حسب ايام الاسبوع' },
+    ];
+
+    const weekdayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const breakdownMap = {};
+    const addBreakdown = (key, amt) => {
+      const k = key || 'غير محدد';
+      breakdownMap[k] = (breakdownMap[k] || 0) + Number(amt || 0);
+    };
+
+    fInvoices.forEach((inv) => {
+      const invProfit = Array.isArray(inv.items) && inv.items.length
+        ? inv.items.reduce((s, it) => {
+            const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
+            return s + (Number(it.price || 0) - uc) * Number(it.qty || 1);
+          }, 0)
+        : Number(inv.total || 0) * 0.38;
+
+      if (plTab === 'products') {
+        (inv.items || []).forEach((it) => {
+          const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
+          addBreakdown(it.name || 'صنف', (Number(it.price || 0) - uc) * Number(it.qty || 1));
+        });
+      } else if (plTab === 'categories') {
+        (inv.items || []).forEach((it) => {
+          const cat = prodMap[it.productId]?.category || 'عام';
+          const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
+          addBreakdown(cat, (Number(it.price || 0) - uc) * Number(it.qty || 1));
+        });
+      } else if (plTab === 'brands') {
+        (inv.items || []).forEach((it) => {
+          const br = prodMap[it.productId]?.brand || 'بدون ماركة';
+          const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
+          addBreakdown(br, (Number(it.price || 0) - uc) * Number(it.qty || 1));
+        });
+      } else if (plTab === 'branches') {
+        addBreakdown(inv.branch || settings.branchName || 'الفرع الرئيسي', invProfit);
+      } else if (plTab === 'invoices') {
+        addBreakdown(`${inv.invoiceNumber || inv.id} — ${inv.customerName || 'عميل نقدي'}`, invProfit);
+      } else if (plTab === 'dates') {
+        addBreakdown(inv.date || todayIso, invProfit);
+      } else if (plTab === 'customers') {
+        addBreakdown(inv.customerName || 'عميل نقدي', invProfit);
+      } else if (plTab === 'weekdays') {
+        const d = new Date(inv.date || todayIso);
+        addBreakdown(weekdayNames[isNaN(d.getDay()) ? 0 : d.getDay()], invProfit);
+      }
+    });
+
+    const breakdownRows = Object.entries(breakdownMap)
+      .map(([label, profit]) => ({ label, profit: Number(profit.toFixed(2)) }))
+      .filter((r) => !plSearch.trim() || r.label.toLowerCase().includes(plSearch.trim().toLowerCase()))
+      .sort((a, b) => b.profit - a.profit);
+    const breakdownTotal = breakdownRows.reduce((s, r) => s + r.profit, 0);
+
+    return (
+      <div className="space-y-4">
+        {renderAccountingNavStrip()}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <TrendingUp className="w-5 h-5 text-emerald-600" />
+            {t('الدخل (الربح / الخسارة)', 'Profit & Loss Statement')}
+          </h1>
+          <div className="flex items-center gap-2 no-print">
+            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+              <option value="all">{t('كل الفروع', 'All Branches')}</option>
+              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
+            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
+            <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+              <Printer className="w-3.5 h-3.5" />
+              {t('طباعة', 'Print')}
+            </button>
+          </div>
+        </div>
+
+        {/* 2 Side-by-Side Tables */}
+        <div className="grid lg:grid-cols-2 gap-4">
+          {/* Table 1: Revenues & Gains */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
+            <div className="px-4 py-3 bg-emerald-50 border-b border-emerald-100 font-black text-sm text-emerald-800">
+              {t('الإيرادات والمكاسب', 'Revenues & Gains')}
+            </div>
+            <div className="divide-y divide-slate-100 text-xs">
+              {[
+                ['اجمالي المبيعات: (السعر, الخصم)', pSales],
+                ['رسوم شحن وتوصيل المبيعات:', pSalesShip],
+                ['رسوم بيعية مضافة:', 0],
+                ['إجمالي المخزون المسترد:', 0],
+                ['اجمالى مرجع المشتريات:', 0],
+                ['خصومات مشتريات مكتسبة:', 0],
+                ['فروقات تقريب السعر:', 0],
+                ['ايرادات الموديولات المضافة:', 0],
+              ].map(([lbl, val], idx) => (
+                <div key={idx} className="px-4 py-2.5 flex items-center justify-between">
+                  <span className="font-bold text-slate-700">{lbl}</span>
+                  <span className="font-black text-emerald-700">{formatMoney(val)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Table 2: Costs & Expenses */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
+            <div className="px-4 py-3 bg-rose-50 border-b border-rose-100 font-black text-sm text-rose-800">
+              {t('التكاليف والمصروفات', 'Costs & Expenses')}
+            </div>
+            <div className="divide-y divide-slate-100 text-xs">
+              {[
+                ['إجمالي المشتريات: (السعر, الخصم)', pPurch],
+                ['رسوم شحن وتوصيل المشتريات:', 0],
+                ['نفقات اضافية للمشتريات:', 0],
+                ['تكاليف النقل المخزني:', 0],
+                ['اجمالى مرجع المبيعات:', 0],
+                ['خصومات مبيعات مسموح بها:', pSalesDisc],
+                ['خصومات نقاط مكافأة العملاء:', 0],
+                ['مجموع المصاريف:', pExp],
+                ['مكاسب | مخاسر عمليات الجرد:', 0],
+              ].map(([lbl, val], idx) => (
+                <div key={idx} className="px-4 py-2.5 flex items-center justify-between">
+                  <span className="font-bold text-slate-700">{lbl}</span>
+                  <span className="font-black text-rose-700">{formatMoney(val)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Summary KPIs with Explain Buttons */}
+        <div className="grid sm:grid-cols-3 gap-4">
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-bold text-slate-500">{t('تكلفة البضاعة المباعة:', 'COGS:')}</div>
+              <div className="text-xl font-black text-slate-900 mt-1">{formatMoney(pCogs)}</div>
+            </div>
+            <button onClick={() => setPlExplainModal('cogs')} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold cursor-pointer no-print">
+              <Info className="w-3.5 h-3.5 inline me-1" />
+              {t('إيضاحات المخزون', 'Stock Notes')}
+            </button>
+          </div>
+          <div className="bg-white rounded-2xl p-4 border border-blue-200 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-bold text-blue-600">{t('اجمالي الربح:', 'Gross Profit:')}</div>
+              <div className="text-xl font-black text-blue-700 mt-1">{formatMoney(pGross)}</div>
+            </div>
+            <button onClick={() => setPlExplainModal('gross')} className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-bold cursor-pointer no-print">
+              {t('عرض الإيضاح', 'Explain')}
+            </button>
+          </div>
+          <div className={`rounded-2xl p-4 border flex items-center justify-between ${pNet >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
+            <div>
+              <div className={`text-xs font-bold ${pNet >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{t('صافى الربح:', 'Net Profit:')}</div>
+              <div className={`text-xl font-black mt-1 ${pNet >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>{formatMoney(pNet)}</div>
+            </div>
+            <button onClick={() => setPlExplainModal('net')} className="px-2.5 py-1 rounded-lg bg-white text-slate-700 text-[11px] font-bold cursor-pointer no-print">
+              {t('عرض الإيضاح', 'Explain')}
+            </button>
+          </div>
+        </div>
+
+        {/* 8 Breakdown Tabs */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
+          <div className="flex flex-wrap gap-1.5 border-b border-slate-100 pb-3 no-print">
+            {breakdownTabs.map((tb) => (
+              <button
+                key={tb.id}
+                onClick={() => setPlTab(tb.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition ${
+                  plTab === tb.id ? 'gradient-brand-rtl text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {tb.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 no-print">
+            <input
+              value={plSearch}
+              onChange={(e) => setPlSearch(e.target.value)}
+              placeholder={t('بحث في الجدول...', 'Search...')}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-56 outline-none"
+            />
+            <ExcelToolbar
+              fileName={`تقرير-الربح-${plTab}`}
+              sheetName="الربح"
+              headers={['البند', 'اجمالي الربح']}
+              rows={breakdownRows.map((r) => [r.label, r.profit])}
+            />
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-600">
+                <tr>
+                  <th className="px-4 py-2.5 text-start">{breakdownTabs.find((b) => b.id === plTab)?.label}</th>
+                  <th className="px-4 py-2.5 text-end">{t('اجمالي الربح', 'Total Profit')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {breakdownRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={2} className="px-4 py-6 text-center text-slate-400 font-bold">{t('لا توجد بيانات للفترة المحددة', 'No data')}</td>
+                  </tr>
+                ) : (
+                  breakdownRows.map((r, i) => (
+                    <tr key={i} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5 font-extrabold text-slate-800">{r.label}</td>
+                      <td className={`px-4 py-2.5 text-end font-black ${r.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {formatMoney(r.profit)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              <tfoot className="bg-slate-100 font-black">
+                <tr>
+                  <td className="px-4 py-2.5">{t('المجموع:', 'Total:')}</td>
+                  <td className="px-4 py-2.5 text-end text-blue-700">{formatMoney(breakdownTotal)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        {/* Explain Popup */}
+        {plExplainModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-3">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+                <h3 className="font-black text-sm text-slate-900">{t('الإيضاح المحاسبي', 'Accounting Explanation')}</h3>
+                <button onClick={() => setPlExplainModal(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {plExplainModal === 'cogs' &&
+                  `تكلفة البضاعة المباعة (${formatMoney(pCogs)}) تُحتسب تلقائياً من سعر التكلفة لكل صنف مباع مضروباً في الكمية المباعة. قيمة المخزون الحالي بالتكلفة = ${formatMoney(metrics.stockValue)}.`}
+                {plExplainModal === 'gross' &&
+                  `إجمالي الربح = إجمالي المبيعات (${formatMoney(pSales)}) - تكلفة البضاعة المباعة (${formatMoney(pCogs)}) = ${formatMoney(pGross)}.`}
+                {plExplainModal === 'net' &&
+                  `صافي الربح = إجمالي الربح (${formatMoney(pGross)}) + رسوم الشحن (${formatMoney(pSalesShip)}) - مجموع المصاريف (${formatMoney(pExp)}) = ${formatMoney(pNet)}.`}
+              </p>
+              <button onClick={() => setPlExplainModal(null)} className="w-full py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+                {t('حسناً', 'OK')}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 4. /reports/purchase-sell — تقرير المتاجرة (Trading Report)
+  // =========================================================================
+  if (mode === 'trading-report') {
+    const fInv = invoices.filter(
+      (i) =>
+        (branchFilter === 'all' || (i.branch || settings.branchName) === branchFilter) &&
+        (!dateFrom || (i.date || '') >= dateFrom) &&
+        (!dateTo || (i.date || '') <= dateTo)
+    );
+    const fPur = purchases.filter(
+      (p) =>
+        (branchFilter === 'all' || (p.branch || settings.branchName) === branchFilter) &&
+        (!dateFrom || (p.date || '') >= dateFrom) &&
+        (!dateTo || (p.date || '') <= dateTo)
+    );
+    const sTotal = fInv.reduce((s, i) => s + Number(i.total || 0), 0);
+    const sVat = fInv.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
+    const sDue = fInv.reduce((s, i) => s + Math.max(0, Number(i.total || 0) - Number(i.paidAmount || 0)), 0);
+    const pTotal = fPur.reduce((s, p) => s + Number(p.total || 0), 0);
+    const pDue = fPur.reduce((s, p) => s + Math.max(0, Number(p.total || 0) - Number(p.paidAmount ?? p.total ?? 0)), 0);
+    const sellMinusBuy = sTotal - pTotal;
+    const netDue = sDue - pDue;
+
+    return (
+      <div className="space-y-4">
+        {renderAccountingNavStrip()}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-black text-slate-900">{t('تقرير المتاجرة', 'Trading Report (Purchase & Sale)')}</h1>
+            <p className="text-xs text-slate-500">{t('تفاصيل المشتريات والمبيعات للفترة المحددة', 'Purchase and sales summary for the selected period')}</p>
+          </div>
+          <div className="flex items-center gap-2 no-print">
+            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+              <option value="all">{t('كل الفروع', 'All Branches')}</option>
+              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
+            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
+            <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+              <Printer className="w-3.5 h-3.5" />
+              {t('طباعة', 'Print')}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
+            <div className="px-4 py-3 bg-blue-50 border-b border-blue-100 font-black text-sm text-blue-800">{t('المشتريات', 'Purchases')}</div>
+            <div className="divide-y divide-slate-100 text-xs">
+              <div className="px-4 py-3 flex justify-between"><span className="font-bold text-slate-600">{t('إجمالي المشتريات:', 'Total Purchases:')}</span><span className="font-black text-slate-900">{formatMoney(pTotal)}</span></div>
+              <div className="px-4 py-3 flex justify-between"><span className="font-bold text-slate-600">{t('المشتريات (شامل الضريبة):', 'Purchases (Incl. Tax):')}</span><span className="font-black text-slate-900">{formatMoney(pTotal)}</span></div>
+              <div className="px-4 py-3 flex justify-between"><span className="font-bold text-slate-600">{t('مرجع المشتريات (شامل الضريبة):', 'Purchase Return:')}</span><span className="font-black text-slate-500">{formatMoney(0)}</span></div>
+              <div className="px-4 py-3 flex justify-between"><span className="font-bold text-slate-600">{t('ديون الموردين:', 'Supplier Due:')}</span><span className="font-black text-rose-600">{formatMoney(pDue)}</span></div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
+            <div className="px-4 py-3 bg-emerald-50 border-b border-emerald-100 font-black text-sm text-emerald-800">{t('المبيعات', 'Sales')}</div>
+            <div className="divide-y divide-slate-100 text-xs">
+              <div className="px-4 py-3 flex justify-between"><span className="font-bold text-slate-600">{t('اجمالي المبيعات:', 'Total Sales:')}</span><span className="font-black text-slate-900">{formatMoney(sTotal - sVat)}</span></div>
+              <div className="px-4 py-3 flex justify-between"><span className="font-bold text-slate-600">{t('المبيعات (شامل الضريبة):', 'Sales (Incl. Tax):')}</span><span className="font-black text-emerald-700">{formatMoney(sTotal)}</span></div>
+              <div className="px-4 py-3 flex justify-between"><span className="font-bold text-slate-600">{t('مرجع المبيعات (شامل الضريبة):', 'Sales Return:')}</span><span className="font-black text-slate-500">{formatMoney(0)}</span></div>
+              <div className="px-4 py-3 flex justify-between"><span className="font-bold text-slate-600">{t('ديون العملاء:', 'Customer Due:')}</span><span className="font-black text-amber-600">{formatMoney(sDue)}</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-2 shadow-xs">
+          <div className="text-xs font-extrabold text-slate-500">
+            {t('شاملة ((البيع - مرجع المبيعات) - (شراء - مرجع مشتريات))', 'Overall ((Sale - Sale Return) - (Purchase - Purchase Return))')}
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4 pt-2">
+            <div className="p-4 rounded-xl bg-slate-50 flex items-center justify-between">
+              <span className="text-sm font-black text-slate-700">{t('بيع - شراء:', 'Sale - Purchase:')}</span>
+              <span className={`text-xl font-black ${sellMinusBuy >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>{formatMoney(sellMinusBuy)}</span>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-50 flex items-center justify-between">
+              <span className="text-sm font-black text-slate-700">{t('المبلغ المستحق:', 'Net Due Amount:')}</span>
+              <span className="text-xl font-black text-blue-700">{formatMoney(netDue)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 5. /account/trial-balance — ميزان المراجعة (Trial Balance)
+  // =========================================================================
+  if (mode === 'trial-balance') {
+    const tbRows = [
+      { label: 'الدائنون (الموردين)', debit: 0, credit: metrics.totalSupplierDue },
+      { label: 'ذمم دائنة أخري (موردو أصول ثابتة)', debit: 0, credit: 0 },
+      { label: 'ايراد مقدم (مدفوع مقدماً من العملاء)', debit: 0, credit: 0 },
+      { label: 'مصروفات مستحقة الدفع', debit: 0, credit: 0 },
+      { label: 'المدينون (العملاء)', debit: metrics.totalCustomerDue, credit: 0 },
+      { label: 'مخزون اخر المدة', debit: metrics.stockValue, credit: 0 },
+      { label: 'مصروف مقدم (مدفوع مقدماً للموردين)', debit: 0, credit: 0 },
+      { label: 'أصول ثابتة تراكمي (تلقائي)', debit: 0, credit: 0 },
+      { label: 'رأس المال الافتتاحي', debit: 0, credit: metrics.partnersCapital },
+      { label: 'صافى الربح', debit: metrics.netProfit < 0 ? Math.abs(metrics.netProfit) : 0, credit: metrics.netProfit >= 0 ? metrics.netProfit : 0 },
+      { label: 'أرباح | خسائر رأسمالية (بيع أصول)', debit: 0, credit: 0 },
+      ...accounts.map((a) => ({
+        label: `${a.name} (${a.accountNumber})`,
+        debit: a.primaryType === 'debit' ? Math.max(0, a.balance) : Math.max(0, -a.balance),
+        credit: a.primaryType === 'credit' ? Math.max(0, a.balance) : Math.max(0, -a.balance),
+      })),
+    ];
+
+    const sumDebit = tbRows.reduce((s, r) => s + Number(r.debit || 0), 0);
+    const sumCredit = tbRows.reduce((s, r) => s + Number(r.credit || 0), 0);
+
+    return (
+      <div className="space-y-4">
+        {renderAccountingNavStrip()}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <Scale className="w-5 h-5 text-indigo-600" />
+            {t('ميزان المراجعة', 'Trial Balance')}
+          </h1>
+          <div className="flex items-center gap-2 no-print">
+            <ExcelToolbar
+              fileName="ميزان-المراجعة"
+              sheetName="ميزان المراجعة"
+              headers={['ميزان المراجعة', 'مدين', 'دائن']}
+              rows={tbRows.map((r) => [r.label, r.debit, r.credit])}
+            />
+            <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+              <Printer className="w-3.5 h-3.5" />
+              {t('طباعة', 'Print')}
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible Filter */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center gap-3 no-print">
+          <Filter className="w-4 h-4 text-slate-400" />
+          <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold">
+            <option value="all">{t('كل الفروع', 'All Branches')}</option>
+            {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
+          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold" />
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 text-center font-black text-sm text-slate-800">
+            {settings.businessName || 'المغــــــربي كلاود'} — {t('ميزان المراجعة', 'Trial Balance')} — {dateTo}
+          </div>
+          <table className="w-full text-xs">
+            <thead className="bg-slate-100 text-slate-700">
+              <tr>
+                <th className="px-4 py-3 text-start">{t('ميزان المراجعة', 'Account / Item')}</th>
+                <th className="px-4 py-3 text-end">{t('مدين', 'Debit')}</th>
+                <th className="px-4 py-3 text-end">{t('دائن', 'Credit')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {tbRows.map((r, i) => (
+                <tr key={i} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-2.5 font-bold text-slate-800">{r.label}</td>
+                  <td className="px-4 py-2.5 text-end font-black text-emerald-700">{r.debit > 0 ? formatMoney(r.debit) : formatMoney(0)}</td>
+                  <td className="px-4 py-2.5 text-end font-black text-rose-700">{r.credit > 0 ? formatMoney(r.credit) : formatMoney(0)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="bg-slate-100 font-black border-t border-slate-200">
+              <tr>
+                <td className="px-4 py-3">{t('المجموع', 'Total')}</td>
+                <td className="px-4 py-3 text-end text-emerald-800">{formatMoney(sumDebit)}</td>
+                <td className="px-4 py-3 text-end text-rose-800">{formatMoney(sumCredit)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 6. /account/cash-flow — التدفق النقدي (Cash Flow — 9 Columns)
+  // =========================================================================
+  if (mode === 'cash-flow') {
+    const cfFiltered = unifiedTxns.filter((tx) => {
+      if (cfAccountId !== 'all' && tx.accountId !== cfAccountId) return false;
+      if (branchFilter !== 'all' && (tx.branch || settings.branchName) !== branchFilter) return false;
+      if (dateFrom && (tx.date || '') < dateFrom) return false;
+      if (dateTo && (tx.date || '') > dateTo) return false;
+      if (cfTxnType === 'debit' && tx.debit <= 0) return false;
+      if (cfTxnType === 'credit' && tx.credit <= 0) return false;
+      if (cfSearch.trim()) {
+        const q = cfSearch.trim().toLowerCase();
+        return (
+          String(tx.description || '').toLowerCase().includes(q) ||
+          String(tx.accountName || '').toLowerCase().includes(q) ||
+          String(tx.refNo || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+    const accRunning = {};
+    let totalRunning = 0;
+    const cfRows = cfFiltered.map((tx) => {
+      const delta = Number(tx.debit || 0) - Number(tx.credit || 0);
+      accRunning[tx.accountId] = (accRunning[tx.accountId] || 0) + delta;
+      totalRunning += delta;
+      return {
+        ...tx,
+        accountBalanceAfter: Number((accRunning[tx.accountId] || 0).toFixed(2)),
+        totalBalanceAfter: Number(totalRunning.toFixed(2)),
+      };
+    });
+
+    const cfDebit = cfRows.reduce((s, r) => s + Number(r.debit || 0), 0);
+    const cfCredit = cfRows.reduce((s, r) => s + Number(r.credit || 0), 0);
+
+    return (
+      <div className="space-y-4">
+        {renderAccountingNavStrip()}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <Activity className="w-5 h-5 text-blue-600" />
+            {t('التدفق النقدي', 'Cash Flow')}
+          </h1>
+          <div className="flex items-center gap-2 no-print">
+            <ExcelToolbar
+              fileName="التدفق-النقدي"
+              sheetName="التدفق النقدي"
+              headers={['تاريخ', 'الحساب المرتبط بالمبلغ', 'الوصف', 'طريقة الدفع', 'تفاصيل الدفع', 'مدين', 'دائن', 'رصيد الحساب', 'إجمالي الرصيد']}
+              rows={cfRows.map((r) => [
+                r.date,
+                r.accountName,
+                r.description,
+                r.paymentMethod,
+                r.paymentDetails,
+                r.debit,
+                r.credit,
+                r.accountBalanceAfter,
+                r.totalBalanceAfter,
+              ])}
+            />
+            <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+              <Printer className="w-3.5 h-3.5" />
+              {t('طباعة', 'Print')}
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Box */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 grid sm:grid-cols-5 gap-3 no-print">
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('الحساب المرتبط بالمبلغ:', 'Account:')}</label>
+            <select value={cfAccountId} onChange={(e) => setCfAccountId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+              <option value="all">{t('كل', 'All')}</option>
+              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('الفرع:', 'Branch:')}</label>
+            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+              <option value="all">{t('كل الفروع', 'All Branches')}</option>
+              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('من تاريخ:', 'From:')}</label>
+            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('إلى تاريخ:', 'To:')}</label>
+            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('نوع العملية:', 'Type:')}</label>
+            <select value={cfTxnType} onChange={(e) => setCfTxnType(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+              <option value="all">{t('كل', 'All')}</option>
+              <option value="debit">{t('مدين', 'Debit')}</option>
+              <option value="credit">{t('دائن', 'Credit')}</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+          <div className="p-3 border-b border-slate-100 no-print">
+            <input
+              value={cfSearch}
+              onChange={(e) => setCfSearch(e.target.value)}
+              placeholder={t('بحث بالوصف أو الحساب أو الرقم المرجعي...', 'Search cash flow...')}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-72 outline-none"
+            />
+          </div>
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th className="px-3 py-3 text-start">{t('تاريخ', 'Date')}</th>
+                <th className="px-3 py-3 text-start">{t('الحساب المرتبط بالمبلغ', 'Account')}</th>
+                <th className="px-3 py-3 text-start">{t('الوصف', 'Description')}</th>
+                <th className="px-3 py-3 text-start">{t('طريقة الدفع', 'Method')}</th>
+                <th className="px-3 py-3 text-start">{t('تفاصيل الدفع', 'Details')}</th>
+                <th className="px-3 py-3 text-end">{t('مدين', 'Debit')}</th>
+                <th className="px-3 py-3 text-end">{t('دائن', 'Credit')}</th>
+                <th className="px-3 py-3 text-end">{t('رصيد الحساب', 'Account Bal.')}</th>
+                <th className="px-3 py-3 text-end">{t('إجمالي الرصيد', 'Total Bal.')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {cfRows.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400 font-bold">{t('لا توجد تدفقات نقدية في الفترة المحددة', 'No cash flow entries')}</td>
+                </tr>
+              ) : (
+                cfRows.map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50/70">
+                    <td className="px-3 py-2.5 font-mono text-slate-600 whitespace-nowrap">{r.date}</td>
+                    <td className="px-3 py-2.5 font-extrabold text-blue-700">{r.accountName}</td>
+                    <td className="px-3 py-2.5 text-slate-800 font-bold">{r.description}</td>
+                    <td className="px-3 py-2.5 text-slate-600">{r.paymentMethod}</td>
+                    <td className="px-3 py-2.5 text-slate-500">{r.paymentDetails}</td>
+                    <td className="px-3 py-2.5 text-end font-black text-emerald-700">{r.debit > 0 ? formatMoney(r.debit) : '—'}</td>
+                    <td className="px-3 py-2.5 text-end font-black text-rose-700">{r.credit > 0 ? formatMoney(r.credit) : '—'}</td>
+                    <td className="px-3 py-2.5 text-end font-bold text-slate-700">{formatMoney(r.accountBalanceAfter)}</td>
+                    <td className="px-3 py-2.5 text-end font-black text-slate-900">{formatMoney(r.totalBalanceAfter)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            <tfoot className="bg-slate-100 font-black border-t border-slate-200">
+              <tr>
+                <td colSpan={5} className="px-3 py-3">{t('المجموع:', 'Total:')}</td>
+                <td className="px-3 py-3 text-end text-emerald-700">{formatMoney(cfDebit)}</td>
+                <td className="px-3 py-3 text-end text-rose-700">{formatMoney(cfCredit)}</td>
+                <td colSpan={2} className="px-3 py-3 text-end text-blue-700">{formatMoney(totalRunning)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 7. /account/balance-sheet — المركز المالي (Balance Sheet — 2-Column)
+  // =========================================================================
+  if (mode === 'balance-sheet') {
+    const assetAccounts = accounts.filter((a) => a.primaryType === 'debit');
+    const liabEquityAccounts = accounts.filter((a) => a.primaryType === 'credit');
+    const totalAssetAccounts = assetAccounts.reduce((s, a) => s + Number(a.balance || 0), 0);
+    const totalLiabAccounts = liabEquityAccounts.reduce((s, a) => s + Number(a.balance || 0), 0);
+
+    const totalAssets = metrics.totalCustomerDue + metrics.stockValue + totalAssetAccounts;
+    const totalLiabilitiesAndEquity =
+      metrics.totalSupplierDue +
+      metrics.totalSalesVat +
+      totalLiabAccounts +
+      metrics.partnersCapital +
+      metrics.netProfit;
+
+    return (
+      <div className="space-y-4">
+        {renderAccountingNavStrip()}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <Landmark className="w-5 h-5 text-emerald-600" />
+            {t('المركز المالي', 'Balance Sheet')}
+          </h1>
+          <div className="flex items-center gap-2 no-print">
+            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+              <option value="all">{t('كل الفروع', 'All Branches')}</option>
+              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
+            <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+              <Printer className="w-3.5 h-3.5" />
+              {t('طباعة', 'Print')}
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 text-center font-black text-sm text-slate-800">
+            {settings.businessName || 'المغــــــربي كلاود'} — {t('المركز المالي', 'Balance Sheet')} — {dateTo}
+          </div>
+
+          <div className="grid lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x lg:divide-x-reverse divide-slate-200">
+            {/* Column 1: Assets */}
+            <div className="p-4 space-y-3">
+              <h2 className="font-black text-sm text-emerald-700 border-b border-emerald-100 pb-2">{t('الأصول', 'Assets')}</h2>
+              <div className="space-y-1.5 text-xs">
+                <div className="font-black text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg">{t('أصول متداولة تراكمية (تلقائي):', 'Current Assets (Auto):')}</div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('المدينون (العملاء)', 'Customer Receivables')}</span><span className="font-black">{formatMoney(metrics.totalCustomerDue)}</span></div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('مخزون اخر المدة بعد الجرد', 'Closing Stock')}</span><span className="font-black">{formatMoney(metrics.stockValue)}</span></div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('مصروف مقدم (مدفوع مقدماً للموردين)', 'Prepaid Expenses')}</span><span className="font-black">{formatMoney(0)}</span></div>
+
+                <div className="font-black text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg mt-3">{t('حسابات أصول متداولة | ثابتة مضافة:', 'Added Asset Accounts:')}</div>
+                {assetAccounts.map((a) => (
+                  <div key={a.id} className="px-3 py-1.5 flex justify-between">
+                    <span className="text-slate-700 font-bold">{a.name} ({a.accountNumber})</span>
+                    <span className="font-black text-emerald-700">{formatMoney(a.balance)}</span>
+                  </div>
+                ))}
+
+                <div className="font-black text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg mt-3">{t('أصول ثابتة تراكمي (تلقائي):', 'Fixed Assets (Auto):')}</div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('الأصول الثابتة المسجلة', 'Registered Fixed Assets')}</span><span className="font-black">{formatMoney(0)}</span></div>
+              </div>
+              <div className="pt-3 border-t border-slate-200 flex justify-between items-center text-sm font-black text-emerald-800">
+                <span>{t('إجمالي الأصول:', 'Total Assets:')}</span>
+                <span>{formatMoney(totalAssets)}</span>
+              </div>
+            </div>
+
+            {/* Column 2: Liabilities & Equity */}
+            <div className="p-4 space-y-3">
+              <h2 className="font-black text-sm text-blue-700 border-b border-blue-100 pb-2">{t('الالتزامات وحقوق الملكية', 'Liabilities & Equity')}</h2>
+              <div className="space-y-1.5 text-xs">
+                <div className="font-black text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg">{t('التزامات متداولة تراكمية (تلقائي):', 'Current Liabilities (Auto):')}</div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('الدائنون (الموردين)', 'Supplier Payables')}</span><span className="font-black">{formatMoney(metrics.totalSupplierDue)}</span></div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('مصروفات مستحقة الدفع', 'Accrued Expenses')}</span><span className="font-black">{formatMoney(0)}</span></div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('ايراد مقدم (مدفوع مقدماً من العملاء)', 'Unearned Revenue')}</span><span className="font-black">{formatMoney(0)}</span></div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('ضريبة مستحقة (تراكمي)', 'Tax Payable')}</span><span className="font-black">{formatMoney(metrics.totalSalesVat)}</span></div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('ذمم دائنة أخري (موردو أصول ثابتة)', 'Other Payables')}</span><span className="font-black">{formatMoney(0)}</span></div>
+
+                <div className="font-black text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg mt-3">{t('حسابات التزامات | حقوق ملكية مضافة:', 'Added Liability / Equity Accounts:')}</div>
+                {liabEquityAccounts.length === 0 ? (
+                  <div className="px-3 py-1.5 text-slate-400">{t('لا توجد حسابات التزامات مضافة', 'No added liability accounts')}</div>
+                ) : (
+                  liabEquityAccounts.map((a) => (
+                    <div key={a.id} className="px-3 py-1.5 flex justify-between">
+                      <span className="text-slate-700 font-bold">{a.name} ({a.accountNumber})</span>
+                      <span className="font-black text-blue-700">{formatMoney(a.balance)}</span>
+                    </div>
+                  ))
+                )}
+
+                <div className="font-black text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg mt-3">{t('حقوق ملكية مرحلة (تلقائي):', 'Retained Equity (Auto):')}</div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('رأس المال الافتتاحي', 'Opening Capital')}</span><span className="font-black">{formatMoney(metrics.partnersCapital)}</span></div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('صافى الربح', 'Net Profit')}</span><span className={`font-black ${metrics.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>{formatMoney(metrics.netProfit)}</span></div>
+                <div className="px-3 py-1.5 flex justify-between"><span>{t('أرباح | خسائر رأسمالية (بيع أصول)', 'Capital Gains/Losses')}</span><span className="font-black">{formatMoney(0)}</span></div>
+              </div>
+              <div className="pt-3 border-t border-slate-200 flex justify-between items-center text-sm font-black text-blue-800">
+                <span>{t('إجمالي الالتزامات وحقوق الملكية:', 'Total Liabilities & Equity:')}</span>
+                <span>{formatMoney(totalLiabilitiesAndEquity)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 8. /account/payment-account-report — حركة الحسابات (Account Movements — 8 Cols)
+  // =========================================================================
+  const mvRows = unifiedTxns.filter((tx) => {
+    if (mvAccountId !== 'all' && tx.accountId !== mvAccountId) return false;
+    if (dateFrom && (tx.date || '') < dateFrom) return false;
+    if (dateTo && (tx.date || '') > dateTo) return false;
+    if (mvSearch.trim()) {
+      const q = mvSearch.trim().toLowerCase();
+      return (
+        String(tx.refNo || '').toLowerCase().includes(q) ||
+        String(tx.invoiceRef || '').toLowerCase().includes(q) ||
+        String(tx.description || '').toLowerCase().includes(q) ||
+        String(tx.accountName || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const handleSaveLinkAccount = async (e) => {
+    e.preventDefault();
+    if (!linkModalTx || !linkAccountId) return;
+    await saveAddonRecord('payment_account_links', {
+      id: linkModalTx.refKey,
+      refKey: linkModalTx.refKey,
+      accountId: linkAccountId,
+      updatedAt: todayIso,
+      updatedBy: user?.name || 'admin',
+    });
+    setLinkModalTx(null);
+    showToast(t('تم ربط الحركة بالحساب المالي بنجاح', 'Payment linked to account'));
+  };
+
+  return (
+    <div className="space-y-4">
+      {renderAccountingNavStrip()}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+          <FileSpreadsheet className="w-5 h-5 text-blue-600" />
+          {t('حركة الحسابات', 'Payment Account Report')}
+        </h1>
+        <div className="flex items-center gap-2 no-print">
+          <ExcelToolbar
+            fileName="حركة-الحسابات"
+            sheetName="حركة الحسابات"
+            headers={['تاريخ', 'رقم مرجع الدفع', 'رقم/مرجع الفاتورة', 'المبلغ المدفوع', 'نوع الدفع', 'الحساب المرتبط بالمبلغ', 'الوصف']}
+            rows={mvRows.map((r) => [
+              r.date,
+              r.refNo,
+              r.invoiceRef,
+              r.amount,
+              r.paymentMethod,
+              r.accountName,
+              r.description,
+            ])}
+          />
+          <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
+            <Printer className="w-3.5 h-3.5" />
+            {t('طباعة', 'Print')}
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible Filter */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3 no-print">
+        <button
+          onClick={() => setShowFilters((p) => !p)}
+          className="text-xs font-black text-slate-700 flex items-center gap-1.5 cursor-pointer"
+        >
+          <Filter className="w-4 h-4 text-blue-600" />
+          {t('التصفية', 'Filter')}
+        </button>
+        {showFilters && (
+          <div className="grid sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('الحساب المرتبط بالمبلغ:', 'Account:')}</label>
+              <select value={mvAccountId} onChange={(e) => setMvAccountId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+                <option value="all">{t('الكل', 'All')}</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('من تاريخ:', 'From:')}</label>
+              <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('إلى تاريخ:', 'To:')}</label>
+              <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('بحث:', 'Search:')}</label>
+              <input value={mvSearch} onChange={(e) => setMvSearch(e.target.value)} placeholder={t('رقم المرجع أو الفاتورة...', 'Ref or invoice...')} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Exact 8-Column Table */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+        <table className="w-full text-xs">
+          <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <tr>
+              <th className="px-3 py-3 text-start">{t('تاريخ', 'Date')}</th>
+              <th className="px-3 py-3 text-start">{t('رقم مرجع الدفع', 'Payment Ref')}</th>
+              <th className="px-3 py-3 text-start">{t('رقم/مرجع الفاتورة', 'Invoice Ref')}</th>
+              <th className="px-3 py-3 text-end">{t('المبلغ المدفوع', 'Amount')}</th>
+              <th className="px-3 py-3 text-start">{t('نوع الدفع', 'Payment Type')}</th>
+              <th className="px-3 py-3 text-start">{t('الحساب المرتبط بالمبلغ', 'Account')}</th>
+              <th className="px-3 py-3 text-start">{t('الوصف', 'Description')}</th>
+              <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {mvRows.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-400 font-bold">{t('لا توجد حركات مطابقة', 'No movements found')}</td>
+              </tr>
+            ) : (
+              mvRows.map((r) => (
+                <tr key={r.id} className="hover:bg-slate-50/70">
+                  <td className="px-3 py-2.5 font-mono text-slate-600 whitespace-nowrap">{r.date}</td>
+                  <td className="px-3 py-2.5 font-mono font-bold text-blue-600">{r.refNo}</td>
+                  <td className="px-3 py-2.5 font-mono text-slate-700">{r.invoiceRef}</td>
+                  <td className="px-3 py-2.5 text-end font-black text-emerald-700">{formatMoney(r.amount)}</td>
+                  <td className="px-3 py-2.5 text-slate-600">{r.paymentMethod}</td>
+                  <td className="px-3 py-2.5 font-extrabold text-slate-900">{r.accountName}</td>
+                  <td className="px-3 py-2.5 text-slate-600">{r.description}</td>
+                  <td className="px-3 py-2.5 text-center no-print">
+                    {canManage && !r.isManual ? (
+                      <button
+                        onClick={() => {
+                          setLinkModalTx(r);
+                          setLinkAccountId(r.accountId || accounts[0]?.id || 'acc-cash-main');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Link2 className="w-3 h-3" />
+                        {t('ربط بحساب', 'Link Account')}
+                      </button>
+                    ) : (
+                      <span className="text-slate-300">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Link Payment to Account Modal */}
+      {linkModalTx && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-black text-sm text-slate-900">{t('ربط الدفعة بحساب مالي', 'Link Payment to Account')}</h3>
+              <button onClick={() => setLinkModalTx(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl">
+              <div className="font-bold">{linkModalTx.description}</div>
+              <div className="mt-1 font-black text-emerald-700">{t('المبلغ:', 'Amount:')} {formatMoney(linkModalTx.amount)}</div>
+            </div>
+            <form onSubmit={handleSaveLinkAccount} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('اختر الحساب:', 'Select Account:')}</label>
+                <select value={linkAccountId} onChange={(e) => setLinkAccountId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.accountNumber})</option>)}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setLinkModalTx(null)} className="px-4 py-2 rounded-xl bg-slate-100 text-xs font-extrabold cursor-pointer">{t('إغلاق', 'Close')}</button>
+                <button type="submit" className="px-5 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">{t('حفظ الربط', 'Save Link')}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

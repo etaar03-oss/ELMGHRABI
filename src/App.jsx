@@ -31,6 +31,8 @@ import { DigitalMenuPage } from './pages/DigitalMenuPage';
 import { HrPayrollPage } from './pages/HrPayrollPage';
 import { AuditReconciliationReportPage } from './pages/AuditReconciliationReportPage';
 import { EquityPartnersPage } from './pages/EquityPartnersPage';
+import { AccountingSuitePage } from './pages/AccountingSuitePage';
+import { VouchersAndChequesPage } from './pages/VouchersAndChequesPage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
@@ -48,16 +50,21 @@ const OPS_TABS = new Set([
   'customer-groups',
 ]);
 
+const ACCOUNTING_TABS = new Set([
+  'accounts-chart',
+  'profit-loss',
+  'trading-report',
+  'trial-balance',
+  'cash-flow',
+  'balance-sheet',
+  'account-movements',
+]);
+
+const VOUCHERS_CHEQUES_TABS = new Set(['vouchers', 'cheques', 'checks']);
+
 const MANAGEMENT_TABS = new Set([
   'users',
   'sales-commission-agents',
-  'accounts-chart',
-  'profit-loss',
-  'trial-balance',
-  'balance-sheet',
-  'vouchers',
-  'cheques',
-  'checks',
   'equity-partners',
   'partners',
   'tax-report',
@@ -88,9 +95,6 @@ const EXTENDED_TABS = new Set([
   'brands',
   'price-groups',
   'types-of-service',
-  'trading-report',
-  'cash-flow',
-  'account-movements',
   'stock-report',
   'trending-products',
   'payments-report',
@@ -298,6 +302,12 @@ function AppRouter() {
     }
     if (OPS_TABS.has(activeTab)) {
       return <OperationsModulesPage mode={activeTab} onSelectTab={guardedSelectTab} />;
+    }
+    if (ACCOUNTING_TABS.has(activeTab)) {
+      return <AccountingSuitePage mode={activeTab} onSelectTab={guardedSelectTab} />;
+    }
+    if (VOUCHERS_CHEQUES_TABS.has(activeTab)) {
+      return <VouchersAndChequesPage mode={activeTab} onSelectTab={guardedSelectTab} />;
     }
     if (activeTab === 'equity-partners' || activeTab === 'partners') {
       return <EquityPartnersPage />;

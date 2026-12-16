@@ -1,0 +1,424 @@
+// Unified Live Accounting Engine for ELMGHRABI Cloud
+// Connects Chart of Accounts, Account Book, Profit & Loss, Trading Report,
+// Trial Balance, Cash Flow, Balance Sheet, Vouchers, Account Movements, Checks & Equity Partners.
+
+export const DEFAULT_ACCOUNT_TYPES = [
+  { id: 'at-assets', name: 'الأصول', primaryType: 'debit', parentId: null, isSystem: true },
+  { id: 'at-curr-assets', name: 'الأصول المتداولة', primaryType: 'debit', parentId: 'at-assets', isSystem: true },
+  { id: 'at-fixed-assets', name: 'الأصول الثابتة', primaryType: 'debit', parentId: 'at-assets', isSystem: true },
+  { id: 'at-liabilities', name: 'الالتزامات', primaryType: 'credit', parentId: null, isSystem: true },
+  { id: 'at-curr-liab', name: 'الالتزامات المتداولة', primaryType: 'credit', parentId: 'at-liabilities', isSystem: true },
+  { id: 'at-noncurr-liab', name: 'الالتزامات غير المتداولة', primaryType: 'credit', parentId: 'at-liabilities', isSystem: true },
+  { id: 'at-equity', name: 'حقوق الملكية', primaryType: 'credit', parentId: null, isSystem: true },
+];
+
+export const DEFAULT_ACCOUNTS = [
+  {
+    id: 'acc-cash-main',
+    name: 'الصندوق الرئيسي',
+    accountNumber: '1001',
+    accountTypeId: 'at-curr-assets',
+    openingBalance: 0,
+    note: 'الصندوق النقدي الرئيسي للفرع',
+    status: 'active',
+    createdBy: 'النظام',
+    createdAt: '2026-01-01',
+    isSystem: true,
+  },
+  {
+    id: 'acc-bank-main',
+    name: 'حساب البنك',
+    accountNumber: '1002',
+    accountTypeId: 'at-curr-assets',
+    openingBalance: 0,
+    note: 'حساب التحويلات والبطاقات البنكية',
+    status: 'active',
+    createdBy: 'النظام',
+    createdAt: '2026-01-01',
+    isSystem: true,
+  },
+  {
+    id: 'acc-cheques-main',
+    name: 'حساب شيكات تحت التحصيل',
+    accountNumber: '1003',
+    accountTypeId: 'at-curr-assets',
+    openingBalance: 0,
+    note: 'حساب الشيكات الواردة قيد التحصيل',
+    status: 'active',
+    createdBy: 'النظام',
+    createdAt: '2026-01-01',
+    isSystem: true,
+  },
+];
+
+export function resolveAccountTypeMeta(accountTypeId, accountTypes) {
+  const list = accountTypes?.length ? accountTypes : DEFAULT_ACCOUNT_TYPES;
+  const found = list.find((t) => t.id === accountTypeId) || list[1] || DEFAULT_ACCOUNT_TYPES[1];
+  const parent = found?.parentId ? list.find((t) => t.id === found.parentId) : null;
+  return {
+    typeId: found?.id || 'at-curr-assets',
+    parentName: parent ? parent.name : found?.name || 'الأصول',
+    subName: parent ? found.name : '—',
+    primaryType: found?.primaryType || 'debit',
+  };
+}
+
+export function guessAccountIdFromMethod(method, accounts) {
+  const m = String(method || '').toLowerCase();
+  const bankAcc = accounts.find((a) => a.id === 'acc-bank-main' || String(a.name).includes('بنك') || String(a.name).includes('محفظ'));
+  const chqAcc = accounts.find((a) => a.id === 'acc-cheques-main' || String(a.name).includes('شيك'));
+  const cashAcc = accounts.find((a) => a.id === 'acc-cash-main' || String(a.name).includes('صندوق') || String(a.name).includes('خزين')) || accounts[0];
+  if (m.includes('شيك') || m.includes('cheque') || m.includes('check')) return chqAcc?.id || cashAcc?.id || 'acc-cheques-main';
+  if (m.includes('بطاق') || m.includes('بنك') || m.includes('تحويل') || m.includes('محفظ') || m.includes('card') || m.includes('bank')) {
+    return bankAcc?.id || cashAcc?.id || 'acc-bank-main';
+  }
+  return cashAcc?.id || 'acc-cash-main';
+}
+
+export function buildAccountingSnapshot({
+  addonData = {},
+  invoices = [],
+  purchases = [],
+  expenses = [],
+  products = [],
+  contacts = [],
+  checks = [],
+  settings = {},
+}) {
+  const savedTypes = addonData.account_types || [];
+  const accountTypes = savedTypes.length > 0 ? savedTypes : DEFAULT_ACCOUNT_TYPES;
+
+  const savedAccounts = addonData.accounts || [];
+  const accounts = savedAccounts.length > 0 ? savedAccounts : DEFAULT_ACCOUNTS;
+
+  const manualTxns = addonData.account_txns || [];
+  const vouchers = addonData.vouchers || [];
+  const accountOverrides = addonData.payment_account_links || [];
+  const overrideMap = {};
+  accountOverrides.forEach((o) => {
+    if (o?.refKey && o?.accountId) overrideMap[o.refKey] = o.accountId;
+  });
+
+  const accById = {};
+  accounts.forEach((a) => {
+    accById[a.id] = a;
+  });
+
+  const getAccName = (id) => accById[id]?.name || 'غير مرتبط';
+
+  const unifiedTxns = [];
+
+  // 1. Opening balances of accounts
+  accounts.forEach((acc) => {
+    const ob = Number(acc.openingBalance || 0);
+    if (ob !== 0) {
+      const meta = resolveAccountTypeMeta(acc.accountTypeId, accountTypes);
+      unifiedTxns.push({
+        id: `ob-${acc.id}`,
+        refKey: `ob-${acc.id}`,
+        date: acc.createdAt || '2026-01-01',
+        accountId: acc.id,
+        accountName: acc.name,
+        sourceType: 'opening_balance',
+        description: `رصيد افتتاحي — ${acc.name}`,
+        paymentMethod: 'رصيد افتتاحي',
+        paymentDetails: acc.accountNumber || '—',
+        refNo: `OB-${acc.accountNumber || acc.id}`,
+        invoiceRef: '—',
+        note: acc.note || '',
+        createdBy: acc.createdBy || 'النظام',
+        debit: meta.primaryType === 'debit' ? Math.max(0, ob) : Math.max(0, -ob),
+        credit: meta.primaryType === 'credit' ? Math.max(0, ob) : Math.max(0, -ob),
+        amount: Math.abs(ob),
+        branch: settings.branchName || 'الفرع الرئيسي',
+        isManual: false,
+      });
+    }
+  });
+
+  // 2. Manual account transactions (deposits, fund transfers)
+  manualTxns.forEach((tx) => {
+    const amt = Number(tx.amount || 0);
+    if (amt <= 0) return;
+    if (tx.kind === 'deposit') {
+      unifiedTxns.push({
+        id: tx.id,
+        refKey: tx.id,
+        date: tx.date || new Date().toISOString().slice(0, 10),
+        accountId: tx.accountId,
+        accountName: getAccName(tx.accountId),
+        sourceType: 'deposit',
+        description: `إيداع افتتاحي / نقدي — ${getAccName(tx.accountId)}`,
+        paymentMethod: 'إيداع مباشر',
+        paymentDetails: tx.refNo || tx.id,
+        refNo: tx.refNo || `DEP-${String(tx.id).slice(-4)}`,
+        invoiceRef: '—',
+        note: tx.note || '',
+        createdBy: tx.createdBy || 'النظام',
+        debit: amt,
+        credit: 0,
+        amount: amt,
+        branch: tx.branch || settings.branchName || 'الفرع الرئيسي',
+        isManual: true,
+        raw: tx,
+      });
+    } else if (tx.kind === 'transfer') {
+      // Outgoing from source account (credit)
+      unifiedTxns.push({
+        id: `${tx.id}-out`,
+        refKey: `${tx.id}-out`,
+        date: tx.date || new Date().toISOString().slice(0, 10),
+        accountId: tx.fromAccountId,
+        accountName: getAccName(tx.fromAccountId),
+        sourceType: 'transfer_out',
+        description: `تحويل صادر إلى: ${getAccName(tx.toAccountId)}`,
+        paymentMethod: 'تحويل بين الحسابات',
+        paymentDetails: tx.refNo || tx.id,
+        refNo: tx.refNo || `TRF-${String(tx.id).slice(-4)}`,
+        invoiceRef: '—',
+        note: tx.note || '',
+        createdBy: tx.createdBy || 'النظام',
+        debit: 0,
+        credit: amt,
+        amount: amt,
+        branch: tx.branch || settings.branchName || 'الفرع الرئيسي',
+        isManual: true,
+        raw: tx,
+      });
+      // Incoming to destination account (debit)
+      unifiedTxns.push({
+        id: `${tx.id}-in`,
+        refKey: `${tx.id}-in`,
+        date: tx.date || new Date().toISOString().slice(0, 10),
+        accountId: tx.toAccountId,
+        accountName: getAccName(tx.toAccountId),
+        sourceType: 'transfer_in',
+        description: `تحويل وارد من: ${getAccName(tx.fromAccountId)}`,
+        paymentMethod: 'تحويل بين الحسابات',
+        paymentDetails: tx.refNo || tx.id,
+        refNo: tx.refNo || `TRF-${String(tx.id).slice(-4)}`,
+        invoiceRef: '—',
+        note: tx.note || '',
+        createdBy: tx.createdBy || 'النظام',
+        debit: amt,
+        credit: 0,
+        amount: amt,
+        branch: tx.branch || settings.branchName || 'الفرع الرئيسي',
+        isManual: true,
+        raw: tx,
+      });
+    }
+  });
+
+  // 3. Invoices (Sales collections -> Debit to cash/bank account)
+  invoices.forEach((inv) => {
+    const paid = Number(inv.paidAmount || 0);
+    if (paid <= 0) return;
+    const refKey = `inv-${inv.id}`;
+    const accountId = overrideMap[refKey] || inv.accountId || guessAccountIdFromMethod(inv.paymentMethod, accounts);
+    unifiedTxns.push({
+      id: refKey,
+      refKey,
+      date: inv.date || new Date().toISOString().slice(0, 10),
+      accountId,
+      accountName: getAccName(accountId),
+      sourceType: 'sale',
+      description: `بيع — العميل: ${inv.customerName || 'عميل نقدي'} | فاتورة: ${inv.invoiceNumber || inv.id}`,
+      paymentMethod: inv.paymentMethod || 'نقدي',
+      paymentDetails: `دفعة مبيعات (${inv.status === 'paid' ? 'مسدد' : 'جزئي'})`,
+      refNo: `SP-${inv.invoiceNumber || String(inv.id).slice(-4)}`,
+      invoiceRef: inv.invoiceNumber || inv.id,
+      note: inv.notes || '',
+      createdBy: inv.cashier || inv.createdBy || 'الكاشير',
+      debit: paid,
+      credit: 0,
+      amount: paid,
+      branch: inv.branch || settings.branchName || 'الفرع الرئيسي',
+      isManual: false,
+    });
+  });
+
+  // 4. Purchases (Supplier payments -> Credit from cash/bank account)
+  purchases.forEach((pur) => {
+    const paid = Number(pur.paidAmount ?? pur.total ?? 0);
+    if (paid <= 0) return;
+    const refKey = `pur-${pur.id}`;
+    const accountId = overrideMap[refKey] || pur.accountId || guessAccountIdFromMethod(pur.paymentMethod, accounts);
+    unifiedTxns.push({
+      id: refKey,
+      refKey,
+      date: pur.date || new Date().toISOString().slice(0, 10),
+      accountId,
+      accountName: getAccName(accountId),
+      sourceType: 'purchase',
+      description: `مشتريات — المورد: ${pur.supplierName || 'مورد'} | مرجع: ${pur.refNumber || pur.id}`,
+      paymentMethod: pur.paymentMethod || 'نقدي',
+      paymentDetails: 'دفعة مشتريات',
+      refNo: `PP-${pur.refNumber || String(pur.id).slice(-4)}`,
+      invoiceRef: pur.refNumber || pur.id,
+      note: pur.notes || '',
+      createdBy: pur.createdBy || 'المشتريات',
+      debit: 0,
+      credit: paid,
+      amount: paid,
+      branch: pur.branch || settings.branchName || 'الفرع الرئيسي',
+      isManual: false,
+    });
+  });
+
+  // 5. Expenses (-> Credit from cash/bank account)
+  expenses.forEach((exp) => {
+    const amt = Number(exp.amount || 0);
+    if (amt <= 0) return;
+    const refKey = `exp-${exp.id}`;
+    const accountId = overrideMap[refKey] || exp.accountId || guessAccountIdFromMethod(exp.paymentMethod, accounts);
+    unifiedTxns.push({
+      id: refKey,
+      refKey,
+      date: exp.date || new Date().toISOString().slice(0, 10),
+      accountId,
+      accountName: getAccName(accountId),
+      sourceType: 'expense',
+      description: `مصروف — ${exp.category || 'عام'}: ${exp.title || exp.description || ''}`,
+      paymentMethod: exp.paymentMethod || 'نقدي',
+      paymentDetails: exp.category || 'مصروف تشغيلي',
+      refNo: `EP-${String(exp.id).slice(-4)}`,
+      invoiceRef: exp.refNo || '—',
+      note: exp.notes || '',
+      createdBy: exp.createdBy || 'الإدارة',
+      debit: 0,
+      credit: amt,
+      amount: amt,
+      branch: exp.branch || settings.branchName || 'الفرع الرئيسي',
+      isManual: false,
+    });
+  });
+
+  // 6. Vouchers (Customer receipts = Debit, Supplier/Expense payments = Credit)
+  vouchers.forEach((v) => {
+    const amt = Number(v.amount || 0);
+    if (amt <= 0) return;
+    const refKey = `vch-${v.id}`;
+    const accountId = overrideMap[refKey] || v.accountId || guessAccountIdFromMethod(v.paymentMethod, accounts);
+    const isReceipt = v.kind === 'receipt';
+    unifiedTxns.push({
+      id: refKey,
+      refKey,
+      date: v.date || new Date().toISOString().slice(0, 10),
+      accountId,
+      accountName: getAccName(accountId),
+      sourceType: isReceipt ? 'voucher_receipt' : v.kind === 'supplier' ? 'voucher_supplier' : 'voucher_expense',
+      description: `${isReceipt ? 'سند قبض عميل' : v.kind === 'supplier' ? 'سند صرف مورد' : 'سند صرف مصروف'} — ${v.partyName || v.beneficiary || ''}`,
+      paymentMethod: v.paymentMethod || 'نقدي',
+      paymentDetails: v.category || (isReceipt ? 'دفعات عملاء' : 'سند صرف'),
+      refNo: v.voucherNo || v.id,
+      invoiceRef: v.invoiceRef || '—',
+      note: v.note || '',
+      createdBy: v.createdBy || 'الإدارة',
+      debit: isReceipt ? amt : 0,
+      credit: isReceipt ? 0 : amt,
+      amount: amt,
+      branch: v.branch || settings.branchName || 'الفرع الرئيسي',
+      isManual: false,
+    });
+  });
+
+  // Sort chronologically
+  unifiedTxns.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+  // Compute live balance per account
+  const balanceMap = {};
+  accounts.forEach((a) => {
+    balanceMap[a.id] = 0;
+  });
+  unifiedTxns.forEach((tx) => {
+    if (!tx.accountId) return;
+    const acc = accById[tx.accountId];
+    if (!acc) return;
+    const meta = resolveAccountTypeMeta(acc.accountTypeId, accountTypes);
+    if (meta.primaryType === 'credit') {
+      balanceMap[tx.accountId] = (balanceMap[tx.accountId] || 0) + Number(tx.credit || 0) - Number(tx.debit || 0);
+    } else {
+      balanceMap[tx.accountId] = (balanceMap[tx.accountId] || 0) + Number(tx.debit || 0) - Number(tx.credit || 0);
+    }
+  });
+
+  const enrichedAccounts = accounts.map((acc) => {
+    const meta = resolveAccountTypeMeta(acc.accountTypeId, accountTypes);
+    return {
+      ...acc,
+      parentTypeName: meta.parentName,
+      subTypeName: meta.subName,
+      primaryType: meta.primaryType,
+      balance: Number((balanceMap[acc.id] || 0).toFixed(2)),
+    };
+  });
+
+  // Aggregate core financial metrics
+  const totalSales = invoices.reduce((s, i) => s + Number(i.total || 0), 0);
+  const totalSalesDiscount = invoices.reduce((s, i) => s + Number(i.discount || 0), 0);
+  const totalSalesShipping = invoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
+  const totalSalesVat = invoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
+  const totalSalesCollected = invoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+  const totalCustomerDue = Math.max(0, totalSales - totalSalesCollected);
+
+  const totalPurchases = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
+  const totalPurchasesPaid = purchases.reduce((s, p) => s + Number(p.paidAmount ?? p.total ?? 0), 0);
+  const totalSupplierDue = Math.max(0, totalPurchases - totalPurchasesPaid);
+
+  const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const stockValue = products.reduce(
+    (s, p) => s + (Number(p.stock || 0) < 9000 ? Number(p.stock || 0) * Number(p.costPrice || 0) : 0),
+    0
+  );
+
+  // Compute COGS from actual invoice items costPrice if available, fallback 62%
+  let computedCogs = 0;
+  const prodCostMap = {};
+  products.forEach((p) => {
+    prodCostMap[p.id] = Number(p.costPrice || 0);
+  });
+  invoices.forEach((inv) => {
+    if (Array.isArray(inv.items) && inv.items.length > 0) {
+      inv.items.forEach((it) => {
+        const unitCost = Number(it.costPrice ?? prodCostMap[it.productId] ?? Number(it.price || 0) * 0.62);
+        computedCogs += unitCost * Number(it.qty || 1);
+      });
+    } else {
+      computedCogs += Number(inv.total || 0) * 0.62;
+    }
+  });
+  computedCogs = Math.round(computedCogs * 100) / 100;
+
+  const grossProfit = totalSales - computedCogs;
+  const netProfit = grossProfit - totalExpenses + totalSalesShipping;
+
+  const partnersCapital = (addonData.equity_partners || []).reduce((s, p) => s + Number(p.capital || 0), 0);
+  const unlinkedCount = unifiedTxns.filter((tx) => !tx.accountId || !accById[tx.accountId]).length;
+
+  return {
+    accountTypes,
+    accounts: enrichedAccounts,
+    unifiedTxns,
+    vouchers,
+    checks,
+    unlinkedCount,
+    metrics: {
+      totalSales,
+      totalSalesDiscount,
+      totalSalesShipping,
+      totalSalesVat,
+      totalSalesCollected,
+      totalCustomerDue,
+      totalPurchases,
+      totalPurchasesPaid,
+      totalSupplierDue,
+      totalExpenses,
+      stockValue,
+      cogs: computedCogs,
+      grossProfit,
+      netProfit,
+      partnersCapital,
+    },
+  };
+}
