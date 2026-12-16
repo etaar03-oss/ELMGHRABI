@@ -28,6 +28,7 @@ import { InstallmentsPage } from './pages/InstallmentsPage';
 import { AddonModulesPage } from './pages/AddonModulesPage';
 import { BookingsPage } from './pages/BookingsPage';
 import { DigitalMenuPage } from './pages/DigitalMenuPage';
+import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
 
 const OPS_TABS = new Set([
   'quotations',
@@ -186,9 +187,26 @@ const PAGE_TITLES = {
 };
 
 function AppRouter() {
-  const { user, authLoading, isSuperAdmin, lang, settings } = useApp();
+  const { user, authLoading, isSuperAdmin, accountLockState, logout, lang } = useApp();
   const [publicPage, setPublicPage] = useState('login');
   const [activeTab, setActiveTab] = useState('index');
+  const [blockPopup, setBlockPopup] = useState({ open: false, pageName: '' });
+
+  const guardedSelectTab = (nextTab) => {
+    if (accountLockState?.isSuspended) {
+      const entry = PAGE_TITLES[nextTab];
+      const pageName = entry ? (lang === 'ar' ? entry[0] : entry[1]) : nextTab;
+      setBlockPopup({ open: true, pageName });
+      return;
+    }
+    if (accountLockState?.isExpired && nextTab !== 'subscription') {
+      const entry = PAGE_TITLES[nextTab];
+      const pageName = entry ? (lang === 'ar' ? entry[0] : entry[1]) : nextTab;
+      setBlockPopup({ open: true, pageName });
+      return;
+    }
+    setActiveTab(nextTab);
+  };
 
   useEffect(() => {
     const key = !user ? publicPage : activeTab;
@@ -197,6 +215,13 @@ function AppRouter() {
     const brandLabel = 'المغــــــربي كلاود';
     document.title = `${pageLabel} - ${brandLabel}`;
   }, [user, publicPage, activeTab, lang]);
+
+  // If account becomes locked while on POS or another page, immediately pull out of POS
+  useEffect(() => {
+    if (user && accountLockState?.isLocked && activeTab === 'pos') {
+      setActiveTab(accountLockState.isExpired ? 'subscription' : 'index');
+    }
+  }, [user, accountLockState?.isLocked, accountLockState?.isExpired, activeTab]);
 
   const handleNavigate = (page, anchor) => {
     if (page === 'dashboard' || page === 'index') {
@@ -231,17 +256,41 @@ function AppRouter() {
     return <LoginPage onNavigate={handleNavigate} />;
   }
 
-  // Exact Cash Cloud /pos/create Full-Screen POS mode (without sidebar clutter)
-  if (activeTab === 'pos') {
-    return <PosPage onExitPos={setActiveTab} />;
+  // Exact Cash Cloud /pos/create Full-Screen POS mode (blocked if suspended or expired)
+  if (activeTab === 'pos' && !accountLockState?.isLocked) {
+    return <PosPage onExitPos={guardedSelectTab} />;
   }
 
+  const handleLockLogout = async () => {
+    setBlockPopup({ open: false, pageName: '' });
+    await logout();
+    setPublicPage('login');
+  };
+
   const renderTab = () => {
+    // Hard Lockout: Suspended blocks ALL pages; Expired blocks all pages except Subscription renewal
+    if (accountLockState?.isSuspended) {
+      return (
+        <AccountLockScreen
+          onOpenSubscription={() => setBlockPopup({ open: true, pageName: 'الاشتراك' })}
+          onLogout={handleLockLogout}
+        />
+      );
+    }
+    if (accountLockState?.isExpired && activeTab !== 'subscription') {
+      return (
+        <AccountLockScreen
+          onOpenSubscription={() => setActiveTab('subscription')}
+          onLogout={handleLockLogout}
+        />
+      );
+    }
+
     if (activeTab.startsWith('addon-')) {
       return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} />;
     }
     if (OPS_TABS.has(activeTab)) {
-      return <OperationsModulesPage mode={activeTab} onSelectTab={setActiveTab} />;
+      return <OperationsModulesPage mode={activeTab} onSelectTab={guardedSelectTab} />;
     }
     if (MANAGEMENT_TABS.has(activeTab)) {
       const normalized =
@@ -259,22 +308,22 @@ function AppRouter() {
       return <AdminFinanceModulesPage mode="pos-register" />;
     }
     if (EXTENDED_TABS.has(activeTab)) {
-      return <ExtendedReportsAndImportsPage mode={activeTab} onSelectTab={setActiveTab} />;
+      return <ExtendedReportsAndImportsPage mode={activeTab} onSelectTab={guardedSelectTab} />;
     }
 
     switch (activeTab) {
       case 'index':
-        return <HomePortalPage onSelectTab={setActiveTab} />;
+        return <HomePortalPage onSelectTab={guardedSelectTab} />;
       case 'dashboard':
-        return <DashboardPage onSelectTab={setActiveTab} />;
+        return <DashboardPage onSelectTab={guardedSelectTab} />;
       case 'pos':
         return <PosPage />;
       case 'products':
         return <ProductsPage />;
       case 'sales':
-        return <SalesPage onSelectTab={setActiveTab} />;
+        return <SalesPage onSelectTab={guardedSelectTab} />;
       case 'sales-create':
-        return <CreateInvoicePage onSelectTab={setActiveTab} />;
+        return <CreateInvoicePage onSelectTab={guardedSelectTab} />;
       case 'installments':
         return <InstallmentsPage />;
       case 'bookings':
@@ -294,17 +343,24 @@ function AppRouter() {
       case 'subscription':
         return <SubscriptionPage />;
       case 'apps':
-        return <MarketplacePage onSelectTab={setActiveTab} />;
+        return <MarketplacePage onSelectTab={guardedSelectTab} />;
       case 'superadmin':
-        return isSuperAdmin ? <SuperAdminPage /> : <HomePortalPage onSelectTab={setActiveTab} />;
+        return isSuperAdmin ? <SuperAdminPage /> : <HomePortalPage onSelectTab={guardedSelectTab} />;
       default:
-        return <HomePortalPage onSelectTab={setActiveTab} />;
+        return <HomePortalPage onSelectTab={guardedSelectTab} />;
     }
   };
 
   return (
-    <AppShell activeTab={activeTab} onSelectTab={setActiveTab} onNavigate={handleNavigate}>
+    <AppShell activeTab={activeTab} onSelectTab={guardedSelectTab} onNavigate={handleNavigate}>
       {renderTab()}
+      <AccountBlockPopupModal
+        open={blockPopup.open}
+        attemptedPageName={blockPopup.pageName}
+        onClose={() => setBlockPopup({ open: false, pageName: '' })}
+        onOpenSubscription={() => setActiveTab('subscription')}
+        onLogout={handleLockLogout}
+      />
     </AppShell>
   );
 }

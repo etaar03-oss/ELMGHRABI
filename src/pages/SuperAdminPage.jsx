@@ -41,6 +41,8 @@ export function SuperAdminPage() {
   const [announceText, setAnnounceText] = useState(globalAnnouncement || '');
   const [previewReceipt, setPreviewReceipt] = useState(null);
   const [editingTenantMods, setEditingTenantMods] = useState(null);
+  const [suspendingTenant, setSuspendingTenant] = useState(null);
+  const [suspendReasonInput, setSuspendReasonInput] = useState('');
   const [editingTutorials, setEditingTutorials] = useState(() => (tutorialVideos || []).map((v) => ({ ...v })));
 
   const activeCount = allTenants.filter((x) => x.subscription?.status === 'active').length;
@@ -235,6 +237,10 @@ export function SuperAdminPage() {
               <tbody className="divide-y divide-slate-100">
                 {filteredTenants.map((ten) => {
                   const sub = ten.subscription || {};
+                  const isTenantExpired =
+                    sub.status !== 'suspended' &&
+                    (sub.status === 'expired' ||
+                      (sub.endDate && new Date(`${sub.endDate}T23:59:59`).getTime() < Date.now()));
                   return (
                     <tr key={ten.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
@@ -259,22 +265,33 @@ export function SuperAdminPage() {
                       <td className="px-4 py-3 text-center">
                         <span
                           className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
-                            sub.status === 'active'
+                            sub.status === 'suspended'
+                              ? 'bg-rose-100 text-rose-700'
+                              : isTenantExpired
+                              ? 'bg-amber-100 text-amber-800'
+                              : sub.status === 'active'
                               ? 'bg-emerald-100 text-emerald-700'
-                              : sub.status === 'trial'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'bg-rose-100 text-rose-700'
+                              : 'bg-blue-100 text-blue-700'
                           }`}
                         >
-                          {sub.status === 'active'
+                          {sub.status === 'suspended'
+                            ? t('موقوف', 'Suspended')
+                            : isTenantExpired
+                            ? t('منتهي الصلاحية', 'Expired')
+                            : sub.status === 'active'
                             ? t('نشط', 'Active')
-                            : sub.status === 'trial'
-                            ? t('تجريبي', 'Trial')
-                            : t('موقوف', 'Suspended')}
+                            : t('تجريبي', 'Trial')}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-center font-mono font-bold text-slate-700">
-                        {sub.endDate || '—'}
+                      <td className="px-4 py-3 text-center">
+                        <input
+                          type="date"
+                          value={sub.endDate || ''}
+                          onChange={(e) =>
+                            adminUpdateTenantSubscription(ten.id, { endDate: e.target.value })
+                          }
+                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white font-mono font-bold text-slate-700 text-[11px] outline-none focus:border-blue-500"
+                        />
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
@@ -300,9 +317,13 @@ export function SuperAdminPage() {
                           </button>
                           {sub.status !== 'suspended' ? (
                             <button
-                              onClick={() =>
-                                adminUpdateTenantSubscription(ten.id, { status: 'suspended' })
-                              }
+                              onClick={() => {
+                                setSuspendingTenant(ten);
+                                setSuspendReasonInput(
+                                  sub.suspendReason ||
+                                    'تم إيقاف هذا الحساب مؤقتاً من قِبل إدارة المنصة. يرجى التواصل مع الإدارة على 01124158545 لإعادة التفعيل.'
+                                );
+                              }}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold cursor-pointer"
                             >
                               <Ban className="w-3 h-3" />
@@ -311,7 +332,10 @@ export function SuperAdminPage() {
                           ) : (
                             <button
                               onClick={() =>
-                                adminUpdateTenantSubscription(ten.id, { status: 'active' })
+                                adminUpdateTenantSubscription(ten.id, {
+                                  status: 'active',
+                                  suspendReason: '',
+                                })
                               }
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
                             >
@@ -734,6 +758,62 @@ export function SuperAdminPage() {
           </div>
         );
       })()}
+
+      {/* Suspend Tenant with Custom Reason Modal */}
+      {suspendingTenant && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-sm text-rose-700 flex items-center gap-2">
+                <Ban className="w-4 h-4" />
+                {t('إيقاف حساب منشأة:', 'Suspend Business:')} {suspendingTenant.businessName}
+              </h3>
+              <button onClick={() => setSuspendingTenant(null)} className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-slate-600 font-bold">
+              {t(
+                'سيتم إغلاق جميع صفحات التطبيق فوراً عن هذا الحساب وجميع موظفيه وستظهر لهم الرسالة التالية عند محاولة التنقل:',
+                'All app pages will be immediately locked for this business and its staff with the message below:'
+              )}
+            </p>
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">
+                {t('رسالة / سبب الإيقاف (تظهر للعميل):', 'Suspension Reason / Message:')}
+              </label>
+              <textarea
+                rows={3}
+                value={suspendReasonInput}
+                onChange={(e) => setSuspendReasonInput(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-slate-200 outline-none focus:border-rose-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setSuspendingTenant(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer"
+              >
+                {t('إلغاء', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await adminUpdateTenantSubscription(suspendingTenant.id, {
+                    status: 'suspended',
+                    suspendReason: suspendReasonInput.trim(),
+                  });
+                  setSuspendingTenant(null);
+                }}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer"
+              >
+                {t('تأكيد إيقاف الحساب فوراً', 'Confirm Immediate Suspend')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Receipt Preview Modal */}
       {previewReceipt && (

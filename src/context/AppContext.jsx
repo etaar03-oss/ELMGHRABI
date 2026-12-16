@@ -971,6 +971,30 @@ export function AppProvider({ children }) {
 
   const t = useCallback((ar, en) => (lang === 'ar' ? ar : en), [lang]);
 
+  // Real-time Account Suspension & Subscription Expiry Lock State (never locks Super Admin)
+  const subInfo = settings?.subscription || {};
+  const isSuspended = !isSuperAdmin && subInfo.status === 'suspended';
+  const isDateExpired = Boolean(
+    subInfo.endDate &&
+      !Number.isNaN(Date.parse(`${subInfo.endDate}T23:59:59`)) &&
+      new Date(`${subInfo.endDate}T23:59:59`).getTime() < Date.now()
+  );
+  const isExpired =
+    !isSuperAdmin && !isSuspended && (subInfo.status === 'expired' || isDateExpired);
+  const accountLockState = {
+    isSuspended,
+    isExpired,
+    isLocked: isSuspended || isExpired,
+    lockType: isSuspended ? 'suspended' : isExpired ? 'expired' : null,
+    suspendReason:
+      subInfo.suspendReason ||
+      (lang === 'ar'
+        ? 'تم إيقاف هذا الحساب من قِبل إدارة المنصة. يرجى التواصل مع الإدارة لإعادة التفعيل.'
+        : 'This account has been suspended by the platform administrator.'),
+    endDate: subInfo.endDate || '',
+    planName: subInfo.planName || '',
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -979,6 +1003,7 @@ export function AppProvider({ children }) {
         t,
         user,
         isSuperAdmin,
+        accountLockState,
         authMode,
         authLoading,
         isFirebaseConfigured,
