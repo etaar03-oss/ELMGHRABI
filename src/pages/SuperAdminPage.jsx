@@ -169,9 +169,11 @@ export function SuperAdminPage() {
     adminUpdateTenantSubscription(tenant.id, {
       planId: plan.id,
       planName: plan.nameAr,
-      maxBranches: plan.maxBranches,
-      maxUsers: plan.maxUsers,
-      maxPos: plan.maxPos,
+      planNameEn: plan.nameEn || plan.nameAr,
+      maxBranches: Number(plan.maxBranches || 1),
+      maxUsers: Number(plan.maxUsers || 1),
+      maxPos: Number(plan.maxPos || 1),
+      allowedModules: Array.isArray(plan.allowedModules) ? plan.allowedModules : [],
       status: 'active',
     });
   };
@@ -352,7 +354,7 @@ export function SuperAdminPage() {
               <thead className="bg-slate-50 text-slate-500">
                 <tr>
                   <th className="px-4 py-3 text-start">{t('المنشأة والمالك', 'Business & Owner')}</th>
-                  <th className="px-4 py-3 text-start">{t('الباقة الحالية', 'Plan')}</th>
+                  <th className="px-4 py-3 text-start">{t('الباقة ونظام الاشتراك', 'Plan & Billing Cycle')}</th>
                   <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
                   <th className="px-4 py-3 text-center">{t('تاريخ الانتهاء', 'Expires')}</th>
                   <th className="px-4 py-3 text-center">{t('التحكم السريع', 'Quick Actions')}</th>
@@ -374,17 +376,33 @@ export function SuperAdminPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <select
-                          value={sub.planId || 'basic'}
-                          onChange={(e) => handleChangePlan(ten, e.target.value)}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold text-xs outline-none focus:border-blue-500"
-                        >
-                          {plans.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.nameAr}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <select
+                            value={sub.planId || 'basic'}
+                            onChange={(e) => handleChangePlan(ten, e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-bold text-xs outline-none focus:border-blue-500"
+                          >
+                            {plans.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.nameAr}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={sub.billingCycle || 'monthly'}
+                            onChange={(e) =>
+                              adminUpdateTenantSubscription(ten.id, { billingCycle: e.target.value })
+                            }
+                            className={`px-2 py-1.5 rounded-lg border text-[11px] font-extrabold outline-none cursor-pointer ${
+                              sub.billingCycle === 'annual'
+                                ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                                : 'bg-blue-50 border-blue-200 text-blue-700'
+                            }`}
+                          >
+                            <option value="monthly">{t('شهري', 'Monthly')}</option>
+                            <option value="annual">{t('سنوي', 'Annual')}</option>
+                          </select>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span
@@ -554,13 +572,18 @@ export function SuperAdminPage() {
                           matchedTen?.subscription?.planName ||
                           req.currentPlanName ||
                           '—';
+                        const liveCycle = matchedTen?.subscription?.billingCycle;
                         return (
                           <tr key={req.id} className="hover:bg-slate-50/70">
                             <td className="px-4 py-3">
                               <div className="font-black text-slate-900">{req.businessName}</div>
                               <div className="text-[11px] text-slate-500">{req.email} • {req.date}</div>
                               <div className="text-[10px] font-bold text-slate-500 mt-0.5">
-                                {t('الباقة الحالية لدى العميل:', 'Live Plan:')} <span className="text-emerald-700 font-black">{liveTenantPlan}</span>
+                                {t('الباقة الحالية لدى العميل:', 'Live Plan:')}{' '}
+                                <span className="text-emerald-700 font-black">
+                                  {liveTenantPlan}
+                                  {liveCycle ? ` (${liveCycle === 'annual' ? 'سنوي' : 'شهري'})` : ''}
+                                </span>
                               </div>
                             </td>
                             <td className="px-4 py-3 font-bold text-blue-700">

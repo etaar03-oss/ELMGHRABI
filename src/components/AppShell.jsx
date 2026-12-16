@@ -781,7 +781,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               <CreditCard className="w-4 h-4" />
               <span>
                 {!isSuperAdmin && (activePlanObj?.nameAr || settings.subscription?.planName)
-                  ? `${t('باقتك:', 'Plan:')} ${activePlanObj?.nameAr || settings.subscription?.planName}`
+                  ? `${t('باقتك:', 'Plan:')} ${activePlanObj?.nameAr || settings.subscription?.planName} (${settings.subscription?.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})`
                   : t('الباقات', 'Plans')}
               </span>
             </button>

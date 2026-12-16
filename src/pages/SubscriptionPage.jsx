@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CheckCircle2,
   CreditCard,
@@ -14,6 +14,7 @@ import {
   MessageCircle,
   Wallet,
   Building2,
+  RefreshCw,
 } from 'lucide-react';
 import { CURRENCIES } from '../data/seedData';
 import { useApp } from '../context/AppContext';
@@ -51,7 +52,7 @@ const VALID_COUPONS = {
 };
 
 export function SubscriptionPage() {
-  const { settings, plans, subscriptionRequests, requestSubscriptionUpgrade, showToast, lang, t } = useApp();
+  const { settings, plans, subscriptionRequests, requestSubscriptionUpgrade, refreshPlatformConfig, showToast, lang, t } = useApp();
   const sub = settings.subscription || {};
   const activePlanObj = plans.find((p) => p.id === sub.planId);
   const currentPlanLabel = activePlanObj
@@ -59,8 +60,20 @@ export function SubscriptionPage() {
       ? activePlanObj.nameAr
       : activePlanObj.nameEn || activePlanObj.nameAr
     : sub.planName || 'Basic';
+  const currentCycleLabel =
+    sub.billingCycle === 'annual'
+      ? t('اشتراك سنوي', 'Annual')
+      : sub.billingCycle === 'monthly'
+      ? t('اشتراك شهري', 'Monthly')
+      : sub.status === 'trial'
+      ? t('فترة تجريبية', 'Trial')
+      : t('اشتراك شهري', 'Monthly');
   const latestApprovedReq = (subscriptionRequests || []).find((r) => r.status === 'approved');
   const [billingAnnual, setBillingAnnual] = useState(true);
+
+  useEffect(() => {
+    refreshPlatformConfig?.();
+  }, [refreshPlatformConfig]);
   const [currencyCode, setCurrencyCode] = useState(settings.currency || 'EGP');
 
   // Checkout view state (mirrors https://cashcl.com/subscription/{id}/pay)
@@ -705,10 +718,16 @@ export function SubscriptionPage() {
           </p>
         </div>
 
-        <div className="bg-white/15 backdrop-blur rounded-2xl px-4 py-3 text-xs space-y-1 min-w-[250px] border border-white/20">
+        <div className="bg-white/15 backdrop-blur rounded-2xl px-4 py-3 text-xs space-y-1.5 min-w-[265px] border border-white/20">
           <div className="flex items-center justify-between gap-2">
             <span className="text-blue-100">{t('الباقة الحالية:', 'Current Plan:')}</span>
             <span className="font-black text-sm">{currentPlanLabel}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-blue-100">{t('نظام الاشتراك:', 'Billing Cycle:')}</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-white text-blue-700 font-black text-[10px]">
+              {currentCycleLabel}
+            </span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-blue-100">{t('الحالة:', 'Status:')}</span>
@@ -737,9 +756,9 @@ export function SubscriptionPage() {
             <span className="font-mono font-bold">{sub.endDate || '2027-12-01'}</span>
           </div>
           <div className="pt-1 border-t border-white/15 text-[10px] text-blue-100 flex items-center justify-between">
-            <span>الفروع: {sub.maxBranches || activePlanObj?.maxBranches || 1}</span>
-            <span>المستخدمين: {sub.maxUsers || activePlanObj?.maxUsers || 1}</span>
-            <span>الكاشير: {sub.maxPos || activePlanObj?.maxPos || 1}</span>
+            <span>الفروع: {activePlanObj?.maxBranches ?? sub.maxBranches ?? 1}</span>
+            <span>المستخدمين: {activePlanObj?.maxUsers ?? sub.maxUsers ?? 1}</span>
+            <span>الكاشير: {activePlanObj?.maxPos ?? sub.maxPos ?? 1}</span>
           </div>
         </div>
       </div>
@@ -829,7 +848,17 @@ export function SubscriptionPage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={async () => {
+              await refreshPlatformConfig?.();
+              showToast(t('تم تحديث قائمة الباقات والأسعار من الخادم', 'Plans & pricing refreshed'));
+            }}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-extrabold cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            {t('تحديث الأسعار', 'Refresh Plans')}
+          </button>
           <span className="text-xs font-bold text-slate-500">{t('عرض الأسعار بعملة:', 'Currency:')}</span>
           <select
             value={currencyCode}
@@ -868,7 +897,9 @@ export function SubscriptionPage() {
                 <div className="flex items-center gap-1">
                   {isCurrentPlan && (
                     <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold">
-                      {sub.status === 'active' ? t('باقتك الحالية (مفعّلة)', 'Current Active Plan') : t('باقتك الحالية', 'Current Plan')}
+                      {sub.status === 'active'
+                        ? t(`باقتك الحالية (${sub.billingCycle === 'annual' ? 'سنوي' : 'شهري'})`, `Active (${sub.billingCycle === 'annual' ? 'Annual' : 'Monthly'})`)
+                        : t('باقتك الحالية', 'Current Plan')}
                     </span>
                   )}
                   {!isCurrentPlan && plan.popular && (

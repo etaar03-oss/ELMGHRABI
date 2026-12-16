@@ -13,6 +13,7 @@ import {
   onSnapshot,
   writeBatch,
   getDoc,
+  getDocFromServer,
   query,
   where,
 } from 'firebase/firestore';
@@ -251,9 +252,31 @@ export function AppProvider({ children }) {
     return () => unsub();
   }, []);
 
-  // Public real-time listener for platform config (live pricing plans, announcements, tutorials)
-  // Runs even before login so public website visitors always see updated Super Admin prices!
+  // Public real-time listener + server refresh for platform config (live pricing plans, announcements, tutorials)
+  // Runs even before login so public website & logged-in customers always see latest Super Admin plans!
+  const refreshPlatformConfig = useCallback(async () => {
+    if (!isFirebaseConfigured || !db) return;
+    const ref = doc(db, 'platform', 'config');
+    try {
+      const snap = await getDocFromServer(ref).catch(() => getDoc(ref));
+      if (snap?.exists()) {
+        const data = snap.data();
+        if (Array.isArray(data.plans) && data.plans.length > 0) {
+          setPlans(data.plans);
+          saveLocal('plans', data.plans);
+        }
+        if (typeof data.announcement === 'string') setGlobalAnnouncement(data.announcement);
+        if (Array.isArray(data.tutorialVideos) && data.tutorialVideos.length > 0) {
+          setTutorialVideos(data.tutorialVideos);
+        }
+      }
+    } catch {
+      // ignore offline fallback
+    }
+  }, []);
+
   useEffect(() => {
+    refreshPlatformConfig();
     if (!isFirebaseConfigured || !db) return;
     const unsub = onSnapshot(
       doc(db, 'platform', 'config'),
@@ -272,8 +295,25 @@ export function AppProvider({ children }) {
       },
       () => {}
     );
-    return () => unsub();
-  }, []);
+    const onFocus = () => refreshPlatformConfig();
+    const onStorage = (e) => {
+      if (e.key === `${LOCAL_PREFIX}plans` && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) setPlans(parsed);
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      unsub();
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [refreshPlatformConfig]);
 
   // Real-time Firestore listeners STRICTLY scoped to businesses/{activeBusinessId}
   useEffect(() => {
@@ -1222,9 +1262,66 @@ export function AppProvider({ children }) {
     // Apply immediately in state & local cache so Website & Subscription pages update right away
     setPlans(normalized);
     saveLocal('plans', normalized);
+    // Also propagate updated plan names & limits to active customer tenants subscribed to those plans
+    const planMap = new Map(normalized.map((p) => [p.id, p]));
+    setAllTenants((prev) =>
+      prev.map((ten) => {
+        const sub = ten.subscription || {};
+        const p = planMap.get(sub.planId);
+        if (!p) return ten;
+        return {
+          ...ten,
+          subscription: {
+            ...sub,
+            planName: p.nameAr,
+            planNameEn: p.nameEn || p.nameAr,
+            maxBranches: p.maxBranches,
+            maxUsers: p.maxUsers,
+            maxPos: p.maxPos,
+          },
+        };
+      })
+    );
+    if (settings.subscription?.planId && planMap.has(settings.subscription.planId)) {
+      const myPlan = planMap.get(settings.subscription.planId);
+      setSettings((prev) => ({
+        ...prev,
+        subscription: {
+          ...prev.subscription,
+          planName: myPlan.nameAr,
+          planNameEn: myPlan.nameEn || myPlan.nameAr,
+          maxBranches: myPlan.maxBranches,
+          maxUsers: myPlan.maxUsers,
+          maxPos: myPlan.maxPos,
+        },
+      }));
+    }
     if (isFirebaseConfigured && db) {
       try {
         await setDoc(doc(db, 'platform', 'config'), { plans: normalized, updatedAt: new Date().toISOString() }, { merge: true });
+        // Sync updated plan metadata onto matching registered businesses in Firestore
+        for (const ten of allTenants) {
+          const sub = ten.subscription || {};
+          const p = planMap.get(sub.planId);
+          if (p && ten.id) {
+            setDoc(
+              doc(db, 'businesses', ten.id),
+              {
+                subscription: JSON.parse(
+                  JSON.stringify({
+                    ...sub,
+                    planName: p.nameAr,
+                    planNameEn: p.nameEn || p.nameAr,
+                    maxBranches: p.maxBranches,
+                    maxUsers: p.maxUsers,
+                    maxPos: p.maxPos,
+                  })
+                ),
+              },
+              { merge: true }
+            ).catch(() => {});
+          }
+        }
       } catch (err) {
         console.error('adminSavePlans Firestore error:', err);
         showToast(
@@ -1390,6 +1487,7 @@ export function AppProvider({ children }) {
         adminRejectRequest,
         adminDeleteRequest,
         adminSavePlans,
+        refreshPlatformConfig,
         adminSaveAnnouncement,
         adminSaveTutorials,
         loadSampleData,
