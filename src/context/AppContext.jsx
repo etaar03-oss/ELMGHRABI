@@ -616,6 +616,8 @@ export function AppProvider({ children }) {
         maxPos: 1,
         enabledModules: ['pos', 'inventory', 'e-invoice'],
       },
+      entryType: 'trial_register',
+      registeredAt: new Date().toISOString(),
     };
 
     if (isFirebaseConfigured && auth && db) {
@@ -647,6 +649,8 @@ export function AppProvider({ children }) {
     setAddonData({});
     setSettings(newSettings);
     saveLocal('settings', newSettings);
+    const localTenant = { id: demoUser.uid, ...newSettings };
+    setAllTenants((prev) => [localTenant, ...prev.filter((x) => x.id !== localTenant.id)]);
     saveLocal('demo_session', demoUser);
     setUser(demoUser);
     setAuthMode('demo');

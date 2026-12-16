@@ -22,7 +22,7 @@ import {
   Edit3,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { MARKETPLACE_MODULES } from '../data/seedData';
+import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
 
 export function SuperAdminPage() {
@@ -95,6 +95,11 @@ export function SuperAdminPage() {
   const [customDays, setCustomDays] = useState('30');
   const [rejectReqModal, setRejectReqModal] = useState(null);
   const [rejectReasonInput, setRejectReasonInput] = useState('');
+  const [activateTrialModal, setActivateTrialModal] = useState(false);
+  const [activateTargetId, setActivateTargetId] = useState('');
+  const [activatePlanId, setActivatePlanId] = useState('growth');
+  const [activateCycle, setActivateCycle] = useState('monthly');
+  const [activateDays, setActivateDays] = useState('30');
 
   const updateReqMenuPos = useCallback(() => {
     const btn = reqTriggerRef.current;
@@ -180,19 +185,25 @@ export function SuperAdminPage() {
     );
   });
 
+  const isSuperAdminTenant = (ten) => {
+    const em = String(ten?.email || '').trim().toLowerCase();
+    return Boolean(ten?.isSuperAdmin || (em && SUPER_ADMIN_EMAILS.includes(em)));
+  };
+
   const isPaidActiveTenant = (ten) => {
     const sub = ten?.subscription || {};
     return sub.status === 'active' || Boolean(sub.convertedFromTrial || sub.subscribedVia);
   };
 
-  // Tab 1 strictly displays Trial / Non-subscribed accounts only
-  const trialTenants = filteredTenants.filter((ten) => !isPaidActiveTenant(ten));
+  // Tab 1 strictly displays Trial / Demo-registered customer accounts ONLY (never Super Admin, never active paid plans)
+  const trialTenants = filteredTenants.filter((ten) => !isSuperAdminTenant(ten) && !isPaidActiveTenant(ten));
+  const allTrialTenants = allTenants.filter((ten) => !isSuperAdminTenant(ten) && !isPaidActiveTenant(ten));
 
-  // Tab 2 combines all subscriptionRequests + any active paid tenants not already listed in subscriptionRequests
+  // Tab 2 combines all subscriptionRequests + any active paid customer tenants not already listed in subscriptionRequests
   const combinedRequests = React.useMemo(() => {
     const base = [...subscriptionRequests];
     allTenants.forEach((ten) => {
-      if (!isPaidActiveTenant(ten)) return;
+      if (isSuperAdminTenant(ten) || !isPaidActiveTenant(ten)) return;
       const alreadyListed = base.some(
         (r) =>
           r.tenantId === ten.id ||
@@ -480,11 +491,11 @@ export function SuperAdminPage() {
       {/* Sub-navigation Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
-          { id: 'tenants', icon: Building2, label: `${t('الحسابات التجريبية فقط', 'Trial Accounts')} (${trialTenants.length})` },
+          { id: 'tenants', icon: Building2, label: `${t('المنشآت التجريبية فقط', 'Trial Accounts Only')} (${trialTenants.length})` },
           {
             id: 'requests',
             icon: Clock,
-            label: `${t('طلبات الترقية والتفعيل والاشتراكات', 'Upgrade Requests & Active')} (${pendingReqs.length})`,
+            label: `${t('طلبات الترقية والتفعيل وتفعيل الباقات', 'Plan Activation & Upgrade Requests')} (${pendingReqs.length})`,
           },
           { id: 'plans', icon: Sliders, label: t('التحكم في الباقات والأسعار', 'Plans & Pricing') },
           { id: 'tutorials', icon: PlayCircle, label: t('فيديوهات الشرح (كيف أبدأ؟)', 'Tutorial Videos') },
@@ -511,10 +522,10 @@ export function SuperAdminPage() {
           <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-black text-sm text-slate-900">
-                {t('قائمة المنشآت التجريبية فقط والتحكم بالاشتراك', 'Trial Businesses Only — Upgrade to Move to Active Requests')}
+                {t('قائمة المنشآت التجريبية فقط والتحكم بالاشتراك', 'Trial Registered Businesses Only')}
               </h3>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                {t('تُعرض هنا الحسابات التجريبية فقط. عند ترقية الباقة أو تنشيط الاشتراك ينتقل الحساب تلقائياً إلى صفحة «طلبات الترقية والتفعيل».', 'Only trial accounts are listed here. Once activated or upgraded, the account moves automatically to Upgrade Requests & Active.')}
+                {t('تُعرض هنا فقط الحسابات التي سجّلت ودخلت بالنظام التجريبي. لتفعيل باقة ونقل الحساب للباقات المفعّلة استخدم زر «تفعيل باقة» أو انتقل لصفحة «طلبات الترقية والتفعيل».', 'Only trial-registered accounts appear here. Activating a plan moves the account to the Plan Activation & Upgrade Requests tab.')}
               </p>
             </div>
             <div className="relative w-full sm:w-72">
@@ -647,6 +658,19 @@ export function SuperAdminPage() {
                             {t('الموديولات', 'Modules')}
                           </button>
                           <button
+                            onClick={() => {
+                              setActivateTargetId(ten.id);
+                              setActivatePlanId(plans[1]?.id || plans[0]?.id || 'growth');
+                              setActivateCycle('monthly');
+                              setActivateDays('30');
+                              setActivateTrialModal(true);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg gradient-brand-rtl text-white font-extrabold cursor-pointer shadow-2xs"
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            {t('تفعيل باقة ونقل للاشتراكات', 'Activate Plan')}
+                          </button>
+                          <button
                             onClick={() => handleExtendDays(ten, 30)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold cursor-pointer"
                           >
@@ -738,14 +762,31 @@ export function SuperAdminPage() {
                   </button>
                 ))}
               </div>
-              <div className="relative min-w-[220px] flex-1 max-w-xs">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-                <input
-                  value={reqSearch}
-                  onChange={(e) => setReqSearch(e.target.value)}
-                  placeholder="بحث باسم المنشأة أو البريد أو الباقة..."
-                  className="w-full ps-8 pe-3 py-1.5 rounded-xl border border-slate-200 text-xs outline-none focus:border-blue-500"
-                />
+              <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+                {allTrialTenants.length > 0 && (
+                  <button
+                    onClick={() => {
+                      setActivateTargetId(allTrialTenants[0]?.id || '');
+                      setActivatePlanId(plans[1]?.id || plans[0]?.id || 'growth');
+                      setActivateCycle('monthly');
+                      setActivateDays('30');
+                      setActivateTrialModal(true);
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {t(`+ تفعيل باقة لحساب تجريبي (${allTrialTenants.length})`, `Activate Trial Account (${allTrialTenants.length})`)}
+                  </button>
+                )}
+                <div className="relative min-w-[200px] flex-1 max-w-xs">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={reqSearch}
+                    onChange={(e) => setReqSearch(e.target.value)}
+                    placeholder="بحث باسم المنشأة أو البريد أو الباقة..."
+                    className="w-full ps-8 pe-3 py-1.5 rounded-xl border border-slate-200 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1546,6 +1587,113 @@ export function SuperAdminPage() {
               {inspectReq.status !== 'approved' && (
                 <button onClick={async () => { await adminApproveRequest(inspectReq); setInspectReq(null); }} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"><CheckCircle2 className="w-3.5 h-3.5" />موافقة وتفعيل الآن</button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Activate Trial Customer Plan Modal (moves Trial customer into Plan Activation & Upgrade Requests tab) */}
+      {activateTrialModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-sm text-emerald-700 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                تفعيل باقة لحساب تجريبي ونقله للاشتراكات المفعّلة
+              </h3>
+              <button onClick={() => setActivateTrialModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="space-y-2.5">
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">اختر المنشأة التجريبية</label>
+                <select
+                  value={activateTargetId}
+                  onChange={(e) => setActivateTargetId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                >
+                  {allTrialTenants.map((ten) => (
+                    <option key={ten.id} value={ten.id}>
+                      {ten.businessName} ({ten.email})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">الباقة المفعّلة</label>
+                  <select
+                    value={activatePlanId}
+                    onChange={(e) => setActivatePlanId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                  >
+                    {plans.map((p) => (
+                      <option key={p.id} value={p.id}>{p.nameAr}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">نظام الاشتراك</label>
+                  <select
+                    value={activateCycle}
+                    onChange={(e) => {
+                      const c = e.target.value;
+                      setActivateCycle(c);
+                      setActivateDays(c === 'annual' ? '365' : '30');
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                  >
+                    <option value="monthly">شهري</option>
+                    <option value="annual">سنوي</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">مدة التفعيل (أيام)</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={activateDays}
+                  onChange={(e) => setActivateDays(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setActivateTrialModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">إلغاء</button>
+              <button
+                onClick={async () => {
+                  const ten = allTenants.find((tItem) => tItem.id === activateTargetId);
+                  const pObj = plans.find((p) => p.id === activatePlanId) || plans[0];
+                  if (!ten || !pObj) return;
+                  const days = Math.max(1, Number(activateDays || 30));
+                  const startDate = new Date().toISOString().slice(0, 10);
+                  const endDate = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+                  await adminUpdateTenantSubscription(ten.id, {
+                    planId: pObj.id,
+                    planName: pObj.nameAr,
+                    planNameEn: pObj.nameEn || pObj.nameAr,
+                    maxBranches: Number(pObj.maxBranches || 1),
+                    maxUsers: Number(pObj.maxUsers || 1),
+                    maxPos: Number(pObj.maxPos || 1),
+                    allowedModules: Array.isArray(pObj.allowedModules) ? pObj.allowedModules : [],
+                    status: 'active',
+                    billingCycle: activateCycle,
+                    cycleManuallySet: true,
+                    startDate,
+                    endDate,
+                    suspendReason: '',
+                    convertedFromTrial: true,
+                    subscribedVia: 'admin_panel',
+                    activatedAt: new Date().toISOString(),
+                  });
+                  setActivateTrialModal(false);
+                  setActiveSubTab('requests');
+                  setReqFilter('all');
+                }}
+                className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer"
+              >
+                اعتماد وتفعيل ونقل للاشتراكات
+              </button>
             </div>
           </div>
         </div>
