@@ -18,6 +18,8 @@ import {
   Clock,
   Ban,
   RefreshCw,
+  Mail,
+  Send,
 } from 'lucide-react';
 import { db } from '../firebase';
 
@@ -53,6 +55,23 @@ export function PublicStorefrontPage({ storeId }) {
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('track') || '' : '';
   const [trackOpen, setTrackOpen] = useState(Boolean(initialTrackParam));
   const [trackQuery, setTrackQuery] = useState(initialTrackParam);
+
+  // Store Customer Contact Messages states
+  const myMsgsKey = `elmghrabi_my_messages_${storeId}`;
+  const [myMsgs, setMyMsgs] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`elmghrabi_my_messages_${storeId}`) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [contactOpen, setContactOpen] = useState(
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('contact') === '1'
+  );
+  const [contactTab, setContactTab] = useState('send'); // 'send' | 'history'
+  const [contactForm, setContactForm] = useState({ name: '', phone: '', email: '', subject: '', message: '' });
+  const [sentMsgCard, setSentMsgCard] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -180,6 +199,47 @@ export function PublicStorefrontPage({ storeId }) {
         .map((x) => (x.id === id ? { ...x, qty: x.qty + delta } : x))
         .filter((x) => x.qty > 0)
     );
+  };
+
+  const handleSendContactMsg = (e) => {
+    e.preventDefault();
+    if (!contactForm.name.trim() || !contactForm.phone.trim() || !contactForm.subject.trim()) return;
+    const msgObj = {
+      id: `msg-${Date.now()}`,
+      name: contactForm.name.trim(),
+      phone: contactForm.phone.trim(),
+      email: contactForm.email.trim(),
+      subject: contactForm.subject.trim(),
+      message: contactForm.message.trim(),
+      date: new Date().toISOString().slice(0, 10),
+      updatedAt: new Date().toISOString(),
+      status: 'جديد',
+      replyNote: '',
+    };
+    try {
+      const qKey = `elmghrabi_incoming_messages_${storeId}`;
+      const existingQ = JSON.parse(localStorage.getItem(qKey) || '[]');
+      localStorage.setItem(qKey, JSON.stringify([msgObj, ...existingQ]));
+
+      const updatedMine = [msgObj, ...myMsgs.filter((x) => x.id !== msgObj.id)].slice(0, 20);
+      setMyMsgs(updatedMine);
+      localStorage.setItem(myMsgsKey, JSON.stringify(updatedMine));
+    } catch {
+      // ignore storage errors
+    }
+    const waDigits = String(storeData?.whatsapp || '201124158545').replace(/[^0-9]/g, '');
+    const waPhone = waDigits.startsWith('0') ? `2${waDigits}` : waDigits;
+    const waText = encodeURIComponent(
+      `📩 *رسالة تواصل من المتجر الإلكتروني*\n` +
+        `المتجر: ${storeData?.storeName || 'المتجر'}\n` +
+        `الاسم: ${msgObj.name}\n` +
+        `الجوال: ${msgObj.phone}\n` +
+        `الموضوع: ${msgObj.subject}\n` +
+        `${msgObj.message ? `الرسالة: ${msgObj.message}` : ''}`
+    );
+    const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${waText}` : `https://wa.me/?text=${waText}`;
+    setSentMsgCard({ ...msgObj, waUrl });
+    setContactForm({ name: '', phone: '', email: '', subject: '', message: '' });
   };
 
   const subtotal = cart.reduce((s, x) => s + x.price * x.qty, 0);
@@ -342,6 +402,13 @@ export function PublicStorefrontPage({ storeId }) {
 
           <div className="flex items-center gap-2 shrink-0">
             <button
+              onClick={() => setContactOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black backdrop-blur-xs cursor-pointer"
+            >
+              <Mail className="w-4 h-4" />
+              <span className="hidden sm:inline">تواصل معنا</span>
+            </button>
+            <button
               onClick={() => setTrackOpen(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black backdrop-blur-xs cursor-pointer"
             >
@@ -457,6 +524,36 @@ export function PublicStorefrontPage({ storeId }) {
             })}
           </div>
         )}
+        {/* Store Footer Contact Banner */}
+        <div className="bg-white rounded-3xl border border-slate-200/80 p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div>
+            <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+              <Mail className="w-4 h-4 text-blue-600" />
+              هل لديك استفسار أو طلب خاص؟
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              أرسل رسالة تواصل لإدارة {storeData.storeName} وسنرد عليك مباشرة داخل المتجر أو عبر الواتساب.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => { setContactTab('send'); setContactOpen(true); }}
+              className="px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <Send className="w-3.5 h-3.5" />
+              إرسال رسالة تواصل
+            </button>
+            {myMsgs.length > 0 && (
+              <button
+                onClick={() => { setContactTab('history'); setContactOpen(true); }}
+                className="px-4 py-2 rounded-xl bg-blue-50 text-blue-700 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                رسائلي السابقة ({myMsgs.length})
+              </button>
+            )}
+          </div>
+        </div>
       </main>
 
       {/* Cart & Checkout Drawer */}
@@ -748,6 +845,149 @@ export function PublicStorefrontPage({ storeId }) {
           </div>
         </div>
       )}
+      {/* Customer Contact Us & Messages Modal */}
+      {contactOpen && (() => {
+        const serverMsgs = Array.isArray(storeData.trackedMessages) ? storeData.trackedMessages : [];
+        const mergedMsgMap = new Map();
+        myMsgs.forEach((m) => mergedMsgMap.set(m.id, m));
+        serverMsgs.forEach((m) => {
+          if (mergedMsgMap.has(m.id)) mergedMsgMap.set(m.id, m);
+        });
+        const myMergedMsgs = Array.from(mergedMsgMap.values());
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-xs">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between text-white" style={{ background: `linear-gradient(135deg, ${accentCol}, ${primaryCol})` }}>
+                <div className="flex items-center gap-2">
+                  <Mail className="w-5 h-5" />
+                  <div>
+                    <h2 className="font-black text-base">تواصل مع {storeData.storeName}</h2>
+                    <p className="text-[11px] text-white/85">تصل رسالتك مباشرة إلى لوحة تحكم المتجر</p>
+                  </div>
+                </div>
+                <button onClick={() => setContactOpen(false)} className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-4 pt-3 pb-2 bg-slate-50 border-b border-slate-100 flex gap-2">
+                <button
+                  onClick={() => { setContactTab('send'); setSentMsgCard(null); }}
+                  className={`px-3.5 py-1.5 rounded-xl font-black cursor-pointer ${
+                    contactTab === 'send' ? 'gradient-brand-rtl text-white' : 'bg-white text-slate-600 border border-slate-200'
+                  }`}
+                >
+                  إرسال رسالة جديدة
+                </button>
+                <button
+                  onClick={() => setContactTab('history')}
+                  className={`px-3.5 py-1.5 rounded-xl font-black cursor-pointer ${
+                    contactTab === 'history' ? 'gradient-brand-rtl text-white' : 'bg-white text-slate-600 border border-slate-200'
+                  }`}
+                >
+                  رسائلي والردود ({myMergedMsgs.length})
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5">
+                {contactTab === 'send' ? (
+                  sentMsgCard ? (
+                    <div className="text-center py-6 space-y-3">
+                      <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 mx-auto flex items-center justify-center">
+                        <CheckCircle2 className="w-8 h-8" />
+                      </div>
+                      <h3 className="font-black text-base text-slate-900">تم إرسال رسالتك للمتجر بنجاح!</h3>
+                      <p className="text-slate-500">يمكنك متابعة رد الإدارة من تبويب «رسائلي والردود» في أي وقت.</p>
+                      <div className="flex flex-wrap justify-center gap-2 pt-2">
+                        <a
+                          href={sentMsgCard.waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1.5"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          إرسال نسخة على واتساب المتجر
+                        </a>
+                        <button
+                          onClick={() => { setSentMsgCard(null); setContactTab('history'); }}
+                          className="px-4 py-2.5 rounded-xl bg-blue-50 text-blue-700 font-extrabold cursor-pointer"
+                        >
+                          عرض رسائلي
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleSendContactMsg} className="space-y-3">
+                      <div className="grid sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block font-bold text-slate-600 mb-1">الاسم *</label>
+                          <input required placeholder="اسمك الكريم" value={contactForm.name} onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-600 mb-1">رقم الجوال *</label>
+                          <input required placeholder="01xxxxxxxxx" value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">البريد الإلكتروني (اختياري)</label>
+                        <input type="email" placeholder="name@example.com" value={contactForm.email} onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">الموضوع *</label>
+                        <input required placeholder="استفسار عن منتج / متابعة طلب / عرض سعر" value={contactForm.subject} onChange={(e) => setContactForm({ ...contactForm, subject: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {['استفسار عن منتج', 'متابعة طلب', 'طلب عرض سعر', 'شكوى أو اقتراح'].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setContactForm({ ...contactForm, subject: preset })}
+                              className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 text-[10px] font-bold cursor-pointer"
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">تفاصيل الرسالة *</label>
+                        <textarea required rows={3} placeholder="اكتب رسالتك هنا بالتفصيل..." value={contactForm.message} onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                      </div>
+                      <button type="submit" className="w-full py-3 rounded-xl gradient-brand-rtl text-white font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm">
+                        <Send className="w-4 h-4" />
+                        إرسال الرسالة لإدارة المتجر
+                      </button>
+                    </form>
+                  )
+                ) : myMergedMsgs.length === 0 ? (
+                  <div className="text-center py-10 text-slate-400 font-bold">لم تقم بإرسال رسائل تواصل لهذا المتجر بعد</div>
+                ) : (
+                  <div className="space-y-3">
+                    {myMergedMsgs.map((m) => (
+                      <div key={m.id} className="rounded-2xl border border-slate-200 p-3.5 space-y-2 bg-slate-50/60">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-slate-900">{m.subject}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            m.status === 'تم الرد' ? 'bg-emerald-100 text-emerald-700' : m.status === 'مغلق' ? 'bg-slate-200 text-slate-700' : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {m.status || 'جديد'}
+                          </span>
+                        </div>
+                        {m.message && <p className="text-slate-600">{m.message}</p>}
+                        {m.replyNote && (
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                            <b>رد المتجر:</b> {m.replyNote}
+                          </div>
+                        )}
+                        <div className="text-[10px] font-mono text-slate-400">{m.date}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

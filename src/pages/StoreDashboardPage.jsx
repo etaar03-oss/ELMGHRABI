@@ -29,6 +29,8 @@ import {
   MapPin,
   Phone,
   Ban,
+  Send,
+  Search,
 } from 'lucide-react';
 import { CURRENCIES } from '../data/seedData';
 import { useApp } from '../context/AppContext';
@@ -237,11 +239,19 @@ export function StoreDashboardPage({ onSelectTab }) {
   // Tab 8: Reviews filter
   const [revFilter, setRevFilter] = useState('all');
 
+  // Tab 9: Contact Messages states
+  const [msgSearch, setMsgSearch] = useState('');
+  const [msgFilter, setMsgFilter] = useState('all');
+  const [replyMsgModal, setReplyMsgModal] = useState(null);
+  const [replyNoteInput, setReplyNoteInput] = useState('');
+  const [newMsgModal, setNewMsgModal] = useState(false);
+  const [newMsgForm, setNewMsgForm] = useState({ name: '', phone: '', email: '', subject: '', message: '' });
+
   // Tab 10: Quick Add Customer
   const [cForm, setCForm] = useState({ name: '', phone: '', email: '', address: '' });
 
-  // Sync Storefront & Live Order Tracking to Public Firestore Doc (`publicCustomerPortals/store_${storeId}`)
-  const syncPublicStore = async (overrideCfg = cfg, overrideOrders = orders) => {
+  // Sync Storefront, Live Order Tracking & Customer Contact Replies to Public Firestore Doc (`publicCustomerPortals/store_${storeId}`)
+  const syncPublicStore = async (overrideCfg = cfg, overrideOrders = orders, overrideMsgs = contactMsgs) => {
     const hidden = new Set(overrideCfg.hiddenIds || []);
     const currObj = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
     const trackedOrders = (overrideOrders || []).slice(0, 250).map((o) => ({
@@ -263,6 +273,15 @@ export function StoreDashboardPage({ onSelectTab }) {
       invoiced: !!o.invoiced,
       invoiceNumber: o.invoiceNumber || '',
     }));
+    const trackedMessages = (overrideMsgs || []).slice(0, 150).map((m) => ({
+      id: m.id,
+      subject: m.subject || '',
+      message: m.message || '',
+      date: m.date || '',
+      status: m.status || 'جديد',
+      replyNote: m.replyNote || '',
+      updatedAt: m.updatedAt || m.date || '',
+    }));
     const payload = {
       storeId,
       storeName: overrideCfg.storeName || settings.businessName || 'متجر المغربي',
@@ -282,6 +301,7 @@ export function StoreDashboardPage({ onSelectTab }) {
       pages: storePages.filter((p) => p.active !== false),
       reviews: storeReviews.filter((r) => r.status === 'معتمد'),
       trackedOrders,
+      trackedMessages,
       updatedAt: new Date().toISOString(),
       products: (products || [])
         .filter((p) => p.active !== false && !p.notForSelling && !hidden.has(p.id))
@@ -309,7 +329,7 @@ export function StoreDashboardPage({ onSelectTab }) {
   const saveConfigAndSync = async (nextCfg) => {
     setCfg(nextCfg);
     await saveAddonRecord('store_config', { ...nextCfg, id: 'store-config-main' });
-    await syncPublicStore(nextCfg, orders);
+    await syncPublicStore(nextCfg, orders, contactMsgs);
     showToast(t('تم حفظ إعدادات المتجر ومزامنة المتجر العام بنجاح', 'Store settings saved & synced'));
   };
 
@@ -317,33 +337,57 @@ export function StoreDashboardPage({ onSelectTab }) {
     () => orders.map((o) => `${o.id}:${o.status}:${o.driver || ''}:${o.invoiced ? 1 : 0}:${o.total}:${o.updatedAt || ''}`).join('|'),
     [orders]
   );
+  const msgsTrackingSig = useMemo(
+    () => contactMsgs.map((m) => `${m.id}:${m.status}:${m.replyNote || ''}:${m.updatedAt || ''}`).join('|'),
+    [contactMsgs]
+  );
 
   useEffect(() => {
-    syncPublicStore(cfg, orders);
+    syncPublicStore(cfg, orders, contactMsgs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [products.length, ordersTrackingSig]);
+  }, [products.length, ordersTrackingSig, msgsTrackingSig]);
 
-  // Absorb incoming orders queued from PublicStorefrontPage on this device
+  // Absorb incoming orders & contact messages queued from PublicStorefrontPage
   useEffect(() => {
-    const qKey = `elmghrabi_incoming_orders_${storeId}`;
-    try {
-      const queued = JSON.parse(localStorage.getItem(qKey) || '[]');
-      if (Array.isArray(queued) && queued.length > 0) {
-        localStorage.removeItem(qKey);
-        (async () => {
-          for (const ord of queued) {
+    const qOrdersKey = `elmghrabi_incoming_orders_${storeId}`;
+    const qMsgsKey = `elmghrabi_incoming_messages_${storeId}`;
+
+    const flushIncomingQueues = async () => {
+      try {
+        const queuedOrders = JSON.parse(localStorage.getItem(qOrdersKey) || '[]');
+        if (Array.isArray(queuedOrders) && queuedOrders.length > 0) {
+          localStorage.removeItem(qOrdersKey);
+          for (const ord of queuedOrders) {
             await saveAddonRecord('store_orders', ord);
           }
-          showToast(t(`تم استقبال ${queued.length} طلب وارد جديد من المتجر الإلكتروني!`, `${queued.length} new store orders received!`));
-        })();
+          showToast(t(`تم استقبال ${queuedOrders.length} طلب وارد جديد من المتجر الإلكتروني!`, `${queuedOrders.length} new store orders received!`));
+        }
+        const queuedMsgs = JSON.parse(localStorage.getItem(qMsgsKey) || '[]');
+        if (Array.isArray(queuedMsgs) && queuedMsgs.length > 0) {
+          localStorage.removeItem(qMsgsKey);
+          for (const m of queuedMsgs) {
+            await saveAddonRecord('store_messages', m);
+          }
+          showToast(t(`تم استقبال ${queuedMsgs.length} رسالة تواصل جديدة من المتجر الإلكتروني!`, `${queuedMsgs.length} new store messages received!`));
+        }
+      } catch {
+        // ignore parse errors
       }
-    } catch {
-      // ignore parse errors
-    }
+    };
+
+    flushIncomingQueues();
+    const onStorage = (e) => {
+      if (e.key === qOrdersKey || e.key === qMsgsKey) {
+        flushIncomingQueues();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId]);
 
   const newOrdersCount = orders.filter((o) => o.status === 'تم الطلب').length;
+  const unreadMsgsCount = contactMsgs.filter((m) => (m.status || 'جديد') === 'جديد').length;
 
   const filteredOrders = orders.filter((o) => {
     if (fBranch !== 'all' && o.branch !== fBranch) return false;
@@ -551,6 +595,11 @@ export function StoreDashboardPage({ onSelectTab }) {
           >
             <tb.icon className="w-3.5 h-3.5" />
             {tb.label}
+            {tb.id === 'messages' && unreadMsgsCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-900 text-[10px] font-black">
+                {unreadMsgsCount}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -1065,36 +1114,160 @@ export function StoreDashboardPage({ onSelectTab }) {
       {/* ===================================================================== */}
       {/* TAB 9: رسائل التواصل                                                  */}
       {/* ===================================================================== */}
-      {tab === 'messages' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-              <tr>
-                <th className="px-4 py-3 text-start">الاسم</th>
-                <th className="px-4 py-3 text-start">رقم الجوال</th>
-                <th className="px-4 py-3 text-start">الموضوع</th>
-                <th className="px-4 py-3 text-start">تاريخ الإنشاء</th>
-                <th className="px-4 py-3 text-center">الحالة</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {contactMsgs.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400 font-bold">لا توجد رسائل تواصل واردة من المتجر حتى الآن</td></tr>
-              ) : (
-                contactMsgs.map((m) => (
-                  <tr key={m.id}>
-                    <td className="px-4 py-3 font-bold">{m.name}</td>
-                    <td className="px-4 py-3 font-mono">{m.phone}</td>
-                    <td className="px-4 py-3">{m.subject}</td>
-                    <td className="px-4 py-3 font-mono">{m.date}</td>
-                    <td className="px-4 py-3 text-center">{m.status}</td>
+      {tab === 'messages' && (() => {
+        const filteredMsgs = contactMsgs.filter((m) => {
+          if (msgFilter !== 'all' && (m.status || 'جديد') !== msgFilter) return false;
+          if (msgSearch.trim()) {
+            const q = msgSearch.trim().toLowerCase();
+            return (
+              String(m.name || '').toLowerCase().includes(q) ||
+              String(m.phone || '').toLowerCase().includes(q) ||
+              String(m.subject || '').toLowerCase().includes(q) ||
+              String(m.message || '').toLowerCase().includes(q)
+            );
+          }
+          return true;
+        });
+        const sendMsgWhatsApp = (m) => {
+          const cleanPhone = String(m.phone || '').replace(/[^0-9]/g, '');
+          const waPhone = cleanPhone.startsWith('0') ? `2${cleanPhone}` : cleanPhone;
+          const text = encodeURIComponent(
+            `مرحباً ${m.name || 'عميلنا العزيز'}، بخصوص رسالتك في متجر ${cfg.storeName} (${m.subject}):\n` +
+              `${m.replyNote ? m.replyNote : 'تم استلام رسالتك ويسعدنا خدمتك!'}`
+          );
+          window.open(waPhone ? `https://wa.me/${waPhone}?text=${text}` : `https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
+        };
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="bg-white rounded-2xl p-4 border border-slate-200"><div className="text-xs font-bold text-slate-500">إجمالي رسائل التواصل</div><div className="text-2xl font-black mt-1">{contactMsgs.length}</div></div>
+              <div className="bg-white rounded-2xl p-4 border border-amber-200"><div className="text-xs font-bold text-amber-700">رسائل جديدة (بانتظار الرد)</div><div className="text-2xl font-black mt-1 text-amber-700">{unreadMsgsCount}</div></div>
+              <div className="bg-white rounded-2xl p-4 border border-emerald-200"><div className="text-xs font-bold text-emerald-700">تم الرد / مغلق</div><div className="text-2xl font-black mt-1 text-emerald-700">{contactMsgs.filter((m) => m.status === 'تم الرد' || m.status === 'مغلق').length}</div></div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs text-xs">
+              <div className="flex flex-wrap items-center gap-2 flex-1">
+                <div className="relative min-w-[200px] flex-1 max-w-xs">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                  <input value={msgSearch} onChange={(e) => setMsgSearch(e.target.value)} placeholder="بحث بالاسم أو الجوال أو الموضوع..." className="w-full ps-8 pe-3 py-2 rounded-xl border border-slate-200 outline-none focus:border-blue-500" />
+                </div>
+                <select value={msgFilter} onChange={(e) => setMsgFilter(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                  <option value="all">الحالة: الكل</option>
+                  <option value="جديد">جديد</option>
+                  <option value="قيد المتابعة">قيد المتابعة</option>
+                  <option value="تم الرد">تم الرد</option>
+                  <option value="مغلق">مغلق</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => {
+                    navigator.clipboard?.writeText(`${liveStoreUrl}&contact=1`);
+                    showToast('تم نسخ رابط صفحة تواصل العملاء في المتجر');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-blue-50 text-blue-700 font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  نسخ رابط «تواصل معنا»
+                </button>
+                <button
+                  onClick={() => setNewMsgModal(true)}
+                  className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  تسجيل رسالة عميل
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3 text-start">العميل</th>
+                    <th className="px-4 py-3 text-start">رقم الجوال</th>
+                    <th className="px-4 py-3 text-start">الموضوع والرسالة</th>
+                    <th className="px-4 py-3 text-start">تاريخ الإنشاء</th>
+                    <th className="px-4 py-3 text-center">الحالة</th>
+                    <th className="px-4 py-3 text-center">إجراءات</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredMsgs.length === 0 ? (
+                    <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400 font-bold">لا توجد رسائل تواصل واردة من المتجر حتى الآن — يمكن للعملاء إرسال الرسائل من زر «تواصل معنا» في رابط المتجر العام</td></tr>
+                  ) : (
+                    filteredMsgs.map((m) => (
+                      <tr key={m.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <div className="font-black text-slate-900">{m.name}</div>
+                          {m.email && <div className="text-[11px] text-slate-400">{m.email}</div>}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-bold">{m.phone}</td>
+                        <td className="px-4 py-3 max-w-xs">
+                          <div className="font-extrabold text-blue-700">{m.subject}</div>
+                          {m.message && <div className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">{m.message}</div>}
+                          {m.replyNote && (
+                            <div className="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg mt-1 font-bold">
+                              ✓ الرد: {m.replyNote}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono">{m.date}</td>
+                        <td className="px-4 py-3 text-center">
+                          <select
+                            value={m.status || 'جديد'}
+                            onChange={async (e) => {
+                              await saveAddonRecord('store_messages', { ...m, status: e.target.value, updatedAt: new Date().toISOString() });
+                              showToast('تم تحديث حالة الرسالة');
+                            }}
+                            className={`px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold ${
+                              m.status === 'تم الرد' ? 'bg-emerald-50 text-emerald-800' : m.status === 'مغلق' ? 'bg-slate-100 text-slate-700' : 'bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            <option value="جديد">جديد</option>
+                            <option value="قيد المتابعة">قيد المتابعة</option>
+                            <option value="تم الرد">تم الرد</option>
+                            <option value="مغلق">مغلق</option>
+                          </select>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() => { setReplyMsgModal(m); setReplyNoteInput(m.replyNote || ''); }}
+                              className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Send className="w-3 h-3" />
+                              رد وحفظ
+                            </button>
+                            <button
+                              onClick={() => sendMsgWhatsApp(m)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              واتساب
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (window.confirm(`حذف رسالة ${m.name}؟`)) {
+                                  removeAddonRecord('store_messages', m.id);
+                                }
+                              }}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              title="حذف"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ===================================================================== */}
       {/* TAB 10: العملاء                                                       */}
@@ -1381,6 +1554,87 @@ export function StoreDashboardPage({ onSelectTab }) {
             </div>
             <textarea rows={3} placeholder="محتوى الصفحة..." value={pForm.content} onChange={(e) => setPForm({ ...pForm, content: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
             <button onClick={async () => { if (!pForm.title.trim()) return; await saveAddonRecord('store_pages', { id: `spg-${Date.now()}`, ...pForm, createdAt: todayIso }); setPageModal(false); showToast('تم حفظ الصفحة'); }} className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">حفظ الصفحة</button>
+          </div>
+        </div>
+      )}
+
+      {/* Reply & Add Contact Message Modals */}
+      {replyMsgModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-black text-base">الرد على رسالة — {replyMsgModal.name}</h3>
+              <button onClick={() => setReplyMsgModal(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-1">
+              <div className="font-extrabold text-blue-700">{replyMsgModal.subject}</div>
+              {replyMsgModal.message && <p className="text-slate-600">{replyMsgModal.message}</p>}
+              <div className="text-[11px] font-mono text-slate-400">{replyMsgModal.phone} • {replyMsgModal.date}</div>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">نص الرد (يظهر مباشرة للعميل في تبويب «رسائلي والردود» بالمتجر)</label>
+              <textarea rows={3} placeholder="اكتب رد المتجر للعميل هنا..." value={replyNoteInput} onChange={(e) => setReplyNoteInput(e.target.value)} className="w-full p-2.5 rounded-xl border border-slate-200 outline-none focus:border-blue-500" />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => setReplyMsgModal(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">إلغاء</button>
+              <button
+                onClick={async () => {
+                  await saveAddonRecord('store_messages', {
+                    ...replyMsgModal,
+                    replyNote: replyNoteInput.trim(),
+                    status: 'تم الرد',
+                    updatedAt: new Date().toISOString(),
+                  });
+                  setReplyMsgModal(null);
+                  showToast('تم حفظ الرد ومزامنته للعميل في المتجر');
+                }}
+                className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer"
+              >
+                حفظ الرد وتحديث الحالة
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {newMsgModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-black text-base">تسجيل رسالة تواصل مع عميل</h3>
+              <button onClick={() => setNewMsgModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newMsgForm.name.trim() || !newMsgForm.subject.trim()) return;
+                await saveAddonRecord('store_messages', {
+                  id: `msg-${Date.now()}`,
+                  name: newMsgForm.name.trim(),
+                  phone: newMsgForm.phone.trim(),
+                  email: newMsgForm.email.trim(),
+                  subject: newMsgForm.subject.trim(),
+                  message: newMsgForm.message.trim(),
+                  date: todayIso,
+                  updatedAt: new Date().toISOString(),
+                  status: 'جديد',
+                  replyNote: '',
+                });
+                setNewMsgForm({ name: '', phone: '', email: '', subject: '', message: '' });
+                setNewMsgModal(false);
+                showToast('تم حفظ رسالة التواصل');
+              }}
+              className="space-y-2.5"
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <input required placeholder="اسم العميل *" value={newMsgForm.name} onChange={(e) => setNewMsgForm({ ...newMsgForm, name: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
+                <input required placeholder="رقم الجوال *" value={newMsgForm.phone} onChange={(e) => setNewMsgForm({ ...newMsgForm, phone: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+              </div>
+              <input placeholder="البريد الإلكتروني (اختياري)" value={newMsgForm.email} onChange={(e) => setNewMsgForm({ ...newMsgForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              <input required placeholder="موضوع الرسالة *" value={newMsgForm.subject} onChange={(e) => setNewMsgForm({ ...newMsgForm, subject: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              <textarea required rows={3} placeholder="نص الرسالة أو الملاحظة *" value={newMsgForm.message} onChange={(e) => setNewMsgForm({ ...newMsgForm, message: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              <button type="submit" className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">حفظ الرسالة</button>
+            </form>
           </div>
         </div>
       )}
