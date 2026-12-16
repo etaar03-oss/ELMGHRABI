@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import {
   ShoppingBag,
@@ -23,6 +23,7 @@ import {
   Bell,
 } from 'lucide-react';
 import { db } from '../firebase';
+import { playSaveSound, playNotifySound } from '../utils/soundEffects';
 
 export function PublicStorefrontPage({ storeId }) {
   const [storeData, setStoreData] = useState(null);
@@ -101,6 +102,7 @@ export function PublicStorefrontPage({ storeId }) {
   );
   const [sentMsgCard, setSentMsgCard] = useState(null);
   const [bellOpen, setBellOpen] = useState(false);
+  const prevStoreBellRef = useRef(null);
   const seenStoreBellStorageKey = `elmghrabi_storefront_seen_bell_${storeId}`;
   const [seenStoreBellKeys, setSeenStoreBellKeys] = useState(() => {
     try {
@@ -193,6 +195,59 @@ export function PublicStorefrontPage({ storeId }) {
       window.removeEventListener('storage', handleStorage);
     };
   }, [storeId]);
+
+  // Live merged order & message bell count computed unconditionally before early returns
+  const serverTracked = useMemo(() => (Array.isArray(storeData?.trackedOrders) ? storeData.trackedOrders : []), [storeData?.trackedOrders]);
+  const mergedTrackedMap = useMemo(() => {
+    const map = new Map();
+    myOrders.forEach((o) => {
+      if (o?.orderNo) map.set(String(o.orderNo).toUpperCase(), o);
+    });
+    serverTracked.forEach((o) => {
+      if (o?.orderNo) map.set(String(o.orderNo).toUpperCase(), o);
+    });
+    return map;
+  }, [myOrders, serverTracked]);
+
+  const customerMergedMsgs = useMemo(() => {
+    const serverMsgs = Array.isArray(storeData?.trackedMessages) ? storeData.trackedMessages : [];
+    const msgMap = new Map();
+    myMsgs.forEach((m) => msgMap.set(m.id, m));
+    serverMsgs.forEach((m) => {
+      if (msgMap.has(m.id)) msgMap.set(m.id, m);
+    });
+    return Array.from(msgMap.values());
+  }, [myMsgs, storeData?.trackedMessages]);
+
+  const customerMsgUpdates = useMemo(
+    () => customerMergedMsgs.filter((m) => m.replyNote || m.status === 'تم الرد' || m.status === 'قيد المتابعة'),
+    [customerMergedMsgs]
+  );
+  const customerOrderUpdates = useMemo(
+    () => myOrders.map((o) => mergedTrackedMap.get(String(o.orderNo || '').toUpperCase()) || o),
+    [myOrders, mergedTrackedMap]
+  );
+  const activeStoreBellKeys = useMemo(
+    () => [
+      ...customerMsgUpdates.map((m) => `msg:${m.id}:${m.status || ''}:${m.replyNote || ''}`),
+      ...customerOrderUpdates.map((o) => `ord:${o.orderNo}:${o.status || ''}:${o.driver || ''}`),
+      ...(storeData?.theme?.announcementBar ? [`ann:${storeData.theme.announcementBar}`] : []),
+    ],
+    [customerMsgUpdates, customerOrderUpdates, storeData?.theme?.announcementBar]
+  );
+  const storefrontBellCount = activeStoreBellKeys.filter((k) => !seenStoreBellKeys.includes(k)).length;
+
+  useEffect(() => {
+    if (!storeData) return;
+    if (prevStoreBellRef.current === null) {
+      prevStoreBellRef.current = storefrontBellCount;
+      return;
+    }
+    if (storefrontBellCount > prevStoreBellRef.current) {
+      playNotifySound();
+    }
+    prevStoreBellRef.current = storefrontBellCount;
+  }, [storeData, storefrontBellCount]);
 
   const products = useMemo(() => storeData?.products || [], [storeData]);
   const categories = useMemo(() => {
@@ -313,6 +368,7 @@ export function PublicStorefrontPage({ storeId }) {
     );
     const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${waText}` : `https://wa.me/?text=${waText}`;
     setSentMsgCard({ ...msgObj, waUrl });
+    playSaveSound();
     // Keep customer's name/phone/email prefilled so sending another message is instant
     setContactForm((prev) => ({ ...prev, subject: '', message: '' }));
   };
@@ -396,6 +452,7 @@ export function PublicStorefrontPage({ storeId }) {
     }
 
     setPlacedOrder({ orderNo, total: grandTotal, waUrl });
+    playSaveSound();
     setTrackQuery(orderNo);
     setCart([]);
     window.open(waUrl, '_blank', 'noopener,noreferrer');
@@ -428,15 +485,7 @@ export function PublicStorefrontPage({ storeId }) {
   const primaryCol = storeData.theme?.primaryColor || '#1868db';
   const accentCol = storeData.theme?.accentColor || '#05b874';
 
-  // Live merged order lookup: StoreDashboard trackedOrders (authoritative) + customer's local orders fallback
-  const serverTracked = Array.isArray(storeData.trackedOrders) ? storeData.trackedOrders : [];
-  const mergedTrackedMap = new Map();
-  myOrders.forEach((o) => {
-    if (o?.orderNo) mergedTrackedMap.set(String(o.orderNo).toUpperCase(), o);
-  });
-  serverTracked.forEach((o) => {
-    if (o?.orderNo) mergedTrackedMap.set(String(o.orderNo).toUpperCase(), o);
-  });
+  // Live search/filter for tracking modal (derived from mergedTrackedMap above)
   const normQ = trackQuery.trim().toLowerCase().replace(/\s+/g, '');
   const normQDigits = trackQuery.replace(/[^0-9]/g, '');
   const matchedOrders = normQ
@@ -461,23 +510,6 @@ export function PublicStorefrontPage({ storeId }) {
     if (status === 'جزئي') return 2;
     return 0;
   };
-
-  // Merge customer's contact messages with live merchant replies for Storefront Bell
-  const serverTrackedMsgs = Array.isArray(storeData.trackedMessages) ? storeData.trackedMessages : [];
-  const storefrontMsgMap = new Map();
-  myMsgs.forEach((m) => storefrontMsgMap.set(m.id, m));
-  serverTrackedMsgs.forEach((m) => {
-    if (storefrontMsgMap.has(m.id)) storefrontMsgMap.set(m.id, m);
-  });
-  const customerMergedMsgs = Array.from(storefrontMsgMap.values());
-  const customerMsgUpdates = customerMergedMsgs.filter((m) => m.replyNote || m.status === 'تم الرد' || m.status === 'قيد المتابعة');
-  const customerOrderUpdates = myOrders.map((o) => mergedTrackedMap.get(String(o.orderNo || '').toUpperCase()) || o);
-  const activeStoreBellKeys = [
-    ...customerMsgUpdates.map((m) => `msg:${m.id}:${m.status || ''}:${m.replyNote || ''}`),
-    ...customerOrderUpdates.map((o) => `ord:${o.orderNo}:${o.status || ''}:${o.driver || ''}`),
-    ...(storeData.theme?.announcementBar ? [`ann:${storeData.theme.announcementBar}`] : []),
-  ];
-  const storefrontBellCount = activeStoreBellKeys.filter((k) => !seenStoreBellKeys.includes(k)).length;
 
   const openAndClearStoreBell = () => {
     const merged = Array.from(new Set([...seenStoreBellKeys, ...activeStoreBellKeys])).slice(-150);

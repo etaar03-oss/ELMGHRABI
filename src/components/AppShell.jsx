@@ -40,10 +40,13 @@ import {
   Mail,
   ShoppingBag,
   CheckCircle2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
 import { HowToStartWidget } from './HowToStartWidget';
+import { playNotifySound, playSaveSound, isSoundEnabled, setSoundEnabled } from '../utils/soundEffects';
 
 export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const {
@@ -82,6 +85,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showBellMenu, setShowBellMenu] = useState(false);
   const bellWrapRef = useRef(null);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
+  const prevBellCountRef = useRef(null);
   const [showProfitModal, setShowProfitModal] = useState(false);
 
   const pendingReqs = useMemo(
@@ -141,6 +146,34 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     () => activeBellKeys.filter((k) => !seenBellKeys.includes(k)).length,
     [activeBellKeys, seenBellKeys]
   );
+
+  useEffect(() => {
+    if (prevBellCountRef.current === null) {
+      prevBellCountRef.current = unreadBellCount;
+      return;
+    }
+    if (unreadBellCount > prevBellCountRef.current) {
+      playNotifySound();
+    }
+    prevBellCountRef.current = unreadBellCount;
+  }, [unreadBellCount]);
+
+  useEffect(() => {
+    const onToggleSound = (e) => setSoundOn(Boolean(e?.detail));
+    window.addEventListener('elmghrabi-sound-toggle', onToggleSound);
+    return () => window.removeEventListener('elmghrabi-sound-toggle', onToggleSound);
+  }, []);
+
+  const openAdminRequestsSection = () => {
+    setShowBellMenu(false);
+    try {
+      localStorage.setItem('elmghrabi_admin_initial_tab', 'requests');
+    } catch {
+      // ignore
+    }
+    onSelectTab('superadmin');
+    window.dispatchEvent(new CustomEvent('elmghrabi-admin-tab', { detail: 'requests' }));
+  };
 
   const markBellAllRead = () => {
     const merged = Array.from(new Set([...seenBellKeys, ...activeBellKeys])).slice(-200);
@@ -940,6 +973,20 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               <span>{t('الدعم الفني', 'Support')}</span>
             </a>
 
+            {/* Sound Effects Toggle (تفعيل / كتم الأصوات) */}
+            <button
+              onClick={() => {
+                const next = !soundOn;
+                setSoundEnabled(next);
+                setSoundOn(next);
+                if (next) playSaveSound();
+              }}
+              className="relative p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+              title={soundOn ? t('الأصوات مفعّلة — اضغط للكتم', 'Sounds ON — Click to mute') : t('الأصوات مكتومة — اضغط للتفعيل', 'Sounds OFF — Click to enable')}
+            >
+              {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-white/60" />}
+            </button>
+
             {/* Bell Notifications Center (Store Messages, Store Orders & Subscription Updates) */}
             <div className="relative" ref={bellWrapRef}>
               <button
@@ -1048,23 +1095,72 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
 
                     {/* 3. Admin Upgrade Requests OR Customer Subscription Updates */}
                     {isSuperAdmin ? (
-                      pendingReqCount > 0 && (
-                        <div className="p-2.5">
+                      <div className="p-2.5 space-y-1.5">
+                        <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">
+                          <span className="flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                            {t('رسائل وطلبات الاشتراك في الباقات', 'Plan Subscription Requests')}
+                          </span>
                           <button
-                            onClick={() => {
-                              setShowBellMenu(false);
-                              onSelectTab('superadmin');
-                            }}
-                            className="w-full p-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 flex items-center justify-between text-amber-900 font-extrabold cursor-pointer"
+                            onClick={openAdminRequestsSection}
+                            className="text-blue-600 hover:underline font-extrabold cursor-pointer"
                           >
-                            <span className="flex items-center gap-1.5">
-                              <ShieldCheck className="w-4 h-4 text-amber-600" />
-                              {t(`يوجد ${pendingReqCount} طلب ترقية بانتظار التفعيل`, `${pendingReqCount} pending upgrade requests`)}
-                            </span>
-                            <ChevronLeft className="w-4 h-4" />
+                            {t('فتح الكل', 'View all')} ({subscriptionRequests.length})
                           </button>
                         </div>
-                      )
+                        {subscriptionRequests.length === 0 ? (
+                          <div className="px-2 py-2 text-[11px] text-slate-400 text-center">
+                            {t('لا توجد طلبات اشتراك أو ترقية حالياً', 'No subscription requests yet')}
+                          </div>
+                        ) : (
+                          [...pendingReqs, ...subscriptionRequests.filter((r) => r.status !== 'pending')]
+                            .slice(0, 5)
+                            .map((req) => (
+                              <button
+                                key={req.id}
+                                onClick={openAdminRequestsSection}
+                                className={`w-full text-start p-2 rounded-xl flex items-start gap-2 transition cursor-pointer ${
+                                  req.status === 'pending'
+                                    ? 'bg-amber-50/80 hover:bg-amber-100/80 border border-amber-200'
+                                    : 'hover:bg-slate-50'
+                                }`}
+                              >
+                                <div
+                                  className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                                    req.status === 'pending'
+                                      ? 'bg-rose-500'
+                                      : req.status === 'approved'
+                                      ? 'bg-emerald-500'
+                                      : 'bg-slate-400'
+                                  }`}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="font-black text-slate-900 truncate">{req.businessName}</span>
+                                    <span
+                                      className={`px-1.5 py-0.2 rounded-full text-[9px] font-black shrink-0 ${
+                                        req.status === 'pending'
+                                          ? 'bg-amber-200 text-amber-900'
+                                          : req.status === 'approved'
+                                          ? 'bg-emerald-100 text-emerald-700'
+                                          : 'bg-rose-100 text-rose-700'
+                                      }`}
+                                    >
+                                      {req.status === 'pending' ? 'طلب جديد' : req.status === 'approved' ? 'مفعّل' : 'مرفوض'}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] font-bold text-blue-700 truncate">
+                                    {req.approvedPlanName || req.requestedPlanName} (
+                                    {req.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')} • ${req.amountUsd})
+                                  </div>
+                                  {req.paymentNote && (
+                                    <div className="text-[10px] text-slate-500 truncate">{req.paymentNote}</div>
+                                  )}
+                                </div>
+                              </button>
+                            ))
+                        )}
+                      </div>
                     ) : (
                       <div className="p-2.5 space-y-1.5">
                         <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">

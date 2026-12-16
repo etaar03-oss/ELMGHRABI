@@ -42,7 +42,33 @@ export function SuperAdminPage() {
     t,
   } = useApp();
 
-  const [activeSubTab, setActiveSubTab] = useState('tenants'); // 'tenants' | 'requests' | 'plans' | 'broadcast'
+  const [activeSubTab, setActiveSubTab] = useState(() => {
+    try {
+      const target = localStorage.getItem('elmghrabi_admin_initial_tab');
+      if (target) {
+        localStorage.removeItem('elmghrabi_admin_initial_tab');
+        return target;
+      }
+    } catch {
+      // ignore
+    }
+    return 'tenants';
+  });
+
+  useEffect(() => {
+    const onSwitchAdminTab = (e) => {
+      if (e?.detail) {
+        try {
+          localStorage.removeItem('elmghrabi_admin_initial_tab');
+        } catch {
+          // ignore
+        }
+        setActiveSubTab(e.detail);
+      }
+    };
+    window.addEventListener('elmghrabi-admin-tab', onSwitchAdminTab);
+    return () => window.removeEventListener('elmghrabi-admin-tab', onSwitchAdminTab);
+  }, []);
   const [search, setSearch] = useState('');
   const [editingPlans, setEditingPlans] = useState(() => plans.map((p) => ({ ...p, featuresAr: [...(p.featuresAr || [])] })));
   const [newFeatureInputs, setNewFeatureInputs] = useState({});

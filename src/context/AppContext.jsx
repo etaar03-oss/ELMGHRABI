@@ -33,6 +33,7 @@ import {
   SEED_SUBSCRIPTION_REQUESTS,
 } from '../data/seedData';
 import { SEED_ROLES } from '../data/permissionsSchema';
+import { playSaveSound, playAlertSound } from '../utils/soundEffects';
 
 const AppContext = createContext(null);
 const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
@@ -163,6 +164,11 @@ export function AppProvider({ children }) {
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() });
+    if (type === 'error' || type === 'info') {
+      playAlertSound(type);
+    } else {
+      playSaveSound();
+    }
     setTimeout(() => {
       setToast((prev) => (prev && Date.now() - prev.id >= 2900 ? null : prev));
     }, 3200);
