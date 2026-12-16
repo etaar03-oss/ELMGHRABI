@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { doc, setDoc } from 'firebase/firestore';
 import {
   ShoppingBag,
@@ -143,6 +144,63 @@ export function StoreDashboardPage({ onSelectTab }) {
   const [fPickupType, setFPickupType] = useState('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [openActionId, setOpenActionId] = useState(null);
+  const actionTriggerRef = useRef(null);
+  const actionMenuRef = useRef(null);
+  const [actionMenuPos, setActionMenuPos] = useState({ left: 16, top: 80, openUp: false, maxHeight: 320 });
+
+  const updateActionMenuPos = useCallback(() => {
+    const btn = actionTriggerRef.current;
+    if (!btn || !btn.isConnected) {
+      setOpenActionId(null);
+      return;
+    }
+    const rect = btn.getBoundingClientRect();
+    // Close if button scrolled outside visible viewport
+    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
+      setOpenActionId(null);
+      return;
+    }
+    const menuWidth = 224;
+    const estHeight = 290;
+    const pad = 8;
+    const spaceBelow = window.innerHeight - rect.bottom - pad;
+    const spaceAbove = rect.top - pad;
+    const openUp = spaceBelow < Math.min(estHeight, 240) && spaceAbove > spaceBelow;
+    const isRtl = document.documentElement.dir !== 'ltr';
+    // In RTL, anchor right edge of menu to right edge of trigger button; in LTR, anchor left edge
+    let left = isRtl ? rect.right - menuWidth : rect.left;
+    left = Math.max(pad, Math.min(left, window.innerWidth - menuWidth - pad));
+    const maxHeight = Math.max(160, Math.min(360, openUp ? spaceAbove - 6 : spaceBelow - 6));
+    const top = openUp
+      ? Math.max(pad, rect.top - 6)
+      : Math.min(window.innerHeight - pad, rect.bottom + 6);
+    setActionMenuPos({ left, top, openUp, maxHeight });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!openActionId) return undefined;
+    updateActionMenuPos();
+    const handleScrollOrResize = () => updateActionMenuPos();
+    const handlePointerDown = (e) => {
+      if (actionMenuRef.current?.contains(e.target) || actionTriggerRef.current?.contains(e.target)) return;
+      setOpenActionId(null);
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setOpenActionId(null);
+    };
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openActionId, updateActionMenuPos]);
   const [inspectOrder, setInspectOrder] = useState(null);
   const [receiptModalInv, setReceiptModalInv] = useState(null);
   const [editingOrderId, setEditingOrderId] = useState(null);
@@ -555,100 +613,28 @@ export function StoreDashboardPage({ onSelectTab }) {
                     ) : (
                       filteredOrders.map((ord) => (
                         <tr key={ord.id} className="hover:bg-slate-50/70">
-                          <td className="px-3 py-2.5 text-center relative no-print">
+                          <td className="px-3 py-2.5 text-center no-print">
                             <div className="inline-flex items-center gap-1">
                               <button
-                                onClick={() => setOpenActionId(openActionId === ord.id ? null : ord.id)}
-                                className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                                onClick={(e) => {
+                                  if (openActionId === ord.id) {
+                                    setOpenActionId(null);
+                                    actionTriggerRef.current = null;
+                                  } else {
+                                    actionTriggerRef.current = e.currentTarget;
+                                    setOpenActionId(ord.id);
+                                  }
+                                }}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition ${
+                                  openActionId === ord.id
+                                    ? 'bg-blue-600 text-white shadow-xs'
+                                    : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                                }`}
                               >
                                 <MoreVertical className="w-3 h-3" />
                                 {t('إجراءات', 'Actions')}
                               </button>
                             </div>
-
-                            {openActionId === ord.id && (
-                              <div className="absolute start-3 top-9 z-40 w-52 bg-white rounded-2xl shadow-2xl border border-slate-200 py-1.5 text-start text-xs font-bold">
-                                <button
-                                  onClick={() => { setOpenActionId(null); setInspectOrder(ord); }}
-                                  className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
-                                >
-                                  <Eye className="w-3.5 h-3.5 text-blue-600" />
-                                  {t('فحص تفاصيل الطلب', 'View Order Details')}
-                                </button>
-                                {canEditOrder && (
-                                  <button
-                                    onClick={() => openAddOrEditOrderModal(ord)}
-                                    className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
-                                    {t('تعديل وتعيين مندوب', 'Edit & Assign Driver')}
-                                  </button>
-                                )}
-                                {!ord.invoiced && canEditOrder && (
-                                  <button
-                                    onClick={() => { setOpenActionId(null); handleConvertOrderToInvoice(ord); }}
-                                    className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
-                                  >
-                                    <ArrowRightLeft className="w-3.5 h-3.5" />
-                                    {t('تحويل لفاتورة وخصم المخزون', 'Convert to Invoice')}
-                                  </button>
-                                )}
-                                <button
-                                  onClick={() => { setOpenActionId(null); setReceiptModalInv(buildOrderInvoiceObj(ord)); }}
-                                  className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
-                                >
-                                  <Printer className="w-3.5 h-3.5 text-slate-700" />
-                                  {t('طباعة الإيصال / الفاتورة', 'Print Receipt')}
-                                </button>
-                                <button
-                                  onClick={() => { setOpenActionId(null); handleSendOrderWhatsApp(ord); }}
-                                  className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
-                                >
-                                  <MessageCircle className="w-3.5 h-3.5" />
-                                  {t('إرسال إشعار واتساب للعميل', 'Send WhatsApp')}
-                                </button>
-                                {canEditOrder && ord.status !== 'منجز' && (
-                                  <button
-                                    onClick={async () => {
-                                      setOpenActionId(null);
-                                      await saveAddonRecord('store_orders', { ...ord, status: 'منجز' });
-                                      showToast(t('تم اعتماد الطلب كمنجز', 'Order marked completed'));
-                                    }}
-                                    className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
-                                  >
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    {t('تعيين كمنجز', 'Mark Completed')}
-                                  </button>
-                                )}
-                                {canEditOrder && ord.status !== 'ملغى' && (
-                                  <button
-                                    onClick={async () => {
-                                      setOpenActionId(null);
-                                      await saveAddonRecord('store_orders', { ...ord, status: 'ملغى' });
-                                      showToast(t('تم إلغاء الطلب', 'Order cancelled'));
-                                    }}
-                                    className="w-full px-3 py-2 hover:bg-amber-50 flex items-center gap-2 text-amber-700 cursor-pointer"
-                                  >
-                                    <Ban className="w-3.5 h-3.5" />
-                                    {t('إلغاء الطلب', 'Cancel Order')}
-                                  </button>
-                                )}
-                                {canDeleteOrder && (
-                                  <button
-                                    onClick={() => {
-                                      setOpenActionId(null);
-                                      if (window.confirm(t(`حذف الطلب ${ord.orderNo} نهائياً؟`, `Delete order ${ord.orderNo}?`))) {
-                                        removeAddonRecord('store_orders', ord.id);
-                                      }
-                                    }}
-                                    className="w-full px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100 cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    {t('حذف الطلب', 'Delete Order')}
-                                  </button>
-                                )}
-                              </div>
-                            )}
                           </td>
                           <td className="px-3 py-2.5">
                             <div className="font-mono font-bold text-blue-700">{ord.orderNo}</div>
@@ -1355,6 +1341,111 @@ export function StoreDashboardPage({ onSelectTab }) {
           </div>
         </div>
       )}
+
+      {/* Dynamic Floating Actions Portal Menu (follows screen & scroll without container clipping) */}
+      {openActionId && typeof document !== 'undefined' && (() => {
+        const ord = orders.find((o) => o.id === openActionId);
+        if (!ord) return null;
+        return createPortal(
+          <div
+            ref={actionMenuRef}
+            dir={document.documentElement.dir || 'rtl'}
+            style={{
+              position: 'fixed',
+              left: `${actionMenuPos.left}px`,
+              top: `${actionMenuPos.top}px`,
+              transform: actionMenuPos.openUp ? 'translateY(-100%)' : 'none',
+              maxHeight: `${actionMenuPos.maxHeight}px`,
+            }}
+            className="z-[9999] w-56 bg-white rounded-2xl shadow-2xl border border-slate-200/90 py-1.5 text-start text-xs font-bold overflow-y-auto no-print"
+          >
+            <div className="px-3 py-1.5 text-[10px] font-black text-slate-400 border-b border-slate-100 flex items-center justify-between">
+              <span>{ord.orderNo}</span>
+              <span className="truncate max-w-[110px] text-slate-600">{ord.customerName}</span>
+            </div>
+            <button
+              onClick={() => { setOpenActionId(null); setInspectOrder(ord); }}
+              className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5 text-blue-600" />
+              {t('فحص تفاصيل الطلب', 'View Order Details')}
+            </button>
+            {canEditOrder && (
+              <button
+                onClick={() => openAddOrEditOrderModal(ord)}
+                className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
+                {t('تعديل وتعيين مندوب', 'Edit & Assign Driver')}
+              </button>
+            )}
+            {!ord.invoiced && canEditOrder && (
+              <button
+                onClick={() => { setOpenActionId(null); handleConvertOrderToInvoice(ord); }}
+                className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+              >
+                <ArrowRightLeft className="w-3.5 h-3.5" />
+                {t('تحويل لفاتورة وخصم المخزون', 'Convert to Invoice')}
+              </button>
+            )}
+            <button
+              onClick={() => { setOpenActionId(null); setReceiptModalInv(buildOrderInvoiceObj(ord)); }}
+              className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-slate-700" />
+              {t('طباعة الإيصال / الفاتورة', 'Print Receipt')}
+            </button>
+            <button
+              onClick={() => { setOpenActionId(null); handleSendOrderWhatsApp(ord); }}
+              className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              {t('إرسال إشعار واتساب للعميل', 'Send WhatsApp')}
+            </button>
+            {canEditOrder && ord.status !== 'منجز' && (
+              <button
+                onClick={async () => {
+                  setOpenActionId(null);
+                  await saveAddonRecord('store_orders', { ...ord, status: 'منجز' });
+                  showToast(t('تم اعتماد الطلب كمنجز', 'Order marked completed'));
+                }}
+                className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {t('تعيين كمنجز', 'Mark Completed')}
+              </button>
+            )}
+            {canEditOrder && ord.status !== 'ملغى' && (
+              <button
+                onClick={async () => {
+                  setOpenActionId(null);
+                  await saveAddonRecord('store_orders', { ...ord, status: 'ملغى' });
+                  showToast(t('تم إلغاء الطلب', 'Order cancelled'));
+                }}
+                className="w-full px-3 py-2 hover:bg-amber-50 flex items-center gap-2 text-amber-700 cursor-pointer"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                {t('إلغاء الطلب', 'Cancel Order')}
+              </button>
+            )}
+            {canDeleteOrder && (
+              <button
+                onClick={() => {
+                  setOpenActionId(null);
+                  if (window.confirm(t(`حذف الطلب ${ord.orderNo} نهائياً؟`, `Delete order ${ord.orderNo}?`))) {
+                    removeAddonRecord('store_orders', ord.id);
+                  }
+                }}
+                className="w-full px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {t('حذف الطلب', 'Delete Order')}
+              </button>
+            )}
+          </div>,
+          document.body
+        );
+      })()}
     </div>
   );
 }
