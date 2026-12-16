@@ -240,10 +240,29 @@ export function StoreDashboardPage({ onSelectTab }) {
   // Tab 10: Quick Add Customer
   const [cForm, setCForm] = useState({ name: '', phone: '', email: '', address: '' });
 
-  // Sync Storefront to Public Firestore Doc (`publicCustomerPortals/store_${storeId}`)
-  const syncPublicStore = async (overrideCfg = cfg) => {
+  // Sync Storefront & Live Order Tracking to Public Firestore Doc (`publicCustomerPortals/store_${storeId}`)
+  const syncPublicStore = async (overrideCfg = cfg, overrideOrders = orders) => {
     const hidden = new Set(overrideCfg.hiddenIds || []);
     const currObj = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
+    const trackedOrders = (overrideOrders || []).slice(0, 250).map((o) => ({
+      id: o.id,
+      orderNo: o.orderNo || '',
+      customerName: o.customerName || '',
+      phone: o.phone || '',
+      status: o.status || 'تم الطلب',
+      pickupType: o.pickupType || 'توصيل',
+      driver: o.driver || '',
+      deliveryCost: Number(o.deliveryCost || 0),
+      branch: o.branch || 'الفرع الرئيسي',
+      date: o.date || '',
+      updatedAt: o.updatedAt || o.date || new Date().toISOString(),
+      itemSummary: o.itemSummary || '',
+      items: Array.isArray(o.items) ? o.items : [],
+      total: Number(o.total || 0),
+      paymentMethod: o.paymentMethod || '',
+      invoiced: !!o.invoiced,
+      invoiceNumber: o.invoiceNumber || '',
+    }));
     const payload = {
       storeId,
       storeName: overrideCfg.storeName || settings.businessName || 'متجر المغربي',
@@ -262,6 +281,7 @@ export function StoreDashboardPage({ onSelectTab }) {
       },
       pages: storePages.filter((p) => p.active !== false),
       reviews: storeReviews.filter((r) => r.status === 'معتمد'),
+      trackedOrders,
       updatedAt: new Date().toISOString(),
       products: (products || [])
         .filter((p) => p.active !== false && !p.notForSelling && !hidden.has(p.id))
@@ -289,14 +309,19 @@ export function StoreDashboardPage({ onSelectTab }) {
   const saveConfigAndSync = async (nextCfg) => {
     setCfg(nextCfg);
     await saveAddonRecord('store_config', { ...nextCfg, id: 'store-config-main' });
-    await syncPublicStore(nextCfg);
+    await syncPublicStore(nextCfg, orders);
     showToast(t('تم حفظ إعدادات المتجر ومزامنة المتجر العام بنجاح', 'Store settings saved & synced'));
   };
 
+  const ordersTrackingSig = useMemo(
+    () => orders.map((o) => `${o.id}:${o.status}:${o.driver || ''}:${o.invoiced ? 1 : 0}:${o.total}:${o.updatedAt || ''}`).join('|'),
+    [orders]
+  );
+
   useEffect(() => {
-    syncPublicStore(cfg);
+    syncPublicStore(cfg, orders);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [products.length]);
+  }, [products.length, ordersTrackingSig]);
 
   // Absorb incoming orders queued from PublicStorefrontPage on this device
   useEffect(() => {
@@ -387,16 +412,20 @@ export function StoreDashboardPage({ onSelectTab }) {
       status: 'منجز',
       invoiced: true,
       invoiceNumber: createdInv?.invoiceNumber || invPayload.invoiceNumber,
+      updatedAt: new Date().toISOString(),
     });
     setReceiptModalInv(createdInv || invPayload);
     showToast(t('تم تحويل طلب المتجر إلى فاتورة مبيعات فعلية وخصم المخزون بنجاح', 'Order converted to invoice & stock deducted'));
   };
 
+  const getOrderTrackUrl = (ord) => `${liveStoreUrl}&track=${encodeURIComponent(ord?.orderNo || '')}`;
+
   const handleSendOrderWhatsApp = (ord) => {
+    const trackUrl = getOrderTrackUrl(ord);
     const tpl =
       cfg.whatsappTemplate ||
       'مرحباً {customer_name}، طلبك رقم {order_no} من {business_name} بقيمة {order_total} حالته الآن: {order_status}';
-    const filled = tpl
+    let filled = tpl
       .replace(/\{customer_name\}/g, ord.customerName || 'عميلنا العزيز')
       .replace(/\{order_no\}/g, ord.orderNo || '')
       .replace(/\{order_total\}/g, formatMoney(ord.total || 0))
@@ -404,7 +433,11 @@ export function StoreDashboardPage({ onSelectTab }) {
       .replace(/\{business_name\}/g, cfg.storeName || settings.businessName || 'المتجر')
       .replace(/\{location_name\}/g, ord.branch || 'الفرع الرئيسي')
       .replace(/\{customer_phone\}/g, ord.phone || '')
-      .replace(/\{delivery_address\}/g, ord.address || 'استلام من الفرع');
+      .replace(/\{delivery_address\}/g, ord.address || 'استلام من الفرع')
+      .replace(/\{tracking_link\}/g, trackUrl);
+    if (!tpl.includes('{tracking_link}')) {
+      filled += `\n📍 تتبع حالة طلبك مباشرة: ${trackUrl}`;
+    }
     const cleanPhone = String(ord.phone || '').replace(/[^0-9]/g, '');
     const waPhone = cleanPhone.startsWith('0') ? `2${cleanPhone}` : cleanPhone;
     const url = waPhone
@@ -652,8 +685,8 @@ export function StoreDashboardPage({ onSelectTab }) {
                               value={ord.status}
                               disabled={!canEditOrder}
                               onChange={async (e) => {
-                                await saveAddonRecord('store_orders', { ...ord, status: e.target.value });
-                                showToast('تم تحديث حالة الطلب');
+                                await saveAddonRecord('store_orders', { ...ord, status: e.target.value, updatedAt: new Date().toISOString() });
+                                showToast('تم تحديث حالة الطلب ومزامنتها لتتبع العميل');
                               }}
                               className={`px-2 py-0.5 rounded-lg border border-slate-200 text-[11px] font-bold ${
                                 ord.status === 'منجز'
@@ -1163,6 +1196,7 @@ export function StoreDashboardPage({ onSelectTab }) {
                   id: editingOrderId || `ord-${Date.now()}`,
                   orderNo: existing?.orderNo || `ORD-${String(Date.now()).slice(-5)}`,
                   date: existing?.date || todayIso,
+                  updatedAt: new Date().toISOString(),
                   customerName: oForm.customerName.trim(),
                   phone: oForm.phone.trim(),
                   address: oForm.address.trim(),
@@ -1300,6 +1334,15 @@ export function StoreDashboardPage({ onSelectTab }) {
             </div>
             {inspectOrder.notes && <div className="text-slate-600 bg-amber-50 p-2.5 rounded-xl border border-amber-200"><b>ملاحظات:</b> {inspectOrder.notes}</div>}
             <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(getOrderTrackUrl(inspectOrder));
+                  showToast(t('تم نسخ رابط تتبع الطلب للعميل', 'Tracking link copied'));
+                }}
+                className="px-3.5 py-2 rounded-xl bg-blue-50 text-blue-700 font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />رابط التتبع
+              </button>
               <button onClick={() => handleSendOrderWhatsApp(inspectOrder)} className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"><MessageCircle className="w-3.5 h-3.5" />واتساب</button>
               <button onClick={() => { setReceiptModalInv(buildOrderInvoiceObj(inspectOrder)); setInspectOrder(null); }} className="px-3.5 py-2 rounded-xl bg-slate-900 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"><Printer className="w-3.5 h-3.5" />طباعة</button>
               {!inspectOrder.invoiced && canEditOrder && (
@@ -1396,6 +1439,17 @@ export function StoreDashboardPage({ onSelectTab }) {
               {t('طباعة الإيصال / الفاتورة', 'Print Receipt')}
             </button>
             <button
+              onClick={() => {
+                setOpenActionId(null);
+                navigator.clipboard?.writeText(getOrderTrackUrl(ord));
+                showToast(t('تم نسخ رابط تتبع الطلب للعميل', 'Tracking link copied'));
+              }}
+              className="w-full px-3 py-2 hover:bg-blue-50 flex items-center gap-2 text-blue-700 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              {t('نسخ رابط تتبع الطلب', 'Copy Tracking Link')}
+            </button>
+            <button
               onClick={() => { setOpenActionId(null); handleSendOrderWhatsApp(ord); }}
               className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
             >
@@ -1406,8 +1460,8 @@ export function StoreDashboardPage({ onSelectTab }) {
               <button
                 onClick={async () => {
                   setOpenActionId(null);
-                  await saveAddonRecord('store_orders', { ...ord, status: 'منجز' });
-                  showToast(t('تم اعتماد الطلب كمنجز', 'Order marked completed'));
+                  await saveAddonRecord('store_orders', { ...ord, status: 'منجز', updatedAt: new Date().toISOString() });
+                  showToast(t('تم اعتماد الطلب كمنجز ومزامنته للعميل', 'Order marked completed'));
                 }}
                 className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 cursor-pointer"
               >
@@ -1419,8 +1473,8 @@ export function StoreDashboardPage({ onSelectTab }) {
               <button
                 onClick={async () => {
                   setOpenActionId(null);
-                  await saveAddonRecord('store_orders', { ...ord, status: 'ملغى' });
-                  showToast(t('تم إلغاء الطلب', 'Order cancelled'));
+                  await saveAddonRecord('store_orders', { ...ord, status: 'ملغى', updatedAt: new Date().toISOString() });
+                  showToast(t('تم إلغاء الطلب ومزامنته للعميل', 'Order cancelled'));
                 }}
                 className="w-full px-3 py-2 hover:bg-amber-50 flex items-center gap-2 text-amber-700 cursor-pointer"
               >

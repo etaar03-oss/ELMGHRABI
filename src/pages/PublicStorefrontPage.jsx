@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import {
   ShoppingBag,
   ShoppingCart,
@@ -14,6 +14,10 @@ import {
   Store,
   Phone,
   MapPin,
+  Package,
+  Clock,
+  Ban,
+  RefreshCw,
 } from 'lucide-react';
 import { db } from '../firebase';
 
@@ -35,40 +39,101 @@ export function PublicStorefrontPage({ storeId }) {
   const [custNote, setCustNote] = useState('');
   const [placedOrder, setPlacedOrder] = useState(null);
 
+  // Live Customer Order Tracking states
+  const myOrdersKey = `elmghrabi_my_orders_${storeId}`;
+  const [myOrders, setMyOrders] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`elmghrabi_my_orders_${storeId}`) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const initialTrackParam =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('track') || '' : '';
+  const [trackOpen, setTrackOpen] = useState(Boolean(initialTrackParam));
+  const [trackQuery, setTrackQuery] = useState(initialTrackParam);
+
   useEffect(() => {
     let active = true;
-    const loadStore = async () => {
+    let unsub = null;
+
+    const applyStorePayload = (data) => {
+      if (!active || !data) return;
+      setStoreData(data);
+      document.title = `${data.storeName || 'المتجر الإلكتروني'} - المغــــــربي كلاود`;
+      setLoading(false);
+      setError('');
+    };
+
+    const loadFromLocalFallback = () => {
+      try {
+        const cached = localStorage.getItem(`elmghrabi_public_store_${storeId}`);
+        if (cached) {
+          applyStorePayload(JSON.parse(cached));
+          return true;
+        }
+      } catch {
+        // ignore parse error
+      }
+      return false;
+    };
+
+    const startSync = async () => {
       setLoading(true);
       setError('');
-      try {
-        if (db) {
-          const snap = await getDoc(doc(db, 'publicCustomerPortals', `store_${storeId}`));
+      if (db) {
+        const ref = doc(db, 'publicCustomerPortals', `store_${storeId}`);
+        try {
+          const snap = await getDoc(ref);
           if (active && snap.exists()) {
-            setStoreData(snap.data());
-            document.title = `${snap.data().storeName || 'المتجر الإلكتروني'} - المغــــــربي كلاود`;
+            applyStorePayload(snap.data());
+          } else if (active && !loadFromLocalFallback()) {
+            setError('عذراً، رابط المتجر غير موجود أو لم يتم تفعيل المتجر بعد.');
             setLoading(false);
-            return;
+          }
+        } catch {
+          if (active && !loadFromLocalFallback()) {
+            setError('تعذر تحميل بيانات المتجر الإلكتروني حالياً.');
+            setLoading(false);
           }
         }
-        // Fallback to localStorage cache (same browser testing)
-        const cached = localStorage.getItem(`elmghrabi_public_store_${storeId}`);
-        if (active && cached) {
-          const parsed = JSON.parse(cached);
-          setStoreData(parsed);
-          document.title = `${parsed.storeName || 'المتجر الإلكتروني'} - المغــــــربي كلاود`;
-          setLoading(false);
-          return;
+        // Subscribe to live Firestore updates so order status updates appear in real time
+        unsub = onSnapshot(
+          ref,
+          (snap) => {
+            if (active && snap.exists()) {
+              applyStorePayload(snap.data());
+            }
+          },
+          () => {
+            // ignore real-time listener fallback errors
+          }
+        );
+      } else {
+        if (!loadFromLocalFallback() && active) {
+          setError('عذراً، رابط المتجر غير موجود أو لم يتم تفعيل المتجر بعد.');
         }
-        if (active) setError('عذراً، رابط المتجر غير موجود أو لم يتم تفعيل المتجر بعد.');
-      } catch {
-        if (active) setError('تعذر تحميل بيانات المتجر الإلكتروني حالياً.');
-      } finally {
         if (active) setLoading(false);
       }
     };
-    loadStore();
+
+    const handleStorage = (e) => {
+      if (e.key === `elmghrabi_public_store_${storeId}` && e.newValue) {
+        try {
+          applyStorePayload(JSON.parse(e.newValue));
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+
+    startSync();
     return () => {
       active = false;
+      if (typeof unsub === 'function') unsub();
+      window.removeEventListener('storage', handleStorage);
     };
   }, [storeId]);
 
@@ -126,6 +191,10 @@ export function PublicStorefrontPage({ storeId }) {
     e.preventDefault();
     if (!custName.trim() || !custPhone.trim() || cart.length === 0) return;
     const orderNo = `ORD-${String(Date.now()).slice(-5)}`;
+    const trackUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}?store=${encodeURIComponent(storeId)}&track=${encodeURIComponent(orderNo)}`
+        : '';
     const lines = cart.map((c) => `• ${c.name} × ${c.qty} = ${fmt(c.price * c.qty)}`).join('\n');
     const msg = encodeURIComponent(
       `🛍️ *طلب جديد من المتجر الإلكتروني*\n` +
@@ -142,7 +211,8 @@ export function PublicStorefrontPage({ storeId }) {
         `━━━━━━━━━━━━━━\n` +
         `${deliveryFee > 0 ? `التوصيل: ${fmt(deliveryFee)}\n` : ''}` +
         `*الإجمالي النهائي: ${fmt(grandTotal)}*\n` +
-        `${custNote ? `ملاحظة: ${custNote}` : ''}`
+        `${custNote ? `ملاحظة: ${custNote}\n` : ''}` +
+        `${trackUrl ? `📍 تتبع حالة طلبك: ${trackUrl}` : ''}`
     );
     const waDigits = String(storeData?.whatsapp || '201124158545').replace(/[^0-9]/g, '');
     const waPhone = waDigits.startsWith('0') ? `2${waDigits}` : waDigits;
@@ -152,6 +222,7 @@ export function PublicStorefrontPage({ storeId }) {
       id: `ord-${Date.now()}`,
       orderNo,
       date: new Date().toISOString().slice(0, 10),
+      updatedAt: new Date().toISOString(),
       customerName: custName.trim(),
       phone: custPhone.trim(),
       address: deliveryType === 'delivery' ? custAddress.trim() : 'استلام من الفرع',
@@ -171,11 +242,16 @@ export function PublicStorefrontPage({ storeId }) {
       const qKey = `elmghrabi_incoming_orders_${storeId}`;
       const existingQ = JSON.parse(localStorage.getItem(qKey) || '[]');
       localStorage.setItem(qKey, JSON.stringify([orderObj, ...existingQ]));
+
+      const updatedMine = [orderObj, ...myOrders.filter((x) => x.orderNo !== orderNo)].slice(0, 15);
+      setMyOrders(updatedMine);
+      localStorage.setItem(myOrdersKey, JSON.stringify(updatedMine));
     } catch {
       // ignore storage errors
     }
 
     setPlacedOrder({ orderNo, total: grandTotal, waUrl });
+    setTrackQuery(orderNo);
     setCart([]);
     window.open(waUrl, '_blank', 'noopener,noreferrer');
   };
@@ -207,6 +283,40 @@ export function PublicStorefrontPage({ storeId }) {
   const primaryCol = storeData.theme?.primaryColor || '#1868db';
   const accentCol = storeData.theme?.accentColor || '#05b874';
 
+  // Live merged order lookup: StoreDashboard trackedOrders (authoritative) + customer's local orders fallback
+  const serverTracked = Array.isArray(storeData.trackedOrders) ? storeData.trackedOrders : [];
+  const mergedTrackedMap = new Map();
+  myOrders.forEach((o) => {
+    if (o?.orderNo) mergedTrackedMap.set(String(o.orderNo).toUpperCase(), o);
+  });
+  serverTracked.forEach((o) => {
+    if (o?.orderNo) mergedTrackedMap.set(String(o.orderNo).toUpperCase(), o);
+  });
+  const normQ = trackQuery.trim().toLowerCase().replace(/\s+/g, '');
+  const normQDigits = trackQuery.replace(/[^0-9]/g, '');
+  const matchedOrders = normQ
+    ? Array.from(mergedTrackedMap.values()).filter((o) => {
+        const noMatch = String(o.orderNo || '').toLowerCase().includes(normQ);
+        const phoneDigits = String(o.phone || '').replace(/[^0-9]/g, '');
+        const phoneMatch = normQDigits.length >= 4 && phoneDigits.includes(normQDigits);
+        return noMatch || phoneMatch;
+      })
+    : myOrders.map((o) => mergedTrackedMap.get(String(o.orderNo || '').toUpperCase()) || o);
+
+  const TRACK_STEPS = [
+    { key: 'تم الطلب', label: 'تم استلام الطلب', desc: 'وصل طلبك للمتجر وبانتظار المراجعة' },
+    { key: 'جاري التجهيز', label: 'جاري التجهيز', desc: 'يتم الآن تجهيز وتغليف طلبك' },
+    { key: 'خرج للتوصيل', label: 'خرج للتوصيل', desc: 'الطلب في طريقه إليك' },
+    { key: 'منجز', label: 'تم التسليم / منجز', desc: 'اكتمل تسليم طلبك بنجاح' },
+  ];
+  const getStepIndex = (status) => {
+    if (status === 'منجز') return 3;
+    if (status === 'خرج للتوصيل') return 2;
+    if (status === 'جاري التجهيز') return 1;
+    if (status === 'جزئي') return 2;
+    return 0;
+  };
+
   return (
     <div className="min-h-screen bg-[#f4f7fa] text-slate-900 pb-24" dir="rtl">
       {storeData.theme?.announcementBar && (
@@ -230,16 +340,30 @@ export function PublicStorefrontPage({ storeId }) {
             </div>
           </div>
 
-          <button
-            onClick={() => setCartOpen(true)}
-            className="relative inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-blue-700 text-xs font-black shadow-sm hover:bg-blue-50 cursor-pointer shrink-0"
-          >
-            <ShoppingCart className="w-4 h-4" />
-            <span>السلة</span>
-            {totalQty > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">{totalQty}</span>
-            )}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setTrackOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black backdrop-blur-xs cursor-pointer"
+            >
+              <Truck className="w-4 h-4" />
+              <span>تتبع طلبي</span>
+              {myOrders.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[10px] font-black">
+                  {myOrders.length}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => setCartOpen(true)}
+              className="relative inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-blue-700 text-xs font-black shadow-sm hover:bg-blue-50 cursor-pointer shrink-0"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span>السلة</span>
+              {totalQty > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">{totalQty}</span>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -367,6 +491,17 @@ export function PublicStorefrontPage({ storeId }) {
                     <MessageCircle className="w-4 h-4" />
                     متابعة الطلب عبر واتساب
                   </a>
+                  <button
+                    onClick={() => {
+                      setTrackQuery(placedOrder.orderNo);
+                      setCartOpen(false);
+                      setTrackOpen(true);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Truck className="w-4 h-4" />
+                    تتبع حالة الطلب الآن
+                  </button>
                   <button onClick={() => { setPlacedOrder(null); setCartOpen(false); }} className="w-full py-2.5 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">
                     العودة للمتجر
                   </button>
@@ -433,6 +568,183 @@ export function PublicStorefrontPage({ storeId }) {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {/* Live Customer Order Tracking Modal */}
+      {trackOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-xs">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between text-white" style={{ background: `linear-gradient(135deg, ${accentCol}, ${primaryCol})` }}>
+              <div className="flex items-center gap-2">
+                <Truck className="w-5 h-5" />
+                <div>
+                  <h2 className="font-black text-base">تتبع حالة الطلب مباشرة</h2>
+                  <p className="text-[11px] text-white/85 flex items-center gap-1">
+                    <RefreshCw className="w-3 h-3" />
+                    يتم تحديث الحالة فورياً من إدارة المتجر
+                  </p>
+                </div>
+              </div>
+              <button onClick={() => setTrackOpen(false)} className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-slate-100 bg-slate-50 space-y-2.5">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={trackQuery}
+                  onChange={(e) => setTrackQuery(e.target.value)}
+                  placeholder="ادخل رقم الطلب (مثال: ORD-12345) أو رقم الجوال..."
+                  className="w-full ps-9 pe-8 py-2.5 rounded-xl border border-slate-200 bg-white font-bold outline-none focus:border-blue-500"
+                />
+                {trackQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setTrackQuery('')}
+                    className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {myOrders.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-500">طلباتك الأخيرة:</span>
+                  {myOrders.slice(0, 5).map((mo) => (
+                    <button
+                      key={mo.orderNo}
+                      type="button"
+                      onClick={() => setTrackQuery(mo.orderNo)}
+                      className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold cursor-pointer border transition ${
+                        trackQuery.trim().toUpperCase() === String(mo.orderNo).toUpperCase()
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
+                      }`}
+                    >
+                      {mo.orderNo}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {!normQ && matchedOrders.length === 0 ? (
+                <div className="text-center py-10 space-y-2 text-slate-400">
+                  <Package className="w-10 h-10 mx-auto text-slate-300" />
+                  <div className="font-black text-slate-600">ابحث عن طلبك</div>
+                  <p className="text-[11px]">أدخل رقم الطلب أو رقم الجوال المسجل بالطلب لمتابعة حالته لحظة بلحظة.</p>
+                </div>
+              ) : matchedOrders.length === 0 ? (
+                <div className="text-center py-10 space-y-2 text-slate-400">
+                  <Search className="w-9 h-9 mx-auto text-slate-300" />
+                  <div className="font-black text-slate-700">لم يتم العثور على طلب مطابق</div>
+                  <p className="text-[11px]">تأكد من كتابة رقم الطلب بشكل صحيح (مثال: ORD-12345) أو رقم الجوال.</p>
+                </div>
+              ) : (
+                matchedOrders.map((ord) => {
+                  const isCancelled = ord.status === 'ملغى';
+                  const isPartial = ord.status === 'جزئي';
+                  const stepIdx = getStepIndex(ord.status);
+                  return (
+                    <div key={ord.id || ord.orderNo} className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4 shadow-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div>
+                          <div className="font-mono font-black text-sm text-blue-700">{ord.orderNo}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
+                            <span>{ord.date}</span>
+                            {ord.invoiced && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-black">
+                                فاتورة #{ord.invoiceNumber || 'معتمدة'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-3 py-1 rounded-full text-xs font-black inline-flex items-center gap-1 ${
+                            ord.status === 'منجز'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : isCancelled
+                              ? 'bg-rose-100 text-rose-700'
+                              : isPartial
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-blue-100 text-blue-800'
+                          }`}
+                        >
+                          {isCancelled ? <Ban className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                          {ord.status || 'تم الطلب'}
+                        </span>
+                      </div>
+
+                      {isCancelled ? (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold flex items-center gap-2">
+                          <Ban className="w-4 h-4 shrink-0" />
+                          تم إلغاء هذا الطلب من إدارة المتجر. للمساعدة تواصل عبر واتساب المتجر.
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {isPartial && (
+                            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-bold">
+                              حالة الطلب: تسليم / تجهيز جزئي
+                            </div>
+                          )}
+                          <div className="space-y-2">
+                            {TRACK_STEPS.map((st, idx) => {
+                              const done = idx <= stepIdx;
+                              const current = idx === stepIdx;
+                              return (
+                                <div key={st.key} className="flex items-start gap-2.5">
+                                  <div
+                                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-[11px] font-black mt-0.5 ${
+                                      done ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-400'
+                                    } ${current ? 'ring-4 ring-emerald-100' : ''}`}
+                                  >
+                                    {done ? '✓' : idx + 1}
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <div className={`font-black ${done ? 'text-slate-900' : 'text-slate-400'}`}>
+                                      {st.label}
+                                      {current && (
+                                        <span className="ms-2 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px]">
+                                          الحالة الحالية
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">{st.desc}</div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 space-y-1.5 text-[11px]">
+                        <div className="flex justify-between"><span className="text-slate-500">العميل:</span><span className="font-bold">{ord.customerName}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">نوع الاستلام:</span><span className="font-bold">{ord.pickupType || 'توصيل'}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">الفرع:</span><span className="font-bold">{ord.branch || 'الفرع الرئيسي'}</span></div>
+                        {ord.driver && (
+                          <div className="flex justify-between"><span className="text-slate-500">شركة / مندوب التوصيل:</span><span className="font-black text-blue-700">{ord.driver}</span></div>
+                        )}
+                        {ord.itemSummary && (
+                          <div className="pt-1 border-t border-slate-200 text-slate-600">
+                            <b>الأصناف:</b> {ord.itemSummary}
+                          </div>
+                        )}
+                        <div className="flex justify-between pt-1 border-t border-slate-200 text-xs font-black text-emerald-700">
+                          <span>الإجمالي:</span>
+                          <span>{fmt(ord.total)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}
