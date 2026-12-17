@@ -50,7 +50,7 @@ export function LoginPage({ onNavigate }) {
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
-            {t('اسم المستخدم / البريد الإلكتروني', 'Username / Email')}
+            {t('اسم المستخدم (عربي أو إنجليزي) / البريد الإلكتروني', 'Username (AR / EN) / Email')}
           </label>
           <div className="relative">
             <User className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5" />
@@ -59,7 +59,7 @@ export function LoginPage({ onNavigate }) {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder={t('أدخل اسم المستخدم أو البريد الإلكتروني', 'Enter username or email')}
+              placeholder={t('أدخل اسم المستخدم (عربي أو إنجليزي) أو الإيميل', 'Enter username (AR/EN) or email')}
               className="w-full ps-10 pe-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none text-sm font-semibold transition"
             />
           </div>

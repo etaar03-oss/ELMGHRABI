@@ -236,9 +236,9 @@ export function ManagementSuitePage({ mode }) {
                 }}
                 className="space-y-3"
               >
-                <input required placeholder={t('اسم المستخدم (إنجليزي بدون مسافات)', 'Username')} value={userForm.username} onChange={(e) => setUserForm({ ...userForm, username: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <input required placeholder={t('اسم المستخدم للدخول (عربي أو إنجليزي) *', 'Username (Arabic or English) *')} value={userForm.username} onChange={(e) => setUserForm({ ...userForm, username: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                 <input required placeholder={t('الاسم الكامل للموظف *', 'Full Name *')} value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                <input type="email" required placeholder={t('البريد الإلكتروني للدخول *', 'Login Email *')} value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <input type="email" placeholder={t('البريد الإلكتروني (اختياري)', 'Email (Optional)')} value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                 <input type="password" required placeholder={t('كلمة المرور (6 أحرف على الأقل) *', 'Password (min 6 chars) *')} value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                 <select value={userForm.roleId} onChange={(e) => setUserForm({ ...userForm, roleId: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
                   {(roles || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}

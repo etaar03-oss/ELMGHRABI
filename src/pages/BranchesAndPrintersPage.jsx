@@ -498,7 +498,11 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
         branchName,
       });
       if (updateStaffAccount) {
-        await updateStaffAccount(st.id, { branch: branchName }).catch(() => {});
+        await updateStaffAccount(st.id, {
+          branch: branchName,
+          accessAllBranches: false,
+          allowedBranches: [branchName],
+        }).catch(() => {});
       }
       showToast(t(`تم تعيين الموظف "${st.name || st.email}" على فرع "${branchName}"`, 'Staff assigned to branch'));
     };

@@ -38,6 +38,12 @@ import { buildCleanPortalUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
 import { resolveStoreSlug } from '../utils/cleanRoutes';
 import { DEFAULT_QUICK_LINKS, sanitizeQuickLinks } from '../components/QuickLinksStrip';
+import {
+  normalizeLoginIdentifier,
+  isValidEmailAddress,
+  toStaffAliasDocId,
+  buildInternalAuthEmail,
+} from '../utils/staffAuthHelpers';
 
 const AppContext = createContext(null);
 const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
@@ -216,16 +222,40 @@ export function AppProvider({ children }) {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
         let resolvedBizId = fbUser.uid;
+        let staffRoleId = 'role-admin';
         let staffRoleName = 'مدير المنشأة';
         let staffName = fbUser.displayName || fbUser.email?.split('@')[0] || 'المغربي';
+        let staffUsername = '';
+        let staffIsOwner = true;
+        let staffBranch = '';
+        let staffAccessAllBranches = true;
+        let staffAllowedBranches = [];
         if (db) {
           try {
             const dirSnap = await getDoc(doc(db, 'userDirectory', fbUser.uid));
             if (dirSnap.exists()) {
               const dir = dirSnap.data();
+              if (!dir.isOwner && dir.businessId && dir.businessId !== fbUser.uid && (dir.active === false || dir.allowLogin === false)) {
+                await signOut(auth).catch(() => {});
+                setUser(null);
+                setActiveBusinessId(null);
+                setAuthMode('none');
+                showToast(
+                  lang === 'ar' ? 'تم تعطيل دخول هذا الموظف أو حسابه غير نشط.' : 'This staff account is inactive or login is disabled.',
+                  'error'
+                );
+                setAuthLoading(false);
+                return;
+              }
               if (dir.businessId) resolvedBizId = dir.businessId;
+              if (dir.roleId) staffRoleId = dir.roleId;
               if (dir.roleName) staffRoleName = dir.roleName;
               if (dir.name) staffName = dir.name;
+              if (dir.username) staffUsername = dir.username;
+              if (dir.branch) staffBranch = dir.branch;
+              staffIsOwner = Boolean(dir.isOwner || resolvedBizId === fbUser.uid);
+              staffAccessAllBranches = dir.accessAllBranches !== false;
+              staffAllowedBranches = Array.isArray(dir.allowedBranches) ? dir.allowedBranches : [];
             }
           } catch {
             // fallback to own uid
@@ -247,15 +277,21 @@ export function AppProvider({ children }) {
           uid: fbUser.uid,
           businessId: resolvedBizId,
           email: fbUser.email,
+          username: staffUsername,
+          roleId: staffRoleId,
           roleName: staffRoleName,
           displayName: staffName,
+          isOwner: staffIsOwner,
+          branch: staffBranch,
+          accessAllBranches: staffAccessAllBranches,
+          allowedBranches: staffAllowedBranches,
         });
         setAuthMode('firebase');
       } else {
         const savedDemo = loadLocal('demo_session', null);
         if (savedDemo) {
           setUser(savedDemo);
-          setActiveBusinessId(savedDemo.uid);
+          setActiveBusinessId(savedDemo.businessId || savedDemo.uid);
           setSettings(loadLocal('settings', DEFAULT_SETTINGS));
           setProducts(loadLocal('products', SEED_PRODUCTS));
           setContacts(loadLocal('contacts', SEED_CONTACTS));
@@ -264,6 +300,7 @@ export function AppProvider({ children }) {
           setExpenses(loadLocal('expenses', SEED_EXPENSES));
           setChecks(loadLocal('checks', SEED_CHECKS));
           setRoles(loadLocal('roles', SEED_ROLES));
+          setStaffMembers(loadLocal('staffMembers', []));
           setInstallments(loadLocal('installments', SEED_INSTALLMENTS));
           setAddonData(loadLocal('addonData', {}));
           setAuthMode('demo');
@@ -533,6 +570,7 @@ export function AppProvider({ children }) {
       saveLocal('expenses', expenses);
       saveLocal('checks', checks);
       saveLocal('roles', roles);
+      saveLocal('staffMembers', staffMembers);
       saveLocal('installments', installments);
       saveLocal('addonData', addonData);
       saveLocal('plans', plans);
@@ -553,6 +591,7 @@ export function AppProvider({ children }) {
     expenses,
     checks,
     roles,
+    staffMembers,
     installments,
     addonData,
     plans,
@@ -608,18 +647,184 @@ export function AppProvider({ children }) {
     await batch.commit();
   }, []);
 
+  const syncStaffLoginAliases = async (staffDoc, oldAliasStrings = []) => {
+    const uid = staffDoc.uid || staffDoc.id;
+    const keys = Array.from(
+      new Set(
+        [staffDoc.username, staffDoc.email, staffDoc.authEmail]
+          .map((x) => normalizeLoginIdentifier(x))
+          .filter(Boolean)
+      )
+    );
+    const oldKeys = Array.from(
+      new Set(oldAliasStrings.map((x) => normalizeLoginIdentifier(x)).filter(Boolean))
+    );
+    const removedKeys = oldKeys.filter((k) => !keys.includes(k));
+
+    // Local alias index (for demo / fallback login)
+    const prevAliases = loadLocal('staffLoginAliases', []);
+    const filteredLocal = prevAliases.filter(
+      (a) => a.uid !== uid && !removedKeys.includes(a.key) && !keys.includes(a.key)
+    );
+    const nextLocal = [
+      ...filteredLocal,
+      ...keys.map((key) => ({
+        key,
+        uid,
+        businessId: staffDoc.businessId,
+        authEmail: staffDoc.authEmail || '',
+        email: staffDoc.email || '',
+        username: staffDoc.username || '',
+        name: staffDoc.name || '',
+        roleId: staffDoc.roleId || 'role-cashier',
+        roleName: staffDoc.roleName || 'كاشير (Cashier)',
+        branch: staffDoc.branch || '',
+        accessAllBranches: staffDoc.accessAllBranches !== false,
+        allowedBranches: Array.isArray(staffDoc.allowedBranches) ? staffDoc.allowedBranches : [],
+        active: staffDoc.active !== false,
+        allowLogin: staffDoc.allowLogin !== false,
+        localPassword: staffDoc._localPassword || '',
+      })),
+    ];
+    saveLocal('staffLoginAliases', nextLocal);
+
+    if (authMode === 'firebase' && db) {
+      const payloadBase = {
+        type: 'staff_login_alias',
+        uid,
+        businessId: staffDoc.businessId,
+        authEmail: staffDoc.authEmail || '',
+        email: staffDoc.email || '',
+        username: staffDoc.username || '',
+        name: staffDoc.name || '',
+        roleId: staffDoc.roleId || 'role-cashier',
+        roleName: staffDoc.roleName || 'كاشير (Cashier)',
+        branch: staffDoc.branch || '',
+        accessAllBranches: staffDoc.accessAllBranches !== false,
+        allowedBranches: Array.isArray(staffDoc.allowedBranches) ? staffDoc.allowedBranches : [],
+        active: staffDoc.active !== false,
+        allowLogin: staffDoc.allowLogin !== false,
+        updatedAt: new Date().toISOString(),
+      };
+      for (const rm of removedKeys) {
+        const rmId = toStaffAliasDocId(rm);
+        if (rmId) deleteDoc(doc(db, 'publicCustomerPortals', rmId)).catch(() => {});
+      }
+      for (const k of keys) {
+        const docId = toStaffAliasDocId(k);
+        if (docId) {
+          await setDoc(doc(db, 'publicCustomerPortals', docId), { ...payloadBase, key: k }, { merge: true }).catch(
+            () => {}
+          );
+        }
+      }
+    }
+  };
+
   const loginWithEmail = async (identifier, password) => {
-    const cleanId = String(identifier || '').trim().toLowerCase();
+    const rawIdentifier = String(identifier || '').trim();
+    const cleanId = normalizeLoginIdentifier(rawIdentifier);
     const isAdminShortcut = cleanId === 'admin' || cleanId === 'admin@elmghrabi.com';
-    const email = cleanId === 'admin' ? 'admin@elmghrabi.com' : cleanId;
+    let email = cleanId === 'admin' ? 'admin@elmghrabi.com' : rawIdentifier.trim();
 
     if (isFirebaseConfigured && auth) {
+      // If user typed an Arabic/English username (or non-email identifier), resolve it from login aliases first
+      if (!isAdminShortcut && db && !isValidEmailAddress(email)) {
+        const aliasDocId = toStaffAliasDocId(cleanId);
+        if (aliasDocId) {
+          const aliasRef = doc(db, 'publicCustomerPortals', aliasDocId);
+          const aliasSnap = await getDocFromServer(aliasRef).catch(() => getDoc(aliasRef));
+          if (aliasSnap?.exists()) {
+            const alias = aliasSnap.data();
+            if (alias.allowLogin === false || alias.active === false) {
+              throw new Error(
+                lang === 'ar'
+                  ? 'تم إيقاف صلاحية تسجيل الدخول لهذا الموظف أو حسابه غير نشط.'
+                  : 'Staff login is disabled or inactive.'
+              );
+            }
+            if (alias.authEmail || alias.email) {
+              email = alias.authEmail || alias.email;
+            }
+          }
+        }
+      }
+
+      // Check local staff list as well in case this environment has locally added demo staff
+      const localMatches = [
+        ...(loadLocal('staffLoginAliases', []) || []),
+        ...(loadLocal('staffMembers', []) || []),
+      ];
+      const localStaff = localMatches.find(
+        (s) =>
+          s.key === cleanId ||
+          normalizeLoginIdentifier(s.username) === cleanId ||
+          normalizeLoginIdentifier(s.email) === cleanId
+      );
+
+      if (localStaff && localStaff._localOnly) {
+        if (localStaff.allowLogin === false || localStaff.active === false) {
+          throw new Error(
+            lang === 'ar' ? 'تم إيقاف صلاحية تسجيل الدخول لهذا الموظف.' : 'Staff login disabled.'
+          );
+        }
+        if (localStaff.localPassword && localStaff.localPassword !== password) {
+          throw new Error('invalid-credential');
+        }
+        const demoStaffUser = {
+          uid: localStaff.uid || localStaff.id,
+          businessId: localStaff.businessId || 'demo-elmghrabi',
+          email: localStaff.email || localStaff.authEmail || '',
+          username: localStaff.username || cleanId,
+          displayName: localStaff.name || localStaff.username || cleanId,
+          roleId: localStaff.roleId || 'role-cashier',
+          roleName: localStaff.roleName || 'كاشير (Cashier)',
+          branch: localStaff.branch || '',
+          accessAllBranches: localStaff.accessAllBranches !== false,
+          allowedBranches: Array.isArray(localStaff.allowedBranches) ? localStaff.allowedBranches : [],
+        };
+        saveLocal('demo_session', demoStaffUser);
+        setActiveBusinessId(demoStaffUser.businessId);
+        setUser(demoStaffUser);
+        setAuthMode('demo');
+        showToast(lang === 'ar' ? `أهلاً بك يا ${demoStaffUser.displayName}` : 'Signed in');
+        return demoStaffUser;
+      }
+
+      if (!isValidEmailAddress(email)) {
+        throw new Error(
+          lang === 'ar'
+            ? 'اسم المستخدم غير موجود أو تم تعطيل دخوله. تحقق من الاسم أو تواصل مع المدير.'
+            : 'Username not found or invalid credentials.'
+        );
+      }
+
       try {
-        const cred = await signInWithEmailAndPassword(auth, email, password);
+        const cred = await signInWithEmailAndPassword(auth, email.toLowerCase(), password);
         localStorage.removeItem(LOCAL_PREFIX + 'demo_session');
-        showToast(lang === 'ar' ? 'تم تسجيل الدخول بنجاح إلى Firebase' : 'Signed in via Firebase');
+        showToast(lang === 'ar' ? 'تم تسجيل الدخول بنجاح' : 'Signed in via Firebase');
         return cred.user;
       } catch (err) {
+        // Also try resolving email alias (in case login was registered under internal authEmail)
+        if (!isAdminShortcut && db) {
+          const emailAliasId = toStaffAliasDocId(email);
+          if (emailAliasId) {
+            const snap = await getDocFromServer(doc(db, 'publicCustomerPortals', emailAliasId)).catch(() => null);
+            const alias = snap?.exists() ? snap.data() : null;
+            if (alias?.authEmail && alias.authEmail.toLowerCase() !== email.toLowerCase()) {
+              if (alias.allowLogin === false || alias.active === false) {
+                throw new Error(
+                  lang === 'ar' ? 'تم إيقاف صلاحية تسجيل الدخول لهذا الموظف.' : 'Staff login disabled.'
+                );
+              }
+              const retryCred = await signInWithEmailAndPassword(auth, alias.authEmail, password);
+              localStorage.removeItem(LOCAL_PREFIX + 'demo_session');
+              showToast(lang === 'ar' ? 'تم تسجيل الدخول بنجاح' : 'Signed in');
+              return retryCred.user;
+            }
+          }
+        }
+
         // Auto-provision the owner's requested Super Admin account (admin / 123450) on first login
         if (isAdminShortcut && password === '123450') {
           try {
@@ -659,8 +864,50 @@ export function AppProvider({ children }) {
       throw new Error('invalid-credential');
     }
 
+    // Demo / Offline staff match by Arabic/English username or email
+    const localAliases = loadLocal('staffLoginAliases', []);
+    const localStaffList = loadLocal('staffMembers', []);
+    const matchedStaff =
+      localAliases.find((s) => s.key === cleanId) ||
+      localStaffList.find(
+        (s) =>
+          normalizeLoginIdentifier(s.username) === cleanId ||
+          normalizeLoginIdentifier(s.email) === cleanId
+      );
+    if (matchedStaff) {
+      if (matchedStaff.allowLogin === false || matchedStaff.active === false) {
+        throw new Error(
+          lang === 'ar' ? 'تم إيقاف صلاحية تسجيل الدخول لهذا الموظف.' : 'Staff login disabled.'
+        );
+      }
+      const savedPass = matchedStaff.localPassword || matchedStaff._localPassword;
+      if (savedPass && savedPass !== password) {
+        throw new Error('invalid-credential');
+      }
+      const demoStaffUser = {
+        uid: matchedStaff.uid || matchedStaff.id,
+        businessId: matchedStaff.businessId || 'demo-elmghrabi',
+        email: matchedStaff.email || '',
+        username: matchedStaff.username || rawIdentifier,
+        displayName: matchedStaff.name || rawIdentifier,
+        roleId: matchedStaff.roleId || 'role-cashier',
+        roleName: matchedStaff.roleName || 'كاشير (Cashier)',
+        branch: matchedStaff.branch || '',
+        accessAllBranches: matchedStaff.accessAllBranches !== false,
+        allowedBranches: Array.isArray(matchedStaff.allowedBranches) ? matchedStaff.allowedBranches : [],
+      };
+      saveLocal('demo_session', demoStaffUser);
+      setActiveBusinessId(demoStaffUser.businessId);
+      setStaffMembers(localStaffList);
+      setUser(demoStaffUser);
+      setAuthMode('demo');
+      showToast(lang === 'ar' ? `تم الدخول بنجاح (${demoStaffUser.displayName})` : 'Signed in');
+      return demoStaffUser;
+    }
+
     const demoUser = {
       uid: isAdminShortcut ? 'admin-elmghrabi' : 'local-user',
+      businessId: isAdminShortcut ? 'demo-elmghrabi' : 'local-user',
       email,
       displayName: isAdminShortcut ? 'المدير العام (admin)' : email.split('@')[0] || 'المغربي',
     };
@@ -755,6 +1002,7 @@ export function AppProvider({ children }) {
     setExpenses(loadLocal('expenses', SEED_EXPENSES));
     setChecks(loadLocal('checks', SEED_CHECKS));
     setRoles(loadLocal('roles', SEED_ROLES));
+    setStaffMembers(loadLocal('staffMembers', []));
     setInstallments(loadLocal('installments', SEED_INSTALLMENTS));
     setUser(demoUser);
     setAuthMode('demo');
@@ -816,22 +1064,38 @@ export function AppProvider({ children }) {
   };
 
   // Create a REAL Firebase Auth employee account strictly isolated to this company's businessId
-  const createStaffAccount = async ({
-    username,
-    name,
-    email,
-    password,
-    roleId,
-    roleName,
-    branch,
-    commissionPercent = 0,
-    maxSalesDiscount = 0,
-    accessAllBranches = true,
-    allowedBranches = [],
-    mobile = '',
-    isActive = true,
-    allowLogin = true,
-  }) => {
+  // Supports Arabic & English usernames and makes email optional!
+  const createStaffAccount = async (payload = {}) => {
+    const {
+      username = '',
+      name = '',
+      firstName = '',
+      lastName = '',
+      surname = '',
+      email = '',
+      password = '',
+      roleId = 'role-cashier',
+      roleName = 'كاشير (Cashier)',
+      branch = '',
+      commissionPercent = 0,
+      maxSalesDiscount = 0,
+      accessAllBranches = true,
+      allowedBranches = [],
+      mobile = '',
+      dob = '',
+      gender = '',
+      maritalStatus = '',
+      idProofNumber = '',
+      currentAddress = '',
+      bankAccountHolder = '',
+      bankAccountNumber = '',
+      bankName = '',
+      enableServicePin = false,
+      selectedContactsOnly = false,
+      isActive = true,
+      allowLogin = true,
+    } = payload;
+
     const activePlanObj = plans.find((p) => p.id === settings.subscription?.planId);
     const rawMaxUsers = settings.subscription?.maxUsers ?? activePlanObj?.maxUsers ?? 3;
     const maxUsers = Number(rawMaxUsers);
@@ -844,70 +1108,247 @@ export function AppProvider({ children }) {
       );
     }
 
-    const bizId = activeBusinessId || user?.uid;
-    if (authMode === 'firebase' && db && secondaryAuth && bizId) {
-      const cred = await createUserWithEmailAndPassword(secondaryAuth, email.trim(), password);
-      const empUid = cred.user.uid;
+    const cleanUsername = String(username || name || '').trim().replace(/\s+/g, ' ');
+    const displayEmail = String(email || '').trim();
+    const resolvedAllowedBranches =
+      accessAllBranches !== false
+        ? []
+        : Array.isArray(allowedBranches) && allowedBranches.length > 0
+        ? allowedBranches
+        : branch
+        ? [branch]
+        : [];
+    const resolvedBranch =
+      resolvedAllowedBranches[0] || branch || settings.branchName || 'الفرع الرئيسي';
+
+    // Guard duplicate username within current tenant
+    const normNewUser = normalizeLoginIdentifier(cleanUsername);
+    if (
+      normNewUser &&
+      staffMembers.some((s) => normalizeLoginIdentifier(s.username) === normNewUser)
+    ) {
+      throw new Error(
+        lang === 'ar'
+          ? `اسم المستخدم "${cleanUsername}" مستخدم بالفعل لموظف آخر. اختر اسماً مختلفاً.`
+          : `Username "${cleanUsername}" is already taken.`
+      );
+    }
+
+    const bizId = activeBusinessId || user?.uid || 'demo-elmghrabi';
+    const baseExtraFields = {
+      surname: surname || '',
+      firstName: firstName || name || '',
+      lastName: lastName || '',
+      dob: dob || '',
+      gender: gender || '',
+      maritalStatus: maritalStatus || '',
+      idProofNumber: idProofNumber || '',
+      currentAddress: currentAddress || '',
+      bankAccountHolder: bankAccountHolder || '',
+      bankAccountNumber: bankAccountNumber || '',
+      bankName: bankName || '',
+      enableServicePin: Boolean(enableServicePin),
+      selectedContactsOnly: Boolean(selectedContactsOnly),
+    };
+
+    if (authMode === 'firebase' && db && bizId) {
+      let empUid = `stf-${Date.now()}`;
+      let authEmail = '';
+
+      if (allowLogin !== false && secondaryAuth) {
+        const finalPassword = password && password.length >= 6 ? password : `Tmp${Date.now().toString().slice(-6)}`;
+        authEmail = buildInternalAuthEmail(cleanUsername, displayEmail, Date.now().toString(36));
+        try {
+          const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, finalPassword);
+          empUid = cred.user.uid;
+        } catch (authErr) {
+          if (authErr?.code === 'auth/email-already-in-use' && !isValidEmailAddress(displayEmail)) {
+            authEmail = buildInternalAuthEmail('', '', `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`);
+            const credRetry = await createUserWithEmailAndPassword(secondaryAuth, authEmail, finalPassword);
+            empUid = credRetry.user.uid;
+          } else if (authErr?.code === 'auth/email-already-in-use') {
+            throw new Error(
+              lang === 'ar'
+                ? 'هذا البريد الإلكتروني مستخدم في حساب آخر. يمكنك ترك خانة الإيميل فارغة والاكتفاء باسم المستخدم.'
+                : 'Email already in use. Leave email blank to sign in by username.'
+            );
+          } else {
+            throw authErr;
+          }
+        } finally {
+          await signOut(secondaryAuth).catch(() => {});
+        }
+      }
+
       const staffDoc = {
         id: empUid,
         uid: empUid,
         businessId: bizId,
-        username: username || email.split('@')[0],
-        name,
-        email: email.trim(),
+        username: cleanUsername,
+        name: name || cleanUsername,
+        email: displayEmail,
+        authEmail,
         roleId: roleId || 'role-cashier',
         roleName: roleName || 'كاشير (Cashier)',
-        branch: branch || settings.branchName || 'الفرع الرئيسي',
+        branch: resolvedBranch,
         commissionPercent: Number(commissionPercent || 0),
         maxSalesDiscount: Number(maxSalesDiscount || 0),
         accessAllBranches: accessAllBranches !== false,
-        allowedBranches: Array.isArray(allowedBranches) ? allowedBranches : [],
+        allowedBranches: resolvedAllowedBranches,
         mobile: mobile || '',
         active: isActive !== false,
         allowLogin: allowLogin !== false,
         createdAt: new Date().toISOString(),
+        ...baseExtraFields,
       };
       await setDoc(doc(db, 'userDirectory', empUid), staffDoc);
       await setDoc(doc(db, 'businesses', bizId, 'staff', empUid), staffDoc);
-      await signOut(secondaryAuth);
-      showToast(lang === 'ar' ? `تم إنشاء حساب الموظف (${name}) معزولاً لنشاطك فقط!` : 'Isolated staff account created!');
+      if (allowLogin !== false && authEmail) {
+        await syncStaffLoginAliases(staffDoc);
+      }
+      showToast(lang === 'ar' ? `تم إنشاء حساب الموظف (${staffDoc.name}) بنجاح!` : 'Staff account created!');
       return staffDoc;
     }
 
+    const localId = `stf-${Date.now()}`;
     const localStaff = {
-      id: `stf-${Date.now()}`,
-      username: username || email.split('@')[0],
-      name,
-      email: email.trim(),
+      id: localId,
+      uid: localId,
+      businessId: bizId,
+      username: cleanUsername,
+      name: name || cleanUsername,
+      email: displayEmail,
+      authEmail: buildInternalAuthEmail(cleanUsername, displayEmail, localId),
       roleId: roleId || 'role-cashier',
       roleName: roleName || 'كاشير (Cashier)',
-      branch: branch || settings.branchName || 'الفرع الرئيسي',
+      branch: resolvedBranch,
       commissionPercent: Number(commissionPercent || 0),
       maxSalesDiscount: Number(maxSalesDiscount || 0),
       accessAllBranches: accessAllBranches !== false,
-      allowedBranches: Array.isArray(allowedBranches) ? allowedBranches : [],
+      allowedBranches: resolvedAllowedBranches,
       mobile: mobile || '',
       active: isActive !== false,
       allowLogin: allowLogin !== false,
+      createdAt: new Date().toISOString(),
+      _localPassword: password || '',
+      _localOnly: true,
+      ...baseExtraFields,
     };
-    setStaffMembers((prev) => [localStaff, ...prev]);
-    showToast(lang === 'ar' ? `تم إضافة الموظف (${name}) بنجاح` : 'Staff member added');
+    const nextList = [localStaff, ...staffMembers];
+    setStaffMembers(nextList);
+    saveLocal('staffMembers', nextList);
+    await syncStaffLoginAliases(localStaff);
+    showToast(lang === 'ar' ? `تم إضافة الموظف (${localStaff.name}) بنجاح` : 'Staff member added');
     return localStaff;
   };
 
-  const updateStaffAccount = async (staffId, patch) => {
-    const bizId = activeBusinessId || user?.uid;
-    setStaffMembers((prev) =>
-      prev.map((s) => (s.id === staffId ? { ...s, ...patch } : s))
-    );
+  const updateStaffAccount = async (staffId, patch = {}) => {
+    const bizId = activeBusinessId || user?.uid || 'demo-elmghrabi';
+    const existing = staffMembers.find((s) => s.id === staffId) || {};
+    const oldAliasStrings = [existing.username, existing.email, existing.authEmail].filter(Boolean);
+
+    const { newPassword, ...restPatch } = patch;
+    const cleanPatchInput = { ...restPatch };
+    if (typeof cleanPatchInput.username === 'string') {
+      cleanPatchInput.username = cleanPatchInput.username.trim().replace(/\s+/g, ' ');
+    }
+    if (typeof cleanPatchInput.email === 'string') {
+      cleanPatchInput.email = cleanPatchInput.email.trim();
+    }
+
+    // Keep branch & allowedBranches synchronized when restricting a staff member to specific branches
+    const nextAccessAll =
+      cleanPatchInput.accessAllBranches !== undefined
+        ? cleanPatchInput.accessAllBranches
+        : existing.accessAllBranches !== false;
+    const nextAllowedBranches = Array.isArray(cleanPatchInput.allowedBranches)
+      ? cleanPatchInput.allowedBranches
+      : Array.isArray(existing.allowedBranches)
+      ? existing.allowedBranches
+      : [];
+    const nextBranch =
+      nextAccessAll
+        ? cleanPatchInput.branch || existing.branch || settings.branchName || 'الفرع الرئيسي'
+        : nextAllowedBranches[0] || cleanPatchInput.branch || existing.branch || settings.branchName || 'الفرع الرئيسي';
+
+    let targetId = staffId;
+    let mergedDoc = {
+      ...existing,
+      ...cleanPatchInput,
+      id: targetId,
+      uid: targetId,
+      businessId: existing.businessId || bizId,
+      accessAllBranches: nextAccessAll,
+      allowedBranches: nextAccessAll ? [] : nextAllowedBranches,
+      branch: nextBranch,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (newPassword && newPassword.length >= 6) {
+      mergedDoc._localPassword = newPassword;
+    }
+
+    // In Firebase mode, if login is enabled and staff didn't yet have a real Firebase Auth account, provision one cleanly now!
+    if (
+      authMode === 'firebase' &&
+      db &&
+      secondaryAuth &&
+      mergedDoc.allowLogin !== false &&
+      (!mergedDoc.authEmail || String(targetId).startsWith('stf-'))
+    ) {
+      const pwd = newPassword && newPassword.length >= 6 ? newPassword : `Tmp${Date.now().toString().slice(-6)}`;
+      let authEmail = buildInternalAuthEmail(mergedDoc.username, mergedDoc.email, Date.now().toString(36));
+      try {
+        const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, pwd);
+        const newUid = cred.user.uid;
+        mergedDoc = {
+          ...mergedDoc,
+          id: newUid,
+          uid: newUid,
+          authEmail,
+          businessId: bizId,
+        };
+        if (targetId !== newUid) {
+          await deleteDoc(doc(db, 'businesses', bizId, 'staff', targetId)).catch(() => {});
+          await deleteDoc(doc(db, 'userDirectory', targetId)).catch(() => {});
+          targetId = newUid;
+        }
+      } catch (err) {
+        if (err?.code === 'auth/email-already-in-use' && !isValidEmailAddress(mergedDoc.email)) {
+          authEmail = buildInternalAuthEmail('', '', `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`);
+          const credRetry = await createUserWithEmailAndPassword(secondaryAuth, authEmail, pwd);
+          const newUid = credRetry.user.uid;
+          mergedDoc = { ...mergedDoc, id: newUid, uid: newUid, authEmail, businessId: bizId };
+          if (targetId !== newUid) {
+            await deleteDoc(doc(db, 'businesses', bizId, 'staff', targetId)).catch(() => {});
+            await deleteDoc(doc(db, 'userDirectory', targetId)).catch(() => {});
+            targetId = newUid;
+          }
+        }
+      } finally {
+        await signOut(secondaryAuth).catch(() => {});
+      }
+    }
+
+    const nextStaffList = staffMembers.some((s) => s.id === staffId)
+      ? staffMembers.map((s) => (s.id === staffId ? mergedDoc : s))
+      : [mergedDoc, ...staffMembers];
+    setStaffMembers(nextStaffList);
+    saveLocal('staffMembers', nextStaffList);
+
     if (authMode === 'firebase' && db && bizId) {
-      const cleanPatch = JSON.parse(JSON.stringify(patch));
+      const cleanFirestoreDoc = JSON.parse(JSON.stringify(mergedDoc));
+      delete cleanFirestoreDoc._localPassword;
+      delete cleanFirestoreDoc._localOnly;
       await Promise.all([
-        setDoc(doc(db, 'businesses', bizId, 'staff', staffId), cleanPatch, { merge: true }).catch(() => {}),
-        setDoc(doc(db, 'userDirectory', staffId), cleanPatch, { merge: true }).catch(() => {}),
+        setDoc(doc(db, 'businesses', bizId, 'staff', targetId), cleanFirestoreDoc, { merge: true }),
+        setDoc(doc(db, 'userDirectory', targetId), cleanFirestoreDoc, { merge: true }),
       ]);
     }
+
+    await syncStaffLoginAliases(mergedDoc, oldAliasStrings);
     showToast(lang === 'ar' ? 'تم تحديث بيانات الموظف بنجاح' : 'Staff updated');
+    return mergedDoc;
   };
 
   const denyNoPerm = (actionAr) => {
@@ -922,12 +1363,27 @@ export function AppProvider({ children }) {
   const removeStaffAccount = async (staffId) => {
     if (!hasPermission('user.delete')) return denyNoPerm('حذف المستخدمين');
     const bizId = activeBusinessId || user?.uid;
+    const existing = staffMembers.find((s) => s.id === staffId);
+    const oldKeys = [existing?.username, existing?.email, existing?.authEmail]
+      .map((x) => normalizeLoginIdentifier(x))
+      .filter(Boolean);
+
     if (authMode === 'firebase' && db && bizId) {
-      await deleteDoc(doc(db, 'businesses', bizId, 'staff', staffId));
-      await deleteDoc(doc(db, 'userDirectory', staffId));
-    } else {
-      setStaffMembers((prev) => prev.filter((s) => s.id !== staffId));
+      await deleteDoc(doc(db, 'businesses', bizId, 'staff', staffId)).catch(() => {});
+      await deleteDoc(doc(db, 'userDirectory', staffId)).catch(() => {});
+      for (const k of oldKeys) {
+        const docId = toStaffAliasDocId(k);
+        if (docId) deleteDoc(doc(db, 'publicCustomerPortals', docId)).catch(() => {});
+      }
     }
+    const nextList = staffMembers.filter((s) => s.id !== staffId);
+    setStaffMembers(nextList);
+    saveLocal('staffMembers', nextList);
+    const prevAliases = loadLocal('staffLoginAliases', []);
+    saveLocal(
+      'staffLoginAliases',
+      prevAliases.filter((a) => a.uid !== staffId && !oldKeys.includes(a.key))
+    );
     showToast(lang === 'ar' ? 'تم حذف حساب الموظف' : 'Staff account removed', 'info');
   };
 

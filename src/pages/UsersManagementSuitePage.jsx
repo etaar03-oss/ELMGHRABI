@@ -165,28 +165,79 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
       e.preventDefault();
       setUserErr('');
       const fullName = `${uForm.surname ? `${uForm.surname} ` : ''}${uForm.firstName}${uForm.lastName ? ` ${uForm.lastName}` : ''}`.trim();
-      if (!fullName || !uForm.email.trim()) {
-        setUserErr(t('الاسم والبريد الإلكتروني مطلوبان', 'Name and email are required'));
+      if (!fullName) {
+        setUserErr(t('الاسم الأول للموظف مطلوب', 'Employee first name is required'));
         return;
       }
 
+      if (uForm.allowLogin && !uForm.username.trim()) {
+        setUserErr(t('أدخل اسم المستخدم للدخول (بالعربية أو الإنجليزية)', 'Login username (Arabic or English) is required'));
+        return;
+      }
+
+      if (!uForm.accessAllBranches && (!uForm.allowedBranches || uForm.allowedBranches.length === 0)) {
+        setUserErr(t('اختر فرعاً واحداً على الأقل أو فعّل «كل الفروع»', 'Select at least one branch or enable All Branches'));
+        return;
+      }
+
+      if (uForm.allowLogin && !editingUserId) {
+        if (!uForm.password || uForm.password.length < 6) {
+          setUserErr(t('كلمة السر يجب أن تكون 6 أحرف على الأقل', 'Password must be at least 6 chars'));
+          return;
+        }
+        if (uForm.password !== uForm.confirmPassword) {
+          setUserErr(t('كلمة السر وتأكيد كلمة السر غير متطابقين', 'Passwords do not match'));
+          return;
+        }
+      }
+
+      if (uForm.allowLogin && editingUserId && uForm.password) {
+        if (uForm.password.length < 6) {
+          setUserErr(t('كلمة السر يجب أن تكون 6 أحرف على الأقل', 'Password must be at least 6 chars'));
+          return;
+        }
+        if (uForm.password !== uForm.confirmPassword) {
+          setUserErr(t('كلمة السر وتأكيد كلمة السر غير متطابقين', 'Passwords do not match'));
+          return;
+        }
+      }
+
       const roleObj = (roles || []).find((r) => r.id === uForm.roleId);
+      const primaryBranch = uForm.accessAllBranches
+        ? settings.branchName || 'الفرع الرئيسي'
+        : uForm.allowedBranches?.[0] || settings.branchName || 'الفرع الرئيسي';
+
       if (editingUserId) {
         setUserSaving(true);
         try {
           await updateStaffAccount(editingUserId, {
+            username: uForm.username.trim() || fullName,
             name: fullName,
+            surname: uForm.surname.trim(),
+            firstName: uForm.firstName.trim(),
+            lastName: uForm.lastName.trim(),
+            email: uForm.email.trim(),
             roleId: uForm.roleId,
             roleName: roleObj?.name || 'كاشير (Cashier)',
             active: uForm.isActive,
+            enableServicePin: uForm.enableServicePin,
             allowLogin: uForm.allowLogin,
             commissionPercent: Number(uForm.commissionPercent || 0),
             maxSalesDiscount: Number(uForm.maxSalesDiscount || 0),
+            selectedContactsOnly: uForm.selectedContactsOnly,
             accessAllBranches: uForm.accessAllBranches,
-            allowedBranches: uForm.allowedBranches,
+            allowedBranches: uForm.accessAllBranches ? [] : uForm.allowedBranches,
+            branch: primaryBranch,
+            dob: uForm.dob,
+            gender: uForm.gender,
+            maritalStatus: uForm.maritalStatus,
+            idProofNumber: uForm.idProofNumber,
+            currentAddress: uForm.currentAddress,
             mobile: uForm.mobile,
+            bankAccountHolder: uForm.bankAccountHolder,
             bankName: uForm.bankName,
             bankAccountNumber: uForm.bankAccountNumber,
+            ...(uForm.password ? { newPassword: uForm.password } : {}),
           });
           setEditingUserId(null);
           setUForm(EMPTY_USER);
@@ -204,36 +255,34 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
         return;
       }
 
-      if (uForm.allowLogin) {
-        if (!uForm.username.trim()) {
-          setUserErr(t('أدخل اسم المستخدم للدخول بالإنجليزية', 'Username is required'));
-          return;
-        }
-        if (!uForm.password || uForm.password.length < 6) {
-          setUserErr(t('كلمة السر يجب أن تكون 6 أحرف على الأقل', 'Password must be at least 6 chars'));
-          return;
-        }
-        if (uForm.password !== uForm.confirmPassword) {
-          setUserErr(t('كلمة السر وتأكيد كلمة السر غير متطابقين', 'Passwords do not match'));
-          return;
-        }
-      }
       setUserSaving(true);
       try {
         await createStaffAccount({
-          username: uForm.username.trim() || `user${Date.now().toString().slice(-4)}`,
+          username: uForm.username.trim() || fullName,
           name: fullName,
+          surname: uForm.surname.trim(),
+          firstName: uForm.firstName.trim(),
+          lastName: uForm.lastName.trim(),
           email: uForm.email.trim(),
           password: uForm.password || `Tmp${Date.now().toString().slice(-6)}`,
           roleId: uForm.roleId,
           roleName: roleObj?.name || 'كاشير (Cashier)',
+          branch: primaryBranch,
           isActive: uForm.isActive,
+          enableServicePin: uForm.enableServicePin,
           allowLogin: uForm.allowLogin,
           commissionPercent: Number(uForm.commissionPercent || 0),
           maxSalesDiscount: Number(uForm.maxSalesDiscount || 0),
+          selectedContactsOnly: uForm.selectedContactsOnly,
           accessAllBranches: uForm.accessAllBranches,
-          allowedBranches: uForm.allowedBranches,
+          allowedBranches: uForm.accessAllBranches ? [] : uForm.allowedBranches,
+          dob: uForm.dob,
+          gender: uForm.gender,
+          maritalStatus: uForm.maritalStatus,
+          idProofNumber: uForm.idProofNumber,
+          currentAddress: uForm.currentAddress,
           mobile: uForm.mobile,
+          bankAccountHolder: uForm.bankAccountHolder,
           bankName: uForm.bankName,
           bankAccountNumber: uForm.bankAccountNumber,
         });
@@ -282,8 +331,14 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
                   <input value={uForm.lastName} onChange={(e) => setUForm({ ...uForm, lastName: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('الايميل:*', 'Email:*')}</label>
-                  <input type="email" required value={uForm.email} onChange={(e) => setUForm({ ...uForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  <label className="block text-xs font-bold text-slate-600 mb-1">{t('الايميل (اختياري):', 'Email (Optional):')}</label>
+                  <input
+                    type="email"
+                    value={uForm.email}
+                    onChange={(e) => setUForm({ ...uForm, email: e.target.value })}
+                    placeholder={t('اختياري — يمكن الدخول باسم المستخدم', 'Optional — login with username')}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
                 </div>
               </div>
               <div className="flex flex-wrap gap-6 pt-2 border-t border-slate-100 text-xs font-bold text-slate-700">
@@ -311,19 +366,45 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
                 </label>
               </div>
 
-              {uForm.allowLogin && !editingUserId && (
+              {uForm.allowLogin && (
                 <div className="grid sm:grid-cols-3 gap-3 bg-blue-50/40 p-4 rounded-xl border border-blue-100">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">{t('إسم المستخدم للدخول (إنجليزي):*', 'Username:*')}</label>
-                    <input required value={uForm.username} onChange={(e) => setUForm({ ...uForm, username: e.target.value })} placeholder="cashier1" className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" />
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {t('إسم المستخدم للدخول (عربي أو إنجليزي):*', 'Username (Arabic or English):*')}
+                    </label>
+                    <input
+                      required
+                      value={uForm.username}
+                      onChange={(e) => setUForm({ ...uForm, username: e.target.value })}
+                      placeholder={t('مثال: أحمد محمد أو cashier1', 'e.g. أحمد or cashier1')}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold"
+                    />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">{t('كلمة السر:*', 'Password:*')}</label>
-                    <input type="password" required value={uForm.password} onChange={(e) => setUForm({ ...uForm, password: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {editingUserId ? t('كلمة سر جديدة (اختياري):', 'New Password (Optional):') : t('كلمة السر:*', 'Password:*')}
+                    </label>
+                    <input
+                      type="password"
+                      required={!editingUserId}
+                      value={uForm.password}
+                      onChange={(e) => setUForm({ ...uForm, password: e.target.value })}
+                      placeholder={editingUserId ? t('اتركه فارغاً للإبقاء على الحالية', 'Leave blank to keep current') : '••••••'}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                    />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">{t('تأكيد كلمة السر:*', 'Confirm Password:*')}</label>
-                    <input type="password" required value={uForm.confirmPassword} onChange={(e) => setUForm({ ...uForm, confirmPassword: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {editingUserId ? t('تأكيد كلمة السر الجديدة:', 'Confirm New Password:') : t('تأكيد كلمة السر:*', 'Confirm Password:*')}
+                    </label>
+                    <input
+                      type="password"
+                      required={!editingUserId}
+                      value={uForm.confirmPassword}
+                      onChange={(e) => setUForm({ ...uForm, confirmPassword: e.target.value })}
+                      placeholder={editingUserId ? t('اتركه فارغاً للإبقاء على الحالية', 'Leave blank to keep current') : '••••••'}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                    />
                   </div>
                 </div>
               )}
@@ -528,9 +609,10 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
-                <th className="px-4 py-3 text-start">{t('إسم المستخدم للدخول - كلمة واحدة بالانجليزية', 'Username')}</th>
+                <th className="px-4 py-3 text-start">{t('إسم المستخدم للدخول (عربي / إنجليزي)', 'Username')}</th>
                 <th className="px-4 py-3 text-start">{t('الإسم', 'Name')}</th>
                 <th className="px-4 py-3 text-center">{t('الصلاحية', 'Role')}</th>
+                <th className="px-4 py-3 text-center">{t('الفروع', 'Branches')}</th>
                 <th className="px-4 py-3 text-start">{t('الايميل', 'Email')}</th>
                 <th className="px-4 py-3 text-center no-print">{t('خيار', 'Action')}</th>
               </tr>
@@ -540,15 +622,23 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
                 <td className="px-4 py-3 font-mono font-bold text-emerald-700">owner</td>
                 <td className="px-4 py-3 font-extrabold text-slate-900">{settings.ownerName || settings.businessName}</td>
                 <td className="px-4 py-3 text-center"><span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-black">{t('مالك المنشأة', 'Admin')}</span></td>
-                <td className="px-4 py-3 text-slate-600">{settings.email}</td>
+                <td className="px-4 py-3 text-center text-emerald-700 font-bold">{t('كل الفروع', 'All Branches')}</td>
+                <td className="px-4 py-3 text-slate-600">{settings.email || '—'}</td>
                 <td className="px-4 py-3 text-center text-slate-400">—</td>
               </tr>
               {staffMembers.map((u) => (
                 <tr key={u.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 font-mono font-bold text-blue-600">{u.username}</td>
+                  <td className="px-4 py-3 font-bold text-blue-600">{u.username || '—'}</td>
                   <td className="px-4 py-3 font-extrabold text-slate-900">{u.name}</td>
                   <td className="px-4 py-3 text-center"><span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold">{u.roleName || u.role}</span></td>
-                  <td className="px-4 py-3 text-slate-500">{u.email}</td>
+                  <td className="px-4 py-3 text-center">
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
+                      {u.accessAllBranches !== false
+                        ? t('كل الفروع', 'All')
+                        : (u.allowedBranches || []).join('، ') || u.branch || t('محدد', 'Assigned')}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-slate-500">{u.email || t('اختياري', 'Optional')}</td>
                   <td className="px-4 py-3 text-center no-print">
                     <div className="inline-flex items-center gap-1">
                       <button onClick={() => setViewUserObj(u)} className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"><Eye className="w-3 h-3" />{t('فحص', 'View')}</button>
@@ -556,21 +646,38 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
                         <button
                           onClick={() => {
                             const parts = String(u.name || '').trim().split(/\s+/);
+                            const resolvedBranches =
+                              Array.isArray(u.allowedBranches) && u.allowedBranches.length > 0
+                                ? u.allowedBranches
+                                : u.branch && u.accessAllBranches === false
+                                ? [u.branch]
+                                : [];
                             setEditingUserId(u.id);
                             setUserErr('');
                             setUForm({
                               ...EMPTY_USER,
-                              firstName: parts[0] || u.name || '',
-                              lastName: parts.slice(1).join(' '),
+                              surname: u.surname || '',
+                              firstName: u.firstName || parts[0] || u.name || '',
+                              lastName: u.lastName != null ? u.lastName : parts.slice(1).join(' '),
                               email: u.email || '',
                               username: u.username || '',
+                              password: '',
+                              confirmPassword: '',
                               roleId: u.roleId || roles?.[1]?.id || 'role-cashier',
                               isActive: u.active !== false,
+                              enableServicePin: Boolean(u.enableServicePin),
                               allowLogin: u.allowLogin !== false,
                               accessAllBranches: u.accessAllBranches !== false,
-                              allowedBranches: Array.isArray(u.allowedBranches) ? u.allowedBranches : [],
+                              allowedBranches: resolvedBranches,
                               commissionPercent: String(u.commissionPercent || ''),
                               maxSalesDiscount: String(u.maxSalesDiscount || ''),
+                              selectedContactsOnly: Boolean(u.selectedContactsOnly),
+                              dob: u.dob || '',
+                              gender: u.gender || '',
+                              maritalStatus: u.maritalStatus || '',
+                              idProofNumber: u.idProofNumber || '',
+                              currentAddress: u.currentAddress || '',
+                              bankAccountHolder: u.bankAccountHolder || '',
                               mobile: u.mobile || '',
                               bankName: u.bankName || '',
                               bankAccountNumber: u.bankAccountNumber || '',
