@@ -1874,7 +1874,12 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
               type="button"
               onClick={() => {
                 setOpenSellMenuId(null);
-                printThermalHtml({ invoice: inv, settings, formatMoney });
+                printThermalHtml({
+                  invoice: inv,
+                  settings,
+                  formatMoney,
+                  printedBy: user?.displayName || user?.username || user?.email || settings?.ownerName || 'المدير',
+                });
               }}
               className={menuItemCls}
             >
@@ -2359,7 +2364,7 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button type="button" onClick={() => printThermalHtml({ invoice: liveInv, settings, formatMoney })} className="px-4 py-2 rounded-xl bg-blue-50 text-blue-700 font-extrabold inline-flex items-center gap-1 cursor-pointer">
+                <button type="button" onClick={() => printThermalHtml({ invoice: liveInv, settings, formatMoney, printedBy: user?.displayName || user?.username || user?.email || settings?.ownerName || 'المدير' })} className="px-4 py-2 rounded-xl bg-blue-50 text-blue-700 font-extrabold inline-flex items-center gap-1 cursor-pointer">
                   <Printer className="w-3.5 h-3.5" />طباعة
                 </button>
                 <button type="button" onClick={() => { setPaymentsModalInv(null); setAddVoucherOpen(false); }} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">إغلاق</button>

@@ -570,6 +570,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
         paperWidth,
         formatMoney,
         portalUrl: getCustomerPortalUrl(created),
+        printedBy: user?.displayName || user?.username || user?.email || settings?.ownerName || 'الكاشير',
       });
     }
   };

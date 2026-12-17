@@ -76,6 +76,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuSearch, setMenuSearch] = useState('');
   const [openGroups, setOpenGroups] = useState({});
+  const [addonSectionOpen, setAddonSectionOpen] = useState(false);
 
   // Top bar popovers & dynamic module modals
   const [showCalc, setShowCalc] = useState(false);
@@ -421,6 +422,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       },
       {
         section: t('موديولات مضافة', 'Add-on Modules'),
+        sectionId: 'section-addons',
+        collapsible: true,
         items: [
           ...MARKETPLACE_MODULES.filter((mod) => {
             if (
@@ -602,19 +605,54 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             })
             .filter(Boolean);
           if (visibleItems.length === 0) return null;
+          const isAddonActiveInside =
+            Boolean(group.collapsible) &&
+            visibleItems.some(
+              (it) =>
+                it.id === activeTab ||
+                (Array.isArray(it.children) && it.children.some((c) => c.id === activeTab))
+            );
+          const isSectionOpen = !group.collapsible || Boolean(q) || addonSectionOpen || isAddonActiveInside;
 
           return (
             <div key={gIdx} className="space-y-1">
               {group.section && (!sidebarCollapsed || isMobile) && (
-                <div className="px-2.5 pt-2 pb-1 flex items-center gap-2">
-                  <span className="text-[11px] font-extrabold text-emerald-600 whitespace-nowrap">
-                    {group.section}
-                  </span>
-                  <span className="h-px flex-1 bg-slate-100" />
-                </div>
+                group.collapsible ? (
+                  <button
+                    type="button"
+                    onClick={() => setAddonSectionOpen((v) => !v)}
+                    className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-xs font-extrabold transition cursor-pointer ${
+                      isSectionOpen
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'text-emerald-700 hover:bg-emerald-50/70 border border-transparent'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Store className="w-4 h-4 shrink-0 text-emerald-600" />
+                      <span className="truncate">{group.section}</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                        {visibleItems.length}
+                      </span>
+                    </span>
+                    {isSectionOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                  </button>
+                ) : (
+                  <div className="px-2.5 pt-2 pb-1 flex items-center gap-2">
+                    <span className="text-[11px] font-extrabold text-emerald-600 whitespace-nowrap">
+                      {group.section}
+                    </span>
+                    <span className="h-px flex-1 bg-slate-100" />
+                  </div>
+                )
               )}
 
-              {visibleItems.map((item) => {
+              {(isSectionOpen || (sidebarCollapsed && !isMobile)) && (
+                <div className={group.collapsible && (!sidebarCollapsed || isMobile) ? 'ps-2 space-y-1 border-s-2 border-emerald-100 ms-2.5' : 'space-y-1'}>
+                  {visibleItems.map((item) => {
                 const hasChildren = Boolean(item.children?.length);
                 const isGroupOpen = openGroups[item.id] || Boolean(q);
                 const isActive =
@@ -703,6 +741,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                   </div>
                 );
               })}
+                </div>
+              )}
             </div>
           );
         })}

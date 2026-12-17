@@ -12,6 +12,7 @@ export function printThermalHtml({
   installmentPlan = null,
   portalUrl = '',
   repairInfo = null,
+  printedBy = '',
 }) {
   const is58 = paperWidth === '58mm';
   const isA4 = paperWidth === 'A4';
@@ -20,6 +21,10 @@ export function printThermalHtml({
     : `@page { size: ${paperWidth} auto; margin: 0mm; }`;
   const bodyWidth = isA4 ? '100%' : is58 ? '54mm' : '76mm';
   const fontSize = isA4 ? '13px' : is58 ? '10px' : '11.5px';
+
+  const sellerName =
+    invoice.cashierName || invoice.createdBy || settings?.ownerName || 'الكاشير';
+  const printerName = printedBy || invoice.printedBy || sellerName;
 
   const totalNum = Number(invoice.total || 0);
   const paidNum = Number(invoice.paidAmount ?? totalNum);
@@ -112,6 +117,8 @@ export function printThermalHtml({
   <div class="row"><span>رقم الفاتورة:</span><span class="bold">${invoice.invoiceNumber}</span></div>
   <div class="row"><span>التاريخ:</span><span>${invoice.date}</span></div>
   <div class="row"><span>العميل:</span><span class="bold">${invoice.customerName || 'عميل نقدي'}</span></div>
+  <div class="row"><span>القائم بالبيع:</span><span class="bold">${sellerName}</span></div>
+  <div class="row"><span>القائم بالطباعة:</span><span class="bold">${printerName}</span></div>
   <div class="row"><span>طريقة الدفع:</span><span class="bold">${invoice.paymentMethod || 'نقدي'}</span></div>
   <div class="row"><span>حالة السداد:</span><span class="bold">${paymentStatusLabel}</span></div>
 
@@ -192,6 +199,7 @@ export function printThermalHtml({
 export function InvoiceReceiptModal({ invoice, onClose }) {
   const {
     settings,
+    user,
     installments,
     contacts,
     addonData,
@@ -255,6 +263,16 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
     ? t('آجل (مدفوع جزئياً)', 'Partial Credit')
     : t('آجل بالكامل', 'Full Credit');
 
+  const sellerName =
+    invoice.cashierName || invoice.createdBy || settings?.ownerName || t('الكاشير', 'Cashier');
+  const printerName =
+    user?.displayName ||
+    user?.username ||
+    user?.email ||
+    invoice.printedBy ||
+    settings?.ownerName ||
+    sellerName;
+
   const portalUrl = getCustomerPortalUrl(invoice);
   const qrPayload = portalUrl;
 
@@ -272,6 +290,7 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
       installmentPlan: matchedPlan || null,
       portalUrl,
       repairInfo,
+      printedBy: printerName,
     });
   };
 
@@ -404,6 +423,14 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
               <div className="flex justify-between">
                 <span className="text-slate-500">{t('العميل:', 'Customer:')}</span>
                 <span className="font-extrabold">{invoice.customerName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{t('القائم بالبيع:', 'Sold By:')}</span>
+                <span className="font-extrabold text-slate-900">{sellerName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{t('القائم بالطباعة:', 'Printed By:')}</span>
+                <span className="font-extrabold text-blue-700">{printerName}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">{t('الدفع:', 'Method:')}</span>
