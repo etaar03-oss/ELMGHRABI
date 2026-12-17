@@ -106,6 +106,7 @@ export function SuperAdminPage() {
   const [activateCycle, setActivateCycle] = useState('monthly');
   const [activateDays, setActivateDays] = useState('30');
   const [activateBranches, setActivateBranches] = useState('3');
+  const [activateUsers, setActivateUsers] = useState('5');
   const [quotaDraft, setQuotaDraft] = useState({ maxUsers: 3, maxBranches: 1, maxPos: 1 });
 
   useEffect(() => {
@@ -669,28 +670,47 @@ export function SuperAdminPage() {
                             <option value="annual">{t('سنوي', 'Annual')}</option>
                           </select>
                         </div>
-                        <div className="mt-1.5 flex items-center gap-1.5 text-[11px]">
-                          <span className="text-slate-500 font-bold">{t('حد الفروع:', 'Branches:')}:</span>
-                          <input
-                            type="number"
-                            min="1"
-                            defaultValue={Number(sub.maxBranches ?? planObj?.maxBranches ?? 1)}
-                            onBlur={(e) => {
-                              const nextB = Math.max(1, Number(e.target.value || 1));
-                              const currAllowed = sub.allowedModules ?? planObj?.allowedModules ?? [];
-                              const nextAllowed =
-                                nextB > 1 && !currAllowed.includes('multi_branches')
-                                  ? [...currAllowed, 'multi_branches']
-                                  : currAllowed;
-                              adminUpdateTenantSubscription(ten.id, {
-                                maxBranches: nextB,
-                                allowedModules: nextAllowed,
-                              });
-                            }}
-                            className="w-14 px-2 py-0.5 rounded-lg border border-slate-200 bg-white font-black text-center text-emerald-700"
-                            title="حدد عدد الفروع المسموح بها لهذا النشاط"
-                          />
-                          <span className="text-[10px] text-slate-400">فرع</span>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                          <div className="flex items-center gap-1">
+                            <span className="text-slate-500 font-bold">{t('حد الفروع:', 'Branches:')}:</span>
+                            <input
+                              type="number"
+                              min="1"
+                              defaultValue={Number(sub.maxBranches ?? planObj?.maxBranches ?? 1)}
+                              onBlur={(e) => {
+                                const nextB = Math.max(1, Number(e.target.value || 1));
+                                const currAllowed = sub.allowedModules ?? planObj?.allowedModules ?? [];
+                                const nextAllowed =
+                                  nextB > 1 && !currAllowed.includes('multi_branches')
+                                    ? [...currAllowed, 'multi_branches']
+                                    : currAllowed;
+                                adminUpdateTenantSubscription(ten.id, {
+                                  maxBranches: nextB,
+                                  customQuotasLocked: true,
+                                  allowedModules: nextAllowed,
+                                });
+                              }}
+                              className="w-12 px-1.5 py-0.5 rounded-lg border border-slate-200 bg-white font-black text-center text-emerald-700"
+                              title="حدد عدد الفروع المسموح بها لهذا النشاط"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span className="text-slate-500 font-bold">{t('حد المستخدمين:', 'Users:')}:</span>
+                            <input
+                              type="number"
+                              min="0"
+                              defaultValue={Number(sub.maxUsers ?? planObj?.maxUsers ?? 3)}
+                              onBlur={(e) => {
+                                const nextU = Math.max(0, Number(e.target.value ?? 1));
+                                adminUpdateTenantSubscription(ten.id, {
+                                  maxUsers: nextU,
+                                  customQuotasLocked: true,
+                                });
+                              }}
+                              className="w-12 px-1.5 py-0.5 rounded-lg border border-blue-200 bg-white font-black text-center text-blue-700"
+                              title="حدد عدد المستخدمين للنشاط (0 = غير محدود)"
+                            />
+                          </div>
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center">
@@ -762,6 +782,7 @@ export function SuperAdminPage() {
                               setActivateCycle('monthly');
                               setActivateDays('30');
                               setActivateBranches(String(ten.subscription?.maxBranches ?? defPlan?.maxBranches ?? 3));
+                              setActivateUsers(String(ten.subscription?.maxUsers ?? defPlan?.maxUsers ?? 5));
                               setActivateTrialModal(true);
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg gradient-brand-rtl text-white font-extrabold cursor-pointer shadow-2xs"
@@ -1177,10 +1198,10 @@ export function SuperAdminPage() {
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-500 mb-1">{t('المستخدمين', 'Users')}</label>
+                    <label className="block font-bold text-slate-500 mb-1">{t('المستخدمين (0 = غير محدود)', 'Users (0 = ∞)')}</label>
                     <input
                       type="number"
-                      min="1"
+                      min="0"
                       value={plan.maxUsers}
                       onChange={(e) => handlePlanField(idx, 'maxUsers', e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
@@ -1458,7 +1479,7 @@ export function SuperAdminPage() {
                     type="button"
                     onClick={async () => {
                       const nextBranches = Math.max(1, Number(quotaDraft.maxBranches || 1));
-                      const nextUsers = Math.max(1, Number(quotaDraft.maxUsers || 1));
+                      const nextUsers = Math.max(0, Number(quotaDraft.maxUsers ?? 1));
                       const nextPos = Math.max(1, Number(quotaDraft.maxPos || 1));
                       const nextAllowed =
                         nextBranches > 1 && !currAllowed.includes('multi_branches')
@@ -1468,9 +1489,10 @@ export function SuperAdminPage() {
                         maxUsers: nextUsers,
                         maxBranches: nextBranches,
                         maxPos: nextPos,
+                        customQuotasLocked: true,
                         allowedModules: nextAllowed,
                       });
-                      showToast(t(`تم حفظ حد (${nextBranches}) فرع لهذا النشاط بنجاح`, 'Limits updated'));
+                      showToast(t(`تم حفظ حد (${nextUsers === 0 ? 'غير محدود' : nextUsers}) مستخدم و(${nextBranches}) فرع لهذا النشاط`, 'Limits updated'));
                     }}
                     className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
                   >
@@ -1479,10 +1501,10 @@ export function SuperAdminPage() {
                 </div>
                 <div className="grid grid-cols-3 gap-3 text-xs">
                   <div>
-                    <label className="block font-bold text-slate-500 mb-1">{t('الحد الأقصى للمستخدمين', 'Max Users')}</label>
+                    <label className="block font-bold text-slate-500 mb-1">{t('حد المستخدمين (0 = غير محدود)', 'Max Users (0 = ∞)')}</label>
                     <input
                       type="number"
-                      min="1"
+                      min="0"
                       value={quotaDraft.maxUsers}
                       onChange={(e) => setQuotaDraft((p) => ({ ...p, maxUsers: e.target.value }))}
                       className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-black text-center"
@@ -1750,7 +1772,8 @@ export function SuperAdminPage() {
                       const pid = e.target.value;
                       setActivatePlanId(pid);
                       const chosen = plans.find((p) => p.id === pid);
-                      if (chosen?.maxBranches) setActivateBranches(String(chosen.maxBranches));
+                      if (chosen?.maxBranches != null) setActivateBranches(String(chosen.maxBranches));
+                      if (chosen?.maxUsers != null) setActivateUsers(String(chosen.maxUsers));
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
                   >
@@ -1775,7 +1798,7 @@ export function SuperAdminPage() {
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block font-bold text-slate-600 mb-1">مدة التفعيل (أيام)</label>
                   <input
@@ -1787,13 +1810,23 @@ export function SuperAdminPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-600 mb-1">عدد الفروع المخصصة للنشاط</label>
+                  <label className="block font-bold text-slate-600 mb-1">عدد الفروع</label>
                   <input
                     type="number"
                     min="1"
                     value={activateBranches}
                     onChange={(e) => setActivateBranches(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-emerald-300 font-mono font-black text-emerald-700"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">المستخدمين (0=∞)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={activateUsers}
+                    onChange={(e) => setActivateUsers(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-blue-300 font-mono font-black text-blue-700"
                   />
                 </div>
               </div>
@@ -1807,6 +1840,7 @@ export function SuperAdminPage() {
                   if (!ten || !pObj) return;
                   const days = Math.max(1, Number(activateDays || 30));
                   const customBranches = Math.max(1, Number(activateBranches || pObj.maxBranches || 1));
+                  const customUsers = Math.max(0, Number(activateUsers ?? pObj.maxUsers ?? 1));
                   const baseAllowed = Array.isArray(pObj.allowedModules) ? pObj.allowedModules : [];
                   const nextAllowed =
                     customBranches > 1 && !baseAllowed.includes('multi_branches')
@@ -1819,8 +1853,9 @@ export function SuperAdminPage() {
                     planName: pObj.nameAr,
                     planNameEn: pObj.nameEn || pObj.nameAr,
                     maxBranches: customBranches,
-                    maxUsers: Number(pObj.maxUsers || 1),
+                    maxUsers: customUsers,
                     maxPos: Number(pObj.maxPos || 1),
+                    customQuotasLocked: true,
                     allowedModules: nextAllowed,
                     status: 'active',
                     billingCycle: activateCycle,

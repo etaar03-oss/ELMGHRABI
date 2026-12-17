@@ -28,6 +28,7 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
     saveAddonRecord,
     removeAddonRecord,
     createStaffAccount,
+    updateStaffAccount,
     removeStaffAccount,
     invoices,
     expenses,
@@ -79,6 +80,7 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
   // STATES FOR /users (Dynamic Form with Accordions & Toggles)
   // =========================================================================
   const [userView, setUserView] = useState('list'); // 'list' | 'form'
+  const [editingUserId, setEditingUserId] = useState(null);
   const [userLimitModal, setUserLimitModal] = useState(false);
   const [viewUserObj, setViewUserObj] = useState(null);
   const [userSaving, setUserSaving] = useState(false);
@@ -152,8 +154,12 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
   // =========================================================================
   if (mode === 'users') {
     const activePlanObj = (plans || []).find((p) => p.id === settings.subscription?.planId);
-    const maxUsers = Number(settings.subscription?.maxUsers || activePlanObj?.maxUsers || 3);
-    const usedUsers = staffMembers.length + 1;
+    const rawMaxUsers = settings.subscription?.maxUsers ?? activePlanObj?.maxUsers ?? 3;
+    const maxUsers = Number(rawMaxUsers); // 0 means Unlimited Users
+    const isUnlimitedUsers = isSuperAdmin || maxUsers === 0;
+    const usedUsers = staffMembers.length + 1; // +1 includes the primary account owner
+    const quotaReached = !isUnlimitedUsers && usedUsers >= maxUsers;
+    const quotaPct = isUnlimitedUsers ? 100 : Math.min(100, Math.round((usedUsers / Math.max(1, maxUsers)) * 100));
 
     const handleSubmitUser = async (e) => {
       e.preventDefault();
@@ -163,6 +169,41 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
         setUserErr(t('الاسم والبريد الإلكتروني مطلوبان', 'Name and email are required'));
         return;
       }
+
+      const roleObj = (roles || []).find((r) => r.id === uForm.roleId);
+      if (editingUserId) {
+        setUserSaving(true);
+        try {
+          await updateStaffAccount(editingUserId, {
+            name: fullName,
+            roleId: uForm.roleId,
+            roleName: roleObj?.name || 'كاشير (Cashier)',
+            active: uForm.isActive,
+            allowLogin: uForm.allowLogin,
+            commissionPercent: Number(uForm.commissionPercent || 0),
+            maxSalesDiscount: Number(uForm.maxSalesDiscount || 0),
+            accessAllBranches: uForm.accessAllBranches,
+            allowedBranches: uForm.allowedBranches,
+            mobile: uForm.mobile,
+            bankName: uForm.bankName,
+            bankAccountNumber: uForm.bankAccountNumber,
+          });
+          setEditingUserId(null);
+          setUForm(EMPTY_USER);
+          setUserView('list');
+        } catch (err) {
+          setUserErr(err?.message || t('تعذر تحديث بيانات الموظف', 'Failed to update employee'));
+        } finally {
+          setUserSaving(false);
+        }
+        return;
+      }
+
+      if (quotaReached) {
+        setUserLimitModal(true);
+        return;
+      }
+
       if (uForm.allowLogin) {
         if (!uForm.username.trim()) {
           setUserErr(t('أدخل اسم المستخدم للدخول بالإنجليزية', 'Username is required'));
@@ -179,7 +220,6 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
       }
       setUserSaving(true);
       try {
-        const roleObj = (roles || []).find((r) => r.id === uForm.roleId);
         await createStaffAccount({
           username: uForm.username.trim() || `user${Date.now().toString().slice(-4)}`,
           name: fullName,
@@ -213,9 +253,9 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
           <div className="flex items-center justify-between">
             <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
               <UserPlus className="w-5 h-5 text-blue-600" />
-              {t('إضافة موظف جديد', 'Add New Employee')}
+              {editingUserId ? t('تعديل بيانات الموظف وصلاحياته', 'Edit Employee') : t('إضافة موظف جديد', 'Add New Employee')}
             </h1>
-            <button onClick={() => setUserView('list')} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold cursor-pointer">
+            <button onClick={() => { setEditingUserId(null); setUserView('list'); }} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold cursor-pointer">
               <ChevronRight className="w-4 h-4" />
               {t('العودة لقائمة الموظفين', 'Back to Users')}
             </button>
@@ -271,7 +311,7 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
                 </label>
               </div>
 
-              {uForm.allowLogin && (
+              {uForm.allowLogin && !editingUserId && (
                 <div className="grid sm:grid-cols-3 gap-3 bg-blue-50/40 p-4 rounded-xl border border-blue-100">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">{t('إسم المستخدم للدخول (إنجليزي):*', 'Username:*')}</label>
@@ -418,15 +458,41 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
     return (
       <div className="space-y-4">
         {renderQuickNav()}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
               <Users className="w-5 h-5 text-blue-600" />
-              {t('الموظفين', 'Employees')}
+              {t('الموظفين وإدارة المستخدمين', 'Employees & Users')}
             </h1>
-            <p className="text-xs text-slate-500">
-              {t(`إدارة المستخدمين — المستخدمون الحاليون: ${usedUsers} من أصل ${maxUsers}`, `Users: ${usedUsers} / ${maxUsers}`)}
-            </p>
+            <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
+              <span className="text-slate-500">
+                {t('المستخدمون الحاليون (شامل المالك):', 'Current Users:')}
+              </span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full font-black ${
+                  quotaReached
+                    ? 'bg-rose-100 text-rose-700'
+                    : isUnlimitedUsers
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-blue-100 text-blue-700'
+                }`}
+              >
+                {usedUsers} / {isUnlimitedUsers ? t('غير محدود', 'Unlimited') : `${maxUsers} مستخدم في باقة ${activePlanObj?.nameAr || settings.subscription?.planName || 'الحالية'}`}
+              </span>
+              {!isUnlimitedUsers && (
+                <>
+                  <div className="w-24 h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${quotaReached ? 'bg-rose-500' : 'bg-emerald-500'}`}
+                      style={{ width: `${quotaPct}%` }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-500">
+                    {quotaReached ? t('(اكتمل الحد الأقصى للباقة)', '(Limit Reached)') : t(`(متبقي ${maxUsers - usedUsers} متاح)`, `(${maxUsers - usedUsers} left)`)}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-2 no-print">
             <ExcelToolbar
@@ -438,18 +504,21 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
             {canCreateUser && (
               <button
                 onClick={() => {
-                  if (!isSuperAdmin && usedUsers >= maxUsers) {
+                  if (quotaReached) {
                     setUserLimitModal(true);
                     return;
                   }
+                  setEditingUserId(null);
                   setUserErr('');
                   setUForm(EMPTY_USER);
                   setUserView('form');
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-extrabold cursor-pointer ${
+                  quotaReached ? 'bg-amber-600 hover:bg-amber-700' : 'gradient-brand-rtl'
+                }`}
               >
                 <Plus className="w-4 h-4" />
-                {t('إضافة', 'Add')}
+                {quotaReached ? t('الحد مكتمل — ترقية', 'Limit Reached') : t('إضافة', 'Add')}
               </button>
             )}
           </div>
@@ -483,6 +552,37 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
                   <td className="px-4 py-3 text-center no-print">
                     <div className="inline-flex items-center gap-1">
                       <button onClick={() => setViewUserObj(u)} className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"><Eye className="w-3 h-3" />{t('فحص', 'View')}</button>
+                      {canEditUser && (
+                        <button
+                          onClick={() => {
+                            const parts = String(u.name || '').trim().split(/\s+/);
+                            setEditingUserId(u.id);
+                            setUserErr('');
+                            setUForm({
+                              ...EMPTY_USER,
+                              firstName: parts[0] || u.name || '',
+                              lastName: parts.slice(1).join(' '),
+                              email: u.email || '',
+                              username: u.username || '',
+                              roleId: u.roleId || roles?.[1]?.id || 'role-cashier',
+                              isActive: u.active !== false,
+                              allowLogin: u.allowLogin !== false,
+                              accessAllBranches: u.accessAllBranches !== false,
+                              allowedBranches: Array.isArray(u.allowedBranches) ? u.allowedBranches : [],
+                              commissionPercent: String(u.commissionPercent || ''),
+                              maxSalesDiscount: String(u.maxSalesDiscount || ''),
+                              mobile: u.mobile || '',
+                              bankName: u.bankName || '',
+                              bankAccountNumber: u.bankAccountNumber || '',
+                            });
+                            setUserView('form');
+                          }}
+                          className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 cursor-pointer"
+                          title={t('تعديل', 'Edit')}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {canDeleteUser && (
                         <button onClick={() => removeStaffAccount(u.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                       )}

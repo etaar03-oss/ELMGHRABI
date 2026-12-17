@@ -37,7 +37,7 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
     saveAddonRecord,
     removeAddonRecord,
     saveProduct,
-    createStaffAccount,
+    updateStaffAccount,
     staffMembers,
     settings,
     plans,
@@ -378,8 +378,8 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
         staffName: st.name || st.email,
         branchName,
       });
-      if (createStaffAccount) {
-        await createStaffAccount({ ...st, branch: branchName }).catch(() => {});
+      if (updateStaffAccount) {
+        await updateStaffAccount(st.id, { branch: branchName }).catch(() => {});
       }
       showToast(t(`تم تعيين الموظف "${st.name || st.email}" على فرع "${branchName}"`, 'Staff assigned to branch'));
     };

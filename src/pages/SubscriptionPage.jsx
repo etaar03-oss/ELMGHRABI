@@ -422,7 +422,9 @@ export function SubscriptionPage({ onSelectTab }) {
                   ? checkoutPlan.featuresAr
                   : [
                       `${checkoutPlan.maxBranches} ${t('فروع (مخازن)', 'Branches / Warehouses')}`,
-                      `${checkoutPlan.maxUsers} ${t('مستخدمين', 'Users')}`,
+                      Number(checkoutPlan.maxUsers) === 0
+                        ? t('عدد غير محدود مستخدمين', 'Unlimited Users')
+                        : `${checkoutPlan.maxUsers} ${t('مستخدمين', 'Users')}`,
                       `${checkoutPlan.maxPos} ${t('نقاط بيع (POS)', 'POS Terminals')}`,
                       t('عدد غير محدود اصناف', 'Unlimited Products'),
                       t('عدد غير محدود الفواتير', 'Unlimited Invoices'),
@@ -1126,7 +1128,9 @@ export function SubscriptionPage({ onSelectTab }) {
                         <Check className="w-3 h-3" />
                       </span>
                       <span>
-                        {plan.maxUsers} {t('مستخدمين', 'Users')}
+                        {Number(plan.maxUsers) === 0
+                          ? t('عدد غير محدود مستخدمين', 'Unlimited Users')
+                          : `${plan.maxUsers} ${t('مستخدمين', 'Users')}`}
                       </span>
                     </li>
                     <li className="flex items-center gap-2.5 pb-1 border-b border-slate-50">
@@ -1303,7 +1307,7 @@ export function SubscriptionPage({ onSelectTab }) {
               <div className="text-slate-500 font-bold">{t('حدود الباقة', 'Plan Quotas')}</div>
               <div className="text-xs font-black text-slate-800 mt-1 flex flex-wrap gap-2">
                 <span>{activePlanObj?.maxBranches ?? sub.maxBranches ?? 1} فروع</span>
-                <span>• {activePlanObj?.maxUsers ?? sub.maxUsers ?? 1} مستخدم</span>
+                <span>• {Number(activePlanObj?.maxUsers ?? sub.maxUsers ?? 1) === 0 ? 'غير محدود مستخدم' : `${activePlanObj?.maxUsers ?? sub.maxUsers ?? 1} مستخدم`}</span>
                 <span>• {activePlanObj?.maxPos ?? sub.maxPos ?? 1} كاشير</span>
               </div>
             </div>

@@ -756,12 +756,30 @@ export function AppProvider({ children }) {
   };
 
   // Create a REAL Firebase Auth employee account strictly isolated to this company's businessId
-  const createStaffAccount = async ({ username, name, email, password, roleId, roleName }) => {
-    const maxUsers = Number(settings.subscription?.maxUsers || 3);
-    if (!isSuperAdmin && staffMembers.length + 1 >= maxUsers) {
+  const createStaffAccount = async ({
+    username,
+    name,
+    email,
+    password,
+    roleId,
+    roleName,
+    branch,
+    commissionPercent = 0,
+    maxSalesDiscount = 0,
+    accessAllBranches = true,
+    allowedBranches = [],
+    mobile = '',
+    isActive = true,
+    allowLogin = true,
+  }) => {
+    const activePlanObj = plans.find((p) => p.id === settings.subscription?.planId);
+    const rawMaxUsers = settings.subscription?.maxUsers ?? activePlanObj?.maxUsers ?? 3;
+    const maxUsers = Number(rawMaxUsers);
+    // 0 means unlimited users; otherwise enforce (owner + existing staff) < maxUsers
+    if (!isSuperAdmin && maxUsers > 0 && staffMembers.length + 1 >= maxUsers) {
       throw new Error(
         lang === 'ar'
-          ? `وصلت للحد الأقصى للمستخدمين في باقتك الحالية (${maxUsers} مستخدمين). قم بترقية الباقة لإضافة المزيد.`
+          ? `وصلت للحد الأقصى للمستخدمين في باقتك الحالية (${maxUsers} مستخدمين). قم بترقية الباقة أو اطلب زيادة المستخدمين لإضافة المزيد.`
           : `Reached plan user limit (${maxUsers} users).`
       );
     }
@@ -779,7 +797,14 @@ export function AppProvider({ children }) {
         email: email.trim(),
         roleId: roleId || 'role-cashier',
         roleName: roleName || 'كاشير (Cashier)',
-        active: true,
+        branch: branch || settings.branchName || 'الفرع الرئيسي',
+        commissionPercent: Number(commissionPercent || 0),
+        maxSalesDiscount: Number(maxSalesDiscount || 0),
+        accessAllBranches: accessAllBranches !== false,
+        allowedBranches: Array.isArray(allowedBranches) ? allowedBranches : [],
+        mobile: mobile || '',
+        active: isActive !== false,
+        allowLogin: allowLogin !== false,
         createdAt: new Date().toISOString(),
       };
       await setDoc(doc(db, 'userDirectory', empUid), staffDoc);
@@ -796,11 +821,33 @@ export function AppProvider({ children }) {
       email: email.trim(),
       roleId: roleId || 'role-cashier',
       roleName: roleName || 'كاشير (Cashier)',
-      active: true,
+      branch: branch || settings.branchName || 'الفرع الرئيسي',
+      commissionPercent: Number(commissionPercent || 0),
+      maxSalesDiscount: Number(maxSalesDiscount || 0),
+      accessAllBranches: accessAllBranches !== false,
+      allowedBranches: Array.isArray(allowedBranches) ? allowedBranches : [],
+      mobile: mobile || '',
+      active: isActive !== false,
+      allowLogin: allowLogin !== false,
     };
     setStaffMembers((prev) => [localStaff, ...prev]);
     showToast(lang === 'ar' ? `تم إضافة الموظف (${name}) بنجاح` : 'Staff member added');
     return localStaff;
+  };
+
+  const updateStaffAccount = async (staffId, patch) => {
+    const bizId = activeBusinessId || user?.uid;
+    setStaffMembers((prev) =>
+      prev.map((s) => (s.id === staffId ? { ...s, ...patch } : s))
+    );
+    if (authMode === 'firebase' && db && bizId) {
+      const cleanPatch = JSON.parse(JSON.stringify(patch));
+      await Promise.all([
+        setDoc(doc(db, 'businesses', bizId, 'staff', staffId), cleanPatch, { merge: true }).catch(() => {}),
+        setDoc(doc(db, 'userDirectory', staffId), cleanPatch, { merge: true }).catch(() => {}),
+      ]);
+    }
+    showToast(lang === 'ar' ? 'تم تحديث بيانات الموظف بنجاح' : 'Staff updated');
   };
 
   const denyNoPerm = (actionAr) => {
@@ -1504,9 +1551,9 @@ export function AppProvider({ children }) {
       cycleManuallySet: true,
       startDate,
       endDate,
-      maxBranches: Number(matchedPlan.maxBranches || 1),
-      maxUsers: Number(matchedPlan.maxUsers || 1),
-      maxPos: Number(matchedPlan.maxPos || 1),
+      maxBranches: matchedPlan.maxBranches != null ? Number(matchedPlan.maxBranches) : 1,
+      maxUsers: matchedPlan.maxUsers != null ? Number(matchedPlan.maxUsers) : 1,
+      maxPos: matchedPlan.maxPos != null ? Number(matchedPlan.maxPos) : 1,
       allowedModules: Array.isArray(matchedPlan.allowedModules) ? matchedPlan.allowedModules : [],
       suspendReason: '',
       activatedAt: new Date().toISOString(),
@@ -1568,9 +1615,9 @@ export function AppProvider({ children }) {
           popular: Boolean(p.popular),
           monthlyUsd: Number(p.monthlyUsd || 0),
           annualUsd: Number(p.annualUsd || 0),
-          maxBranches: Number(p.maxBranches || 1),
-          maxUsers: Number(p.maxUsers || 1),
-          maxPos: Number(p.maxPos || 1),
+          maxBranches: p.maxBranches != null ? Number(p.maxBranches) : 1,
+          maxUsers: p.maxUsers != null ? Number(p.maxUsers) : 1,
+          maxPos: p.maxPos != null ? Number(p.maxPos) : 1,
           allowedModules: Array.isArray(p.allowedModules) ? p.allowedModules : [],
           featuresAr: Array.isArray(p.featuresAr)
             ? p.featuresAr.map((f) => String(f || '').trim()).filter(Boolean)
@@ -1594,9 +1641,9 @@ export function AppProvider({ children }) {
             ...sub,
             planName: p.nameAr,
             planNameEn: p.nameEn || p.nameAr,
-            maxBranches: p.maxBranches,
-            maxUsers: p.maxUsers,
-            maxPos: p.maxPos,
+            maxBranches: sub.customQuotasLocked ? sub.maxBranches : p.maxBranches,
+            maxUsers: sub.customQuotasLocked ? sub.maxUsers : p.maxUsers,
+            maxPos: sub.customQuotasLocked ? sub.maxPos : p.maxPos,
           },
         };
       })
@@ -1631,9 +1678,9 @@ export function AppProvider({ children }) {
                     ...sub,
                     planName: p.nameAr,
                     planNameEn: p.nameEn || p.nameAr,
-                    maxBranches: p.maxBranches,
-                    maxUsers: p.maxUsers,
-                    maxPos: p.maxPos,
+                    maxBranches: sub.customQuotasLocked ? sub.maxBranches : p.maxBranches,
+                    maxUsers: sub.customQuotasLocked ? sub.maxUsers : p.maxUsers,
+                    maxPos: sub.customQuotasLocked ? sub.maxPos : p.maxPos,
                   })
                 ),
               },
@@ -1795,6 +1842,7 @@ export function AppProvider({ children }) {
         saveRole,
         removeRole,
         createStaffAccount,
+        updateStaffAccount,
         removeStaffAccount,
         saveInstallmentPlan,
         collectInstallmentRow,
