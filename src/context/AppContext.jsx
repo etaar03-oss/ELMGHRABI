@@ -13,6 +13,7 @@ import {
   onSnapshot,
   writeBatch,
   getDoc,
+  getDocs,
   getDocFromServer,
   query,
   where,
@@ -2034,6 +2035,12 @@ const normalizeLoadedPlans = (rawPlans) => {
     if (!targetShift) return { ok: false };
 
     const { deleteShiftRecord = true, restoreStock = true } = opts;
+    // Safety cloud snapshot before resetting shift
+    try {
+      await saveCloudBackupSnapshot(null, `نسخة تلقائية قبل تصفير شيفت ${targetShift.shiftNo}`);
+    } catch {
+      // non-blocking
+    }
     const startIso = targetShift.openedAt || `${targetShift.date}T00:00:00.000Z`;
     const endIso = targetShift.closedAt || new Date().toISOString();
 
@@ -2161,6 +2168,12 @@ const normalizeLoadedPlans = (rawPlans) => {
       return { ok: false };
     }
     if (!branchName) return { ok: false };
+    // Safety cloud snapshot before resetting branch
+    try {
+      await saveCloudBackupSnapshot(null, `نسخة تلقائية قبل تصفير فرع ${branchName}`);
+    } catch {
+      // non-blocking
+    }
 
     const {
       wipeInvoices = true,
@@ -2987,6 +3000,353 @@ const normalizeLoadedPlans = (rawPlans) => {
     showToast(lang === 'ar' ? 'تم تحميل البيانات التجريبية بنجاح' : 'Sample data loaded');
   };
 
+  // =========================================================================
+  // FULL ACCOUNT BACKUP, CLOUD RESTORE POINTS & IMPORT ENGINE (لأي حساب)
+  // =========================================================================
+  const BACKUP_SUBCOLLECTIONS = [
+    'products',
+    'contacts',
+    'invoices',
+    'purchases',
+    'expenses',
+    'checks',
+    'roles',
+    'staff',
+    'installments',
+  ];
+
+  const commitFirestoreBatchOps = async (ops) => {
+    if (!db || !Array.isArray(ops) || ops.length === 0) return;
+    const CHUNK = 380;
+    for (let i = 0; i < ops.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      ops.slice(i, i + CHUNK).forEach((op) => {
+        if (op.type === 'delete') batch.delete(op.ref);
+        else batch.set(op.ref, op.data, { merge: Boolean(op.merge) });
+      });
+      await batch.commit();
+    }
+  };
+
+  const mergeByIdArrays = (existingArr = [], backupArr = []) => {
+    const map = new Map();
+    (Array.isArray(existingArr) ? existingArr : []).forEach((item, idx) => {
+      const k = item?.id || `idx-ex-${idx}`;
+      map.set(k, item);
+    });
+    (Array.isArray(backupArr) ? backupArr : []).forEach((item, idx) => {
+      const k = item?.id || `idx-bk-${idx}`;
+      map.set(k, item);
+    });
+    return Array.from(map.values());
+  };
+
+  const buildBackupCounts = (collections, addonObj) => ({
+    products: (collections.products || []).length,
+    contacts: (collections.contacts || []).length,
+    invoices: (collections.invoices || []).length,
+    purchases: (collections.purchases || []).length,
+    expenses: (collections.expenses || []).length,
+    checks: (collections.checks || []).length,
+    roles: (collections.roles || []).length,
+    staff: (collections.staff || []).length,
+    installments: (collections.installments || []).length,
+    shifts: (addonObj?.pos_shifts || []).length,
+    branches: (addonObj?.branches || []).length,
+    treasury: (addonObj?.treasury_remittances || []).length,
+  });
+
+  const exportAccountBackup = async (targetTenantId = null) => {
+    const currentBizId = activeBusinessId || user?.uid;
+    const bizId = targetTenantId || currentBizId;
+    if (!bizId) throw new Error('No business account selected');
+    if (bizId !== currentBizId && !isSuperAdmin) {
+      denyNoPerm('تصدير نسخة احتياطية لحساب آخر');
+      throw new Error('Permission denied');
+    }
+    if (!isSuperAdmin && !isCompanyAdmin) {
+      denyNoPerm('تصدير النسخة الاحتياطية');
+      throw new Error('Permission denied');
+    }
+
+    let settingsObj = settings;
+    let collectionsObj = {
+      products,
+      contacts,
+      invoices,
+      purchases,
+      expenses,
+      checks,
+      roles,
+      staff: staffMembers,
+      installments,
+    };
+    let addonObj = addonDataRef.current || addonData || {};
+
+    if (authMode === 'firebase' && db) {
+      const [bizSnap, addonSnap, ...colSnaps] = await Promise.all([
+        getDoc(doc(db, 'businesses', bizId)),
+        getDoc(doc(db, 'businesses', bizId, 'addons_data', 'state')),
+        ...BACKUP_SUBCOLLECTIONS.map((cName) => getDocs(collection(db, 'businesses', bizId, cName))),
+      ]);
+      if (bizSnap.exists()) {
+        settingsObj = bizSnap.data();
+      } else if (bizId !== currentBizId) {
+        const tenantMeta = allTenants.find((x) => x.id === bizId);
+        if (tenantMeta) settingsObj = tenantMeta;
+      }
+      if (addonSnap.exists()) {
+        addonObj = addonSnap.data() || {};
+      } else if (bizId !== currentBizId) {
+        addonObj = {};
+      }
+      const nextCols = {};
+      BACKUP_SUBCOLLECTIONS.forEach((cName, idx) => {
+        nextCols[cName] = colSnaps[idx].docs.map((d) => ({ id: d.id, ...d.data() }));
+      });
+      collectionsObj = nextCols;
+    }
+
+    const cleanPayload = JSON.parse(
+      JSON.stringify({
+        app: 'ELMGHRABI Cloud',
+        backupVersion: 2,
+        exportedAt: new Date().toISOString(),
+        exportedBy: user?.displayName || user?.email || 'admin',
+        tenantId: bizId,
+        businessName: settingsObj?.businessName || 'ELMGHRABI',
+        email: settingsObj?.email || '',
+        settings: settingsObj,
+        collections: collectionsObj,
+        addonData: addonObj,
+        counts: buildBackupCounts(collectionsObj, addonObj),
+      })
+    );
+    return cleanPayload;
+  };
+
+  const saveCloudBackupSnapshot = async (targetTenantId = null, customLabel = '') => {
+    const currentBizId = activeBusinessId || user?.uid;
+    const bizId = targetTenantId || currentBizId;
+    if (!bizId) return null;
+    if (bizId !== currentBizId && !isSuperAdmin) return null;
+    if (!isSuperAdmin && !isCompanyAdmin) return null;
+
+    const payload = await exportAccountBackup(bizId);
+    const snapId = `bkp-${Date.now()}`;
+    const snapDoc = {
+      id: snapId,
+      label: customLabel || `نسخة احتياطية (${new Date().toLocaleDateString('ar-EG')})`,
+      createdAt: new Date().toISOString(),
+      createdBy: user?.displayName || user?.email || 'admin',
+      tenantId: bizId,
+      businessName: payload.businessName,
+      counts: payload.counts,
+      payloadJson: JSON.stringify(payload),
+    };
+
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'businesses', bizId, 'backups', snapId), snapDoc);
+    } else {
+      const storageKey = `cloud_backups_${bizId}`;
+      const prev = loadLocal(storageKey, []);
+      saveLocal(storageKey, [snapDoc, ...(Array.isArray(prev) ? prev : [])].slice(0, 12));
+    }
+    return snapDoc;
+  };
+
+  const listCloudBackupSnapshots = async (targetTenantId = null) => {
+    const currentBizId = activeBusinessId || user?.uid;
+    const bizId = targetTenantId || currentBizId;
+    if (!bizId) return [];
+    if (bizId !== currentBizId && !isSuperAdmin) return [];
+
+    if (authMode === 'firebase' && db) {
+      const snap = await getDocs(collection(db, 'businesses', bizId, 'backups'));
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      return list;
+    }
+    return loadLocal(`cloud_backups_${bizId}`, []) || [];
+  };
+
+  const deleteCloudBackupSnapshot = async (targetTenantId = null, snapId) => {
+    const currentBizId = activeBusinessId || user?.uid;
+    const bizId = targetTenantId || currentBizId;
+    if (!bizId || !snapId) return;
+    if (bizId !== currentBizId && !isSuperAdmin) return denyNoPerm('حذف نسخة احتياطية');
+    if (authMode === 'firebase' && db) {
+      await deleteDoc(doc(db, 'businesses', bizId, 'backups', snapId));
+    } else {
+      const storageKey = `cloud_backups_${bizId}`;
+      const prev = loadLocal(storageKey, []);
+      saveLocal(
+        storageKey,
+        (Array.isArray(prev) ? prev : []).filter((x) => x.id !== snapId)
+      );
+    }
+    showToast(lang === 'ar' ? 'تم حذف نقطة الاستعادة بنجاح' : 'Restore point deleted', 'info');
+  };
+
+  const importAccountBackup = async (rawBackup, opts = {}) => {
+    const { targetTenantId = null, restoreMode = 'merge', skipSafetySnapshot = false } = opts;
+    const currentBizId = activeBusinessId || user?.uid;
+    const bizId = targetTenantId || rawBackup?.tenantId || currentBizId;
+    if (!bizId) throw new Error('Target business account is required');
+    if (bizId !== currentBizId && !isSuperAdmin) {
+      denyNoPerm('استيراد نسخة احتياطية لحساب آخر');
+      throw new Error('Permission denied');
+    }
+    if (!isSuperAdmin && !isCompanyAdmin) {
+      denyNoPerm('استيراد النسخة الاحتياطية');
+      throw new Error('Permission denied');
+    }
+
+    const parsed = typeof rawBackup === 'string' ? JSON.parse(rawBackup) : rawBackup;
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error(lang === 'ar' ? 'ملف النسخة الاحتياطية غير صالح' : 'Invalid backup file');
+    }
+
+    // Normalize v1 or v2 backup shapes cleanly
+    const incomingSettings = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : null;
+    const cols = parsed.collections && typeof parsed.collections === 'object'
+      ? parsed.collections
+      : {
+          products: Array.isArray(parsed.products) ? parsed.products : [],
+          contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
+          invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
+          purchases: Array.isArray(parsed.purchases) ? parsed.purchases : [],
+          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+          checks: Array.isArray(parsed.checks) ? parsed.checks : [],
+          roles: Array.isArray(parsed.roles) ? parsed.roles : [],
+          staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+          installments: Array.isArray(parsed.installments) ? parsed.installments : [],
+        };
+    const incomingAddon = parsed.addonData && typeof parsed.addonData === 'object' ? parsed.addonData : {};
+
+    // Automatic safety snapshot before applying restore
+    if (!skipSafetySnapshot) {
+      try {
+        await saveCloudBackupSnapshot(bizId, 'نقطة حماية تلقائية قبل الاسترجاع');
+      } catch {
+        // continue restore cleanly even if pre-snapshot fails
+      }
+    }
+
+    let restoredCount = 0;
+
+    if (authMode === 'firebase' && db) {
+      if (incomingSettings) {
+        await setDoc(doc(db, 'businesses', bizId), JSON.parse(JSON.stringify(incomingSettings)), {
+          merge: restoreMode === 'merge',
+        });
+      }
+
+      const ops = [];
+      for (const cName of BACKUP_SUBCOLLECTIONS) {
+        const list = Array.isArray(cols[cName]) ? cols[cName] : [];
+        const keepIds = new Set();
+        list.forEach((item, idx) => {
+          const docId = String(item?.id || `${cName.slice(0, 3)}-rest-${Date.now()}-${idx}`);
+          keepIds.add(docId);
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'businesses', bizId, cName, docId),
+            data: JSON.parse(JSON.stringify({ ...item, id: docId })),
+            merge: restoreMode === 'merge',
+          });
+          restoredCount++;
+        });
+        if (restoreMode === 'replace') {
+          const existingSnap = await getDocs(collection(db, 'businesses', bizId, cName));
+          existingSnap.docs.forEach((d) => {
+            if (!keepIds.has(d.id)) {
+              ops.push({ type: 'delete', ref: d.ref });
+            }
+          });
+        }
+      }
+      await commitFirestoreBatchOps(ops);
+
+      // Restore addonData cleanly
+      let nextAddonState = JSON.parse(JSON.stringify(incomingAddon));
+      if (restoreMode === 'merge') {
+        const existingAddonSnap = await getDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'));
+        const existingAddon = existingAddonSnap.exists() ? existingAddonSnap.data() || {} : {};
+        const mergedAddon = { ...existingAddon };
+        Object.entries(incomingAddon).forEach(([k, val]) => {
+          if (Array.isArray(val)) {
+            mergedAddon[k] = mergeByIdArrays(existingAddon[k], val);
+            restoredCount += val.length;
+          } else {
+            mergedAddon[k] = val;
+          }
+        });
+        nextAddonState = mergedAddon;
+      } else {
+        Object.values(nextAddonState).forEach((v) => {
+          if (Array.isArray(v)) restoredCount += v.length;
+        });
+      }
+      await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), JSON.parse(JSON.stringify(nextAddonState)), {
+        merge: false,
+      });
+
+      if (bizId === currentBizId) {
+        if (incomingSettings) setSettings((prev) => (restoreMode === 'merge' ? { ...prev, ...incomingSettings } : incomingSettings));
+        addonDataRef.current = nextAddonState;
+        setAddonData(nextAddonState);
+      }
+    } else {
+      // Demo / Local Mode restore
+      const applyCol = (setter, currentArr, incomingArr) => {
+        const inc = Array.isArray(incomingArr) ? incomingArr : [];
+        restoredCount += inc.length;
+        if (restoreMode === 'replace') {
+          setter(inc);
+          return inc;
+        }
+        const merged = mergeByIdArrays(currentArr, inc);
+        setter(merged);
+        return merged;
+      };
+      if (incomingSettings) {
+        setSettings((prev) => (restoreMode === 'merge' ? { ...prev, ...incomingSettings } : incomingSettings));
+      }
+      applyCol(setProducts, products, cols.products);
+      applyCol(setContacts, contacts, cols.contacts);
+      applyCol(setInvoices, invoices, cols.invoices);
+      applyCol(setPurchases, purchases, cols.purchases);
+      applyCol(setExpenses, expenses, cols.expenses);
+      applyCol(setChecks, checks, cols.checks);
+      if (Array.isArray(cols.roles) && cols.roles.length > 0) applyCol(setRoles, roles, cols.roles);
+      applyCol(setStaffMembers, staffMembers, cols.staff);
+      applyCol(setInstallments, installments, cols.installments);
+
+      const prevAddon = addonDataRef.current || {};
+      const nextAddon = restoreMode === 'replace' ? { ...incomingAddon } : { ...prevAddon };
+      if (restoreMode === 'merge') {
+        Object.entries(incomingAddon).forEach(([k, val]) => {
+          if (Array.isArray(val)) {
+            nextAddon[k] = mergeByIdArrays(prevAddon[k], val);
+            restoredCount += val.length;
+          } else {
+            nextAddon[k] = val;
+          }
+        });
+      }
+      addonDataRef.current = nextAddon;
+      setAddonData(nextAddon);
+    }
+
+    showToast(
+      lang === 'ar'
+        ? `تمت استعادة النسخة الاحتياطية للحساب (${parsed.businessName || bizId}) واسترجاع ${restoredCount} سجل بنجاح!`
+        : `Account backup restored (${restoredCount} records)!`
+    );
+    return { ok: true, restoredCount, tenantId: bizId };
+  };
+
   const currencyInfo = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
 
   const formatMoney = useCallback(
@@ -3129,6 +3489,11 @@ const normalizeLoadedPlans = (rawPlans) => {
         adminSaveTutorials,
         adminSaveTrialSettings,
         adminSaveQuickLinks,
+        exportAccountBackup,
+        importAccountBackup,
+        saveCloudBackupSnapshot,
+        listCloudBackupSnapshots,
+        deleteCloudBackupSnapshot,
         loadSampleData,
       }}
     >

@@ -23,6 +23,10 @@ import {
   Share2,
   ExternalLink,
   Copy,
+  Database,
+  Download,
+  Upload,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
@@ -49,6 +53,11 @@ export function SuperAdminPage() {
     adminSaveTutorials,
     adminSaveTrialSettings,
     adminSaveQuickLinks,
+    exportAccountBackup,
+    importAccountBackup,
+    saveCloudBackupSnapshot,
+    listCloudBackupSnapshots,
+    deleteCloudBackupSnapshot,
     showToast,
     t,
   } = useApp();
@@ -87,6 +96,13 @@ export function SuperAdminPage() {
     setEditingPlans(plans.map((p) => ({ ...p, featuresAr: [...(p.featuresAr || [])] })));
   }, [plans]);
   const [announceText, setAnnounceText] = useState(globalAnnouncement || '');
+  const [backupTenantId, setBackupTenantId] = useState(() => allTenants[0]?.id || '');
+  const [backupSearch, setBackupSearch] = useState('');
+  const [adminBackupPreview, setAdminBackupPreview] = useState(null);
+  const [adminRestoreMode, setAdminRestoreMode] = useState('merge');
+  const [adminBackupBusy, setAdminBackupBusy] = useState(false);
+  const [adminCloudSnaps, setAdminCloudSnaps] = useState([]);
+  const [adminSnapLabel, setAdminSnapLabel] = useState('');
   const [trialDraft, setTrialDraft] = useState(() => ({
     ...DEFAULT_TRIAL_SETTINGS,
     ...(trialSettings || {}),
@@ -591,6 +607,7 @@ export function SuperAdminPage() {
           { id: 'plans', icon: Sliders, label: t('التحكم في الباقات والأسعار', 'Plans & Pricing') },
           { id: 'trial-settings', icon: Clock, label: t('إعدادات الفترة التجريبية', 'Trial Settings') },
           { id: 'quick-links', icon: ExternalLink, label: t('الروابط السريعة', 'Quick Links') },
+          { id: 'backups', icon: Database, label: t('النسخ الاحتياطي والاسترجاع لأي حساب', 'Account Backup & Restore') },
           { id: 'tutorials', icon: PlayCircle, label: t('فيديوهات الشرح (كيف أبدأ؟)', 'Tutorial Videos') },
           { id: 'broadcast', icon: Megaphone, label: t('إشعار عام للمنصة', 'Global Announcement') },
         ].map((tab) => (
@@ -841,6 +858,18 @@ export function SuperAdminPage() {
                           >
                             <CheckCircle2 className="w-3 h-3" />
                             {t('تفعيل باقة ونقل للاشتراكات', 'Activate Plan')}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setBackupTenantId(ten.id);
+                              setActiveSubTab('backups');
+                              listCloudBackupSnapshots(ten.id).then(setAdminCloudSnaps).catch(() => {});
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold cursor-pointer"
+                            title={t('نسخ احتياطي / استرجاع لهذا الحساب', 'Backup / Restore Account')}
+                          >
+                            <Database className="w-3 h-3" />
+                            {t('نسخ احتياطي', 'Backup')}
                           </button>
                           <button
                             onClick={() => handleExtendDays(ten, 30)}
@@ -1817,6 +1846,320 @@ export function SuperAdminPage() {
           </div>
         </div>
       )}
+
+      {/* TAB: Full Account Backup Export & Import for ANY Tenant */}
+      {activeSubTab === 'backups' && (() => {
+        const filteredAccounts = allTenants.filter((ten) => {
+          const q = backupSearch.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            String(ten.businessName || '').toLowerCase().includes(q) ||
+            String(ten.ownerName || '').toLowerCase().includes(q) ||
+            String(ten.email || '').toLowerCase().includes(q) ||
+            String(ten.id || '').toLowerCase().includes(q)
+          );
+        });
+        const chosenTenantId = backupTenantId || filteredAccounts[0]?.id || allTenants[0]?.id || '';
+        const chosenTenantObj = allTenants.find((x) => x.id === chosenTenantId) || null;
+
+        const handleAdminExport = async () => {
+          if (!chosenTenantId) return;
+          setAdminBackupBusy(true);
+          try {
+            const payload = await exportAccountBackup(chosenTenantId);
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            const safeName = String(payload.businessName || chosenTenantId).replace(/[^\w\u0600-\u06FF-]+/g, '-');
+            a.download = `ELMGHRABI-FULL-BACKUP-${safeName}-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast(t(`تم تنزيل النسخة الاحتياطية الكاملة لحساب "${payload.businessName}" بنجاح`, 'Full account backup downloaded'));
+          } catch (err) {
+            showToast(err?.message || 'Backup export failed', 'error');
+          } finally {
+            setAdminBackupBusy(false);
+          }
+        };
+
+        const handleAdminFileUpload = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(String(reader.result || '{}'));
+              setAdminBackupPreview(parsed);
+              if (parsed.tenantId && allTenants.some((x) => x.id === parsed.tenantId)) {
+                setBackupTenantId(parsed.tenantId);
+              }
+            } catch {
+              showToast(t('ملف JSON غير صالح', 'Invalid JSON file'), 'error');
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        };
+
+        const loadSnaps = async (tid) => {
+          if (!tid) return;
+          try {
+            const list = await listCloudBackupSnapshots(tid);
+            setAdminCloudSnaps(list);
+          } catch {
+            setAdminCloudSnaps([]);
+          }
+        };
+
+        return (
+          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                  <Database className="w-5 h-5 text-indigo-600" />
+                  {t('النسخ الاحتياطي والاسترجاع الكامل لأي حساب على التطبيق', 'Full Account Backup & Recovery Center')}
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {t(
+                    'اختر أي حساب منشأة لتصدير نسخة احتياطية كاملة (JSON) أو حفظ نقطة استعادة سحابية أو استرجاع أي بيانات محذوفة بالخطأ بالكامل.',
+                    'Select any account to export full JSON backup, save cloud restore points, or restore deleted records.'
+                  )}
+                </p>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                <input
+                  value={backupSearch}
+                  onChange={(e) => setBackupSearch(e.target.value)}
+                  placeholder={t('بحث باسم المنشأة أو الإيميل...', 'Search account...')}
+                  className="w-full ps-8 pe-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Select Target Account */}
+            <div className="grid md:grid-cols-12 gap-3 items-end p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+              <div className="md:col-span-7">
+                <label className="block font-black text-slate-700 mb-1">{t('الحساب المستهدف للنسخ الاحتياطي أو الاسترجاع:', 'Target Account:')}</label>
+                <select
+                  value={chosenTenantId}
+                  onChange={(e) => {
+                    setBackupTenantId(e.target.value);
+                    loadSnaps(e.target.value);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl border border-indigo-300 bg-white font-extrabold text-slate-900"
+                >
+                  {filteredAccounts.map((ten) => (
+                    <option key={ten.id} value={ten.id}>
+                      {ten.businessName || ten.ownerName || ten.id} — {ten.email || ten.id} ({ten.subscription?.status === 'active' ? 'مشترك' : 'تجريبي'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!chosenTenantId || adminBackupBusy}
+                  onClick={handleAdminExport}
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-4 h-4" />
+                  {t('تصدير نسخة كاملة (JSON)', 'Export Full JSON')}
+                </button>
+                <button
+                  type="button"
+                  disabled={!chosenTenantId}
+                  onClick={() => loadSnaps(chosenTenantId)}
+                  className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 font-bold hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {t('عرض النقاط', 'Load Points')}
+                </button>
+              </div>
+            </div>
+
+            {chosenTenantObj && (
+              <div className="grid md:grid-cols-2 gap-4">
+                {/* Save Cloud Restore Point */}
+                <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+                  <div className="font-black text-sm text-indigo-900 flex items-center gap-1.5">
+                    <RotateCcw className="w-4 h-4 text-indigo-600" />
+                    {t('حفظ نقطة استعادة سحابية لهذا الحساب', 'Save Cloud Restore Point')}
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    {t('تُحفظ نقطة الاستعادة في السحابة داخل الحساب ويمكنك استرجاعها لاحقاً بضغطة زر دون الحاجة لملف خارجي.', 'Saved inside the tenant cloud storage for 1-click recovery anytime.')}
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      value={adminSnapLabel}
+                      onChange={(e) => setAdminSnapLabel(e.target.value)}
+                      placeholder={t('وصف اختياري (مثلاً: قبل الجرد الشهري)...', 'Optional snapshot label...')}
+                      className="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                    />
+                    <button
+                      type="button"
+                      disabled={adminBackupBusy}
+                      onClick={async () => {
+                        setAdminBackupBusy(true);
+                        try {
+                          await saveCloudBackupSnapshot(chosenTenantId, adminSnapLabel.trim() || undefined);
+                          setAdminSnapLabel('');
+                          await loadSnaps(chosenTenantId);
+                          showToast(t('تم حفظ نقطة الاستعادة السحابية للحساب بنجاح!', 'Cloud snapshot saved!'));
+                        } finally {
+                          setAdminBackupBusy(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold cursor-pointer disabled:opacity-50"
+                    >
+                      {t('حفظ نقطة الآن', 'Save Snapshot')}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Import JSON Backup & Restore */}
+                <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
+                  <div className="font-black text-sm text-blue-900 flex items-center gap-1.5">
+                    <Upload className="w-4 h-4 text-blue-600" />
+                    {t('استيراد واسترجاع من ملف JSON للحساب المختار', 'Import & Restore JSON to Selected Account')}
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    {t('ارفع ملف النسخة الاحتياطية لاسترجاع الفواتير والأصناف والعملاء والموظفين والخزينة والشفتات وأي بيانات محذوفة بالخطأ.', 'Upload a backup file to restore deleted invoices, stock, contacts, shifts, treasury, and settings.')}
+                  </p>
+                  <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold cursor-pointer">
+                    <Upload className="w-4 h-4" />
+                    {t('رفع ملف النسخة الاحتياطية (JSON)', 'Upload Backup JSON')}
+                    <input type="file" accept=".json,application/json" onChange={handleAdminFileUpload} className="hidden" />
+                  </label>
+
+                  {adminBackupPreview && (
+                    <div className="p-3.5 rounded-2xl bg-white border border-blue-200 space-y-2.5">
+                      <div className="flex items-center justify-between font-black text-slate-900">
+                        <span>{t('النسخة:', 'Backup:')} {adminBackupPreview.businessName || adminBackupPreview.tenantId}</span>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          {adminBackupPreview.exportedAt ? String(adminBackupPreview.exportedAt).slice(0, 16) : ''}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                        {Object.entries(adminBackupPreview.counts || {}).map(([k, v]) => (
+                          <span key={k} className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                            {k}: {v}
+                          </span>
+                        ))}
+                      </div>
+                      <select
+                        value={adminRestoreMode}
+                        onChange={(e) => setAdminRestoreMode(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                      >
+                        <option value="merge">{t('دمج واستعادة المحذوف فقط (يحافظ على الأحدث) — موصى به', 'Merge & Restore Missing/Deleted (Recommended)')}</option>
+                        <option value="replace">{t('استبدال كامل لحالة النسخة الاحتياطية', 'Exact Full Replace')}</option>
+                      </select>
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setAdminBackupPreview(null)} className="px-3 py-1.5 rounded-lg bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+                        <button
+                          type="button"
+                          disabled={adminBackupBusy}
+                          onClick={async () => {
+                            if (!window.confirm(t(`تأكيد استرجاع البيانات إلى حساب "${chosenTenantObj.businessName}"؟ سيتم حفظ نسخة حماية تلقائية قبل التنفيذ.`, `Restore backup to "${chosenTenantObj.businessName}"?`))) return;
+                            setAdminBackupBusy(true);
+                            try {
+                              await importAccountBackup(adminBackupPreview, {
+                                targetTenantId: chosenTenantId,
+                                restoreMode: adminRestoreMode,
+                              });
+                              setAdminBackupPreview(null);
+                              await loadSnaps(chosenTenantId);
+                            } catch (err) {
+                              showToast(err?.message || 'Restore failed', 'error');
+                            } finally {
+                              setAdminBackupBusy(false);
+                            }
+                          }}
+                          className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {adminBackupBusy ? t('جاري الاسترجاع...', 'Restoring...') : t('استرجاع للحساب الآن', 'Restore Account Now')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Cloud Restore Points History for Chosen Tenant */}
+            <div className="rounded-2xl border border-slate-200 overflow-hidden">
+              <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <span className="font-black text-slate-800">
+                  {t('نقاط الاستعادة السحابية للحساب المختار', 'Cloud Restore Points for Selected Account')} ({adminCloudSnaps.length})
+                </span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {adminCloudSnaps.length === 0 ? (
+                  <div className="p-6 text-center text-slate-400 font-bold">
+                    {t('لا توجد نقاط استعادة سحابية محفوظة أو اضغط «عرض النقاط» لتحميلها', 'No cloud restore points yet — click Save Snapshot or Load Points')}
+                  </div>
+                ) : (
+                  adminCloudSnaps.map((sn) => (
+                    <div key={sn.id} className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-black text-slate-900">{sn.label}</div>
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          {String(sn.createdAt || '').slice(0, 16)} • {sn.counts?.invoices ?? 0} فواتير • {sn.counts?.products ?? 0} أصناف • {sn.counts?.contacts ?? 0} عملاء
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm(t(`استعادة نقطة "${sn.label}" لهذا الحساب؟`, `Restore "${sn.label}"?`))) return;
+                            setAdminBackupBusy(true);
+                            try {
+                              await importAccountBackup(sn.payloadJson, {
+                                targetTenantId: chosenTenantId,
+                                restoreMode: 'merge',
+                              });
+                            } finally {
+                              setAdminBackupBusy(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-extrabold cursor-pointer"
+                        >
+                          {t('استعادة للحساب', 'Restore')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const blob = new Blob([sn.payloadJson || '{}'], { type: 'application/json' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `ELMGHRABI-SNAPSHOT-${sn.id}.json`;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 font-bold cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteCloudBackupSnapshot(chosenTenantId, sn.id).then(() => loadSnaps(chosenTenantId))}
+                          className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {/* Per-Account Modules Control Modal */}
       {editingTenantMods && (() => {
         const liveTenant = allTenants.find((x) => x.id === editingTenantMods.id) || editingTenantMods;

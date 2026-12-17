@@ -13,6 +13,9 @@ import {
   Keyboard,
   RotateCcw,
   AlertTriangle,
+  Upload,
+  Trash2,
+  CheckCircle2,
 } from 'lucide-react';
 import { CURRENCIES } from '../data/seedData';
 import { useApp } from '../context/AppContext';
@@ -111,6 +114,11 @@ export function BusinessSettingsPage() {
     updateSettings,
     resetBranchData,
     resetShiftData,
+    exportAccountBackup,
+    importAccountBackup,
+    saveCloudBackupSnapshot,
+    listCloudBackupSnapshots,
+    deleteCloudBackupSnapshot,
     loadSampleData,
     isFirebaseConfigured,
     firebaseProjectId,
@@ -149,6 +157,13 @@ export function BusinessSettingsPage() {
   const [selShiftResetId, setSelShiftResetId] = useState('');
   const [shiftResetOpts, setShiftResetOpts] = useState({ deleteShiftRecord: true, restoreStock: true });
   const [resetBusy, setResetBusy] = useState(false);
+
+  // Full Account Backup & Restore state
+  const [backupPreview, setBackupPreview] = useState(null);
+  const [backupRestoreMode, setBackupRestoreMode] = useState('merge');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [cloudSnaps, setCloudSnaps] = useState([]);
+  const [snapLabelInput, setSnapLabelInput] = useState('');
 
   const [form, setForm] = useState({
     ...settings,
@@ -236,7 +251,10 @@ export function BusinessSettingsPage() {
     { id: 'labels', label: t('التسميات المخصصة', 'Custom Labels') },
     { id: 'messages', label: t('إعدادات الرسائل', 'Email / SMS') },
     ...(isManagerResetAllowed
-      ? [{ id: 'reset_data', label: t('تصفير فرع / شيفت (حذف التجريبي)', 'Reset Branch / Shift') }]
+      ? [
+          { id: 'backup_restore', label: t('النسخ الاحتياطي والاسترجاع الكامل', 'Full Backup & Restore') },
+          { id: 'reset_data', label: t('تصفير فرع / شيفت (حذف التجريبي)', 'Reset Branch / Shift') },
+        ]
       : []),
   ];
 
@@ -274,25 +292,48 @@ export function BusinessSettingsPage() {
     await updateSettings({ ...form, vatRate: Number(form.vatRate || 0) });
   };
 
-  const handleExportBackup = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      app: 'ELMGHRABI Cloud',
-      settings: form,
-      products,
-      invoices,
-      purchases,
-      contacts,
-      expenses,
-      checks,
+  const refreshCloudSnaps = async () => {
+    try {
+      const list = await listCloudBackupSnapshots(null);
+      setCloudSnaps(list);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const payload = await exportAccountBackup(null);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeName = String(payload.businessName || 'ELMGHRABI').replace(/[^\w\u0600-\u06FF-]+/g, '-');
+      a.download = `ELMGHRABI-FULL-BACKUP-${safeName}-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(t('تم تصدير النسخة الاحتياطية الكاملة للحساب بنجاح!', 'Full backup exported!'));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleBackupFilePick = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        setBackupPreview(parsed);
+        setActiveTab('backup_restore');
+      } catch {
+        showToast(t('ملف JSON غير صالح', 'Invalid JSON file'), 'error');
+      }
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ELMGHRABI-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   const visibleTabs = searchTerm.trim()
@@ -752,6 +793,181 @@ export function BusinessSettingsPage() {
           </div>
         )}
 
+        {/* TAB: النسخ الاحتياطي الكامل والاسترجاع (صلاحية المدير) */}
+        {activeTab === 'backup_restore' && isManagerResetAllowed && (
+          <div className="space-y-5 text-xs">
+            <div className="grid md:grid-cols-2 gap-4">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 space-y-3">
+                <h3 className="font-black text-sm text-emerald-800 flex items-center gap-1.5">
+                  <Download className="w-4 h-4" />
+                  {t('تصدير وحفظ نسخة احتياطية كاملة للحساب', 'Export & Save Full Account Backup')}
+                </h3>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  {t(
+                    'تشمل: الأصناف، العملاء والموردين، الفواتير، المشتريات، المصاريف، الشيكات، الموظفين والصلاحيات، الأقساط، الخزينة والتوريدات، الشيفتات، الفروع، المتجر الإلكتروني، والإعدادات كاملة.',
+                    'Includes Products, Contacts, Invoices, Purchases, Expenses, Checks, Staff, Roles, Installments, Treasury, Shifts, Branches, Store & Settings.'
+                  )}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={backupBusy}
+                    onClick={handleExportBackup}
+                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Download className="w-4 h-4" />
+                    {t('تنزيل نسخة احتياطية كاملة (JSON)', 'Download Full Backup (JSON)')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={backupBusy}
+                    onClick={async () => {
+                      setBackupBusy(true);
+                      try {
+                        await saveCloudBackupSnapshot(null, snapLabelInput.trim() || undefined);
+                        setSnapLabelInput('');
+                        await refreshCloudSnaps();
+                        showToast(t('تم حفظ نقطة استعادة سحابية بنجاح', 'Cloud restore point saved'));
+                      } finally {
+                        setBackupBusy(false);
+                      }
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Cloud className="w-4 h-4" />
+                    {t('حفظ نقطة استعادة سحابية الآن', 'Save Cloud Snapshot')}
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    value={snapLabelInput}
+                    onChange={(e) => setSnapLabelInput(e.target.value)}
+                    placeholder={t('اسم/وصف اختياري لنقطة الاستعادة...', 'Optional snapshot label...')}
+                    className="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                  />
+                  <button
+                    type="button"
+                    onClick={refreshCloudSnaps}
+                    className="px-3 py-2 rounded-xl bg-white border border-slate-200 font-bold hover:bg-slate-50 cursor-pointer"
+                  >
+                    {t('تحديث القائمة', 'Refresh')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 space-y-3">
+                <h3 className="font-black text-sm text-blue-800 flex items-center gap-1.5">
+                  <Upload className="w-4 h-4" />
+                  {t('استيراد واسترجاع من ملف نسخة احتياطية', 'Import & Restore from Backup File')}
+                </h3>
+                <p className="text-[11px] text-slate-600">
+                  {t(
+                    'ارفع ملف الـ JSON لاسترجاع أي بيانات تم حذفها بالخطأ أو لإرجاع الحساب لحالة النسخة بالكامل.',
+                    'Upload a JSON backup file to restore deleted data or revert the account.'
+                  )}
+                </p>
+                <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold cursor-pointer">
+                  <Upload className="w-4 h-4" />
+                  {t('اختيار ملف النسخة الاحتياطية (JSON)', 'Choose Backup JSON File')}
+                  <input type="file" accept=".json,application/json" onChange={handleBackupFilePick} className="hidden" />
+                </label>
+
+                {backupPreview && (
+                  <div className="p-3.5 rounded-2xl bg-white border border-blue-200 space-y-2.5">
+                    <div className="flex items-center justify-between font-black text-slate-800">
+                      <span>{backupPreview.businessName || 'ELMGHRABI'}</span>
+                      <span className="font-mono text-[10px] text-slate-500">
+                        {backupPreview.exportedAt ? String(backupPreview.exportedAt).slice(0, 16) : ''}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                      {Object.entries(backupPreview.counts || {}).map(([k, v]) => (
+                        <span key={k} className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                          {k}: {v}
+                        </span>
+                      ))}
+                    </div>
+                    <select
+                      value={backupRestoreMode}
+                      onChange={(e) => setBackupRestoreMode(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                    >
+                      <option value="merge">{t('استعادة المحذوف والدمج الآمن (يحفظ البيانات الأحدث) — موصى به', 'Merge & Restore Missing/Deleted Only (Recommended)')}</option>
+                      <option value="replace">{t('استبدال كامل لحالة النسخة الاحتياطية', 'Exact Full Replace')}</option>
+                    </select>
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setBackupPreview(null)} className="px-3 py-1.5 rounded-lg bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+                      <button
+                        type="button"
+                        disabled={backupBusy}
+                        onClick={async () => {
+                          if (!window.confirm(t('هل أنت متأكد من استرجاع هذه النسخة لحسابك؟ سيتم حفظ نقطة حماية تلقائية قبل التنفيذ.', 'Confirm restoring this backup?'))) return;
+                          setBackupBusy(true);
+                          try {
+                            await importAccountBackup(backupPreview, { restoreMode: backupRestoreMode });
+                            setBackupPreview(null);
+                            await refreshCloudSnaps();
+                          } finally {
+                            setBackupBusy(false);
+                          }
+                        }}
+                        className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {backupBusy ? t('جاري الاسترجاع...', 'Restoring...') : t('استرجاع البيانات الآن', 'Restore Now')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {cloudSnaps.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 overflow-hidden">
+                <div className="px-4 py-2.5 bg-slate-50 font-black text-slate-800 border-b border-slate-200">
+                  {t('نقاط الاستعادة السحابية المحفوظة', 'Saved Cloud Restore Points')} ({cloudSnaps.length})
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {cloudSnaps.map((sn) => (
+                    <div key={sn.id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-black text-slate-800">{sn.label}</div>
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          {String(sn.createdAt || '').slice(0, 16)} • {sn.counts?.invoices ?? 0} فواتير • {sn.counts?.products ?? 0} أصناف
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm(t(`استرجاع "${sn.label}"؟`, `Restore "${sn.label}"?`))) return;
+                            setBackupBusy(true);
+                            try {
+                              await importAccountBackup(sn.payloadJson, { restoreMode: 'merge' });
+                            } finally {
+                              setBackupBusy(false);
+                            }
+                          }}
+                          className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-extrabold cursor-pointer"
+                        >
+                          {t('استعادة', 'Restore')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteCloudBackupSnapshot(null, sn.id).then(refreshCloudSnaps)}
+                          className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* TAB 10: تصفير فرع أو شيفت (صلاحية المدير فقط) */}
         {activeTab === 'reset_data' && isManagerResetAllowed && (
           <div className="grid md:grid-cols-2 gap-5 text-xs">
@@ -863,8 +1079,15 @@ export function BusinessSettingsPage() {
             </button>
             <button type="button" onClick={handleExportBackup} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold cursor-pointer">
               <Download className="w-4 h-4" />
-              {t('نسخة احتياطية JSON', 'Backup JSON')}
+              {t('نسخة احتياطية كاملة JSON', 'Full Backup JSON')}
             </button>
+            {isManagerResetAllowed && (
+              <label className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold cursor-pointer">
+                <Upload className="w-4 h-4" />
+                {t('استيراد / استرجاع نسخة احتياطية', 'Import / Restore Backup')}
+                <input type="file" accept=".json,application/json" onChange={handleBackupFilePick} className="hidden" />
+              </label>
+            )}
           </div>
           <button
             type="submit"
