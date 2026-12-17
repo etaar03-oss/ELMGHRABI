@@ -154,13 +154,15 @@ export function OperationsModulesPage({ mode, onSelectTab }) {
                 <th className="px-4 py-3 text-start">{t('رقم الفاتورة', 'Invoice #')}</th>
                 <th className="px-4 py-3 text-start">{t('التاريخ', 'Date')}</th>
                 <th className="px-4 py-3 text-start">{t('العميل', 'Customer')}</th>
+                <th className="px-4 py-3 text-start">{t('الفاتورة من', 'Sold By')}</th>
+                <th className="px-4 py-3 text-start">{t('المرتجع من', 'Returned By')}</th>
                 <th className="px-4 py-3 text-end">{t('قيمة المرتجع', 'Return Amount')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {returns.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="p-8 text-center text-slate-400 font-bold">
+                  <td colSpan={6} className="p-8 text-center text-slate-400 font-bold">
                     {t('لا توجد مرتجعات مبيعات مسجلة حالياً.', 'No sales returns recorded.')}
                   </td>
                 </tr>
@@ -170,6 +172,18 @@ export function OperationsModulesPage({ mode, onSelectTab }) {
                     <td className="px-4 py-3 font-extrabold text-amber-700">{r.invoiceNumber}</td>
                     <td className="px-4 py-3 text-slate-500">{r.date}</td>
                     <td className="px-4 py-3 font-bold">{r.customerName}</td>
+                    <td className="px-4 py-3 text-slate-700 font-bold">
+                      {r.cashierName || '—'}
+                      {r.shiftNo && <span className="block text-[10px] text-slate-400 font-mono">{r.shiftNo}</span>}
+                    </td>
+                    <td className="px-4 py-3 text-rose-700 font-bold">
+                      {r.returnedByName || '—'}
+                      {(r.returnedInShiftNo || r.returnReason) && (
+                        <span className="block text-[10px] text-slate-500">
+                          {[r.returnedInShiftNo, r.returnReason].filter(Boolean).join(' • ')}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-end font-black text-rose-600">{formatMoney(r.returnedAmount ?? r.total)}</td>
                   </tr>
                 ))

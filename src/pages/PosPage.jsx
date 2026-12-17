@@ -85,12 +85,15 @@ export function PosPage({ onExitPos, subType = 'default' }) {
   const [bottomExpanded, setBottomExpanded] = useState(false);
   const [scannerEnabled, setScannerEnabled] = useState(true);
   const [lastScannedCode, setLastScannedCode] = useState('');
+  const [recentInvSearch, setRecentInvSearch] = useState('');
   const [receiptInvoice, setReceiptInvoice] = useState(null);
 
   // =========================================================================
   // SHIFT MOVEMENT & CASH INVENTORY ON POS START (حركة الشفت والنقدية بالجرد)
   // =========================================================================
   const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
+  const canCrossShiftLookup =
+    isManagerView || hasPermission('sell.search_any_shift_return') || hasPermission('sell.returns_all');
   const isCreditHidden = Boolean(settings?.toggles?.pos_hide_credit) || (!isCompanyAdmin && hasPermission('pos.hide_credit'));
   const canCreditSale = !isCreditHidden;
   const canInstallmentSale = isCompanyAdmin || hasPermission('installments.access') || hasPermission('module.installments');
@@ -215,8 +218,17 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     );
     const totalSales = shiftInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
     const totalExpenses = shiftExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+    const crossShiftCashRefunds = invoices
+      .filter(
+        (inv) =>
+          inv.status === 'returned' &&
+          inv.returnedInShiftId === openShift.id &&
+          inv.shiftId !== openShift.id &&
+          (!inv.returnedMethod || inv.returnedMethod === 'نقدي')
+      )
+      .reduce((s, i) => s + Number(i.returnedPaidAmount || 0), 0);
     const expectedCash =
-      Math.round((Number(openShift.openingCash || 0) + cashSales - totalExpenses) * 100) / 100;
+      Math.round((Number(openShift.openingCash || 0) + cashSales - totalExpenses - crossShiftCashRefunds) * 100) / 100;
 
     return {
       shiftInvoices,
@@ -226,6 +238,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       creditSales,
       totalSales,
       totalExpenses,
+      crossShiftCashRefunds,
       expectedCash,
     };
   }, [openShift, invoices, expenses]);
@@ -1368,63 +1381,100 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       )}
 
       {/* RECENT TRANSACTIONS MODAL */}
-      {showRecentModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl space-y-3">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-2.5">
-              <h3 className="font-black text-sm">{t('المعاملات الأخيرة (إعادة طباعة سريعة)', 'Recent POS Transactions')}</h3>
-              <button onClick={() => setShowRecentModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
-            </div>
-            <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-              {invoices.slice(0, 10).map((inv) => (
-                <div key={inv.id} className="py-2.5 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="font-black text-blue-700">{inv.invoiceNumber} — {inv.customerName}</div>
-                    <div className="text-[11px] text-slate-400">{inv.date} • {inv.paymentMethod}</div>
+      {showRecentModal && (() => {
+        const rq = recentInvSearch.trim().toLowerCase();
+        const modalList = rq && canCrossShiftLookup
+          ? invoices.filter(
+              (inv) =>
+                (inv.invoiceNumber || '').toLowerCase().includes(rq) ||
+                (inv.customerName || '').toLowerCase().includes(rq)
+            )
+          : isManagerView
+          ? invoices.slice(0, 15)
+          : (openShift ? activeShiftMetrics.shiftInvoices : []).slice(0, 15);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl space-y-3">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-2.5">
+                <h3 className="font-black text-sm">{t('المعاملات الأخيرة / البحث برقم الفاتورة للمرتجع', 'Recent POS Transactions')}</h3>
+                <button onClick={() => setShowRecentModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+              {canCrossShiftLookup && (
+                <input
+                  value={recentInvSearch}
+                  onChange={(e) => setRecentInvSearch(e.target.value)}
+                  placeholder={t('ابحث برقم الفاتورة من أي شيفت لإرجاعها والتحكم بها...', 'Search invoice # from any shift to return...')}
+                  className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/40 text-xs font-bold outline-none focus:border-indigo-500"
+                />
+              )}
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                {modalList.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-400 font-bold">
+                    {t('لا توجد فواتير مطابقة', 'No matching transactions')}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-black">
-                      {inv.status === 'returned'
-                        ? <span className="text-rose-600">{t('مرتجع / ملغاة', 'Returned')}</span>
-                        : formatMoney(inv.total)}
-                    </span>
-                    {inv.status !== 'returned' && inv.status !== 'quotation' && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (
-                            window.confirm(
-                              t(
-                                `هل تريد عمل ارتجاع وإلغاء الفاتورة ${inv.invoiceNumber} وإرجاع الكميات والحسابات لأصلها؟`,
-                                `Return & cancel invoice ${inv.invoiceNumber}?`
-                              )
-                            )
-                          ) {
-                            await returnInvoice(inv);
-                          }
-                        }}
-                        className="p-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                        title={t('ارتجاع وإلغاء الفاتورة', 'Return & Cancel')}
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        setShowRecentModal(false);
-                        setReceiptInvoice(inv);
-                      }}
-                      className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ) : (
+                  modalList.map((inv) => (
+                    <div key={inv.id} className="py-2.5 flex items-center justify-between text-xs gap-2">
+                      <div className="min-w-0">
+                        <div className="font-black text-blue-700 truncate">
+                          {inv.invoiceNumber} — {inv.customerName}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {inv.date} • {inv.paymentMethod} • {t('البائع:', 'By:')} {inv.cashierName || '—'}
+                          {inv.shiftNo ? ` (${inv.shiftNo})` : ''}
+                        </div>
+                        {inv.status === 'returned' && inv.returnedByName && (
+                          <div className="text-[10px] font-bold text-rose-600">
+                            {t('المرتجع بواسطة:', 'Returned by:')} {inv.returnedByName}
+                            {inv.returnedInShiftNo ? ` (${inv.returnedInShiftNo})` : ''}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-black">
+                          {inv.status === 'returned'
+                            ? <span className="text-rose-600">{t('مرتجع / ملغاة', 'Returned')}</span>
+                            : formatMoney(inv.total)}
+                        </span>
+                        {inv.status !== 'returned' && inv.status !== 'quotation' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (
+                                window.confirm(
+                                  t(
+                                    `هل تريد عمل ارتجاع وإلغاء الفاتورة ${inv.invoiceNumber} وإرجاع الكميات والحسابات لأصلها؟`,
+                                    `Return & cancel invoice ${inv.invoiceNumber}?`
+                                  )
+                                )
+                              ) {
+                                await returnInvoice(inv);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                            title={t('ارتجاع وإلغاء الفاتورة', 'Return & Cancel')}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            setShowRecentModal(false);
+                            setReceiptInvoice(inv);
+                          }}
+                          className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* REGISTER SHIFT MOVEMENT & CASH INVENTORY MODAL (حركة الشفت والنقدية بالجرد) */}
       {showRegisterModal && openShift && (

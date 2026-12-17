@@ -47,6 +47,9 @@ export function SalesPage({ onSelectTab }) {
   const [editingInv, setEditingInv] = useState(null);
 
   const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
+  const canCrossShiftLookup =
+    isManagerView || hasPermission('sell.search_any_shift_return') || hasPermission('sell.returns_all');
+  const [crossShiftSearchOnly, setCrossShiftSearchOnly] = useState(false);
   const shifts = useMemo(() => addonData?.pos_shifts || [], [addonData?.pos_shifts]);
 
   const sameBranchName = (recBranch, targetBranch) => {
@@ -157,25 +160,35 @@ export function SalesPage({ onSelectTab }) {
     }
   };
 
-  const filtered = invoices.filter((inv) => {
-    if (!isManagerView) {
-      // Enforce employee's own branch ONLY
-      const invBranch = inv.branch || inv.branchName || settings?.branchName || 'الفرع الرئيسي';
-      const branchOk = userAllowedBranches.some((ab) => sameBranchName(invBranch, ab));
-      if (!branchOk) return false;
+  const qLower = search.trim().toLowerCase();
+  const isCrossShiftMatch = (inv) => {
+    if (!canCrossShiftLookup || qLower.length < 2) return false;
+    return (inv.invoiceNumber || '').toLowerCase().includes(qLower);
+  };
 
-      // Enforce employee's own active shift ONLY (no previous shifts or other cashiers)
-      if (!myOpenShift) return false;
-      if (inv.shiftId) {
-        if (inv.shiftId !== myOpenShift.id) return false;
-      } else {
-        if (myOpenShift.openedAt && inv.createdAt && inv.createdAt < myOpenShift.openedAt) return false;
-        const myUidMatch = user?.uid && inv.cashierUid && inv.cashierUid === user.uid;
-        const myIds = [user?.displayName, user?.username, user?.email]
-          .filter(Boolean)
-          .map((v) => String(v).trim().toLowerCase());
-        const invC = String(inv.cashierName || '').trim().toLowerCase();
-        if (!myUidMatch && (!invC || !myIds.includes(invC))) return false;
+  const filtered = invoices.filter((inv) => {
+    const crossMatched = isCrossShiftMatch(inv);
+    if (!isManagerView) {
+      if (!crossMatched) {
+        if (crossShiftSearchOnly) return false;
+        // Enforce employee's own branch ONLY
+        const invBranch = inv.branch || inv.branchName || settings?.branchName || 'الفرع الرئيسي';
+        const branchOk = userAllowedBranches.some((ab) => sameBranchName(invBranch, ab));
+        if (!branchOk) return false;
+
+        // Enforce employee's own active shift ONLY (no previous shifts or other cashiers)
+        if (!myOpenShift) return false;
+        if (inv.shiftId) {
+          if (inv.shiftId !== myOpenShift.id) return false;
+        } else {
+          if (myOpenShift.openedAt && inv.createdAt && inv.createdAt < myOpenShift.openedAt) return false;
+          const myUidMatch = user?.uid && inv.cashierUid && inv.cashierUid === user.uid;
+          const myIds = [user?.displayName, user?.username, user?.email]
+            .filter(Boolean)
+            .map((v) => String(v).trim().toLowerCase());
+          const invC = String(inv.cashierName || '').trim().toLowerCase();
+          if (!myUidMatch && (!invC || !myIds.includes(invC))) return false;
+        }
       }
     } else {
       if (branchFilter !== 'all') {
@@ -197,11 +210,10 @@ export function SalesPage({ onSelectTab }) {
 
     const matchStatus = statusFilter === 'all' || inv.status === statusFilter;
     const matchPay = paymentFilter === 'all' || inv.paymentMethod === paymentFilter;
-    const q = search.trim().toLowerCase();
     const matchQ =
-      !q ||
-      (inv.invoiceNumber || '').toLowerCase().includes(q) ||
-      (inv.customerName || '').toLowerCase().includes(q);
+      !qLower ||
+      (inv.invoiceNumber || '').toLowerCase().includes(qLower) ||
+      (inv.customerName || '').toLowerCase().includes(qLower);
     return matchStatus && matchPay && matchQ;
   });
 
@@ -287,14 +299,34 @@ export function SalesPage({ onSelectTab }) {
 
       {showFilters && (
         <div className={`bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs grid sm:grid-cols-3 ${isManagerView ? 'lg:grid-cols-5' : ''} gap-3`}>
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('بحث برقم الفاتورة أو اسم العميل...', 'Search invoice # or customer...')}
-              className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:border-blue-500"
-            />
+          <div className="space-y-1.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  canCrossShiftLookup && !isManagerView
+                    ? t('بحث برقم الفاتورة (من أي شيفت) أو العميل...', 'Search invoice # (any shift) or customer...')
+                    : t('بحث برقم الفاتورة أو اسم العميل...', 'Search invoice # or customer...')
+                }
+                className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:border-blue-500"
+              />
+            </div>
+            {!isManagerView && canCrossShiftLookup && (
+              <button
+                type="button"
+                onClick={() => setCrossShiftSearchOnly((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-extrabold border cursor-pointer transition ${
+                  crossShiftSearchOnly
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                }`}
+              >
+                <Search className="w-3 h-3" />
+                {t('صلاحية البحث برقم الفاتورة في جميع الشفتات مفعلة', 'Cross-Shift Invoice Lookup Active')}
+              </button>
+            )}
           </div>
           <select
             value={statusFilter}
@@ -355,17 +387,19 @@ export function SalesPage({ onSelectTab }) {
             <ExcelToolbar
               compact
               filename={`ELMGHRABI-sales-${new Date().toISOString().slice(0, 10)}.csv`}
-              headers={['رقم الفاتورة', 'التاريخ', 'العميل', 'الفرع', 'الحالة', 'طريقة الدفع', 'الإجمالي', 'المدفوع', 'المتبقي']}
+              headers={['رقم الفاتورة', 'التاريخ', 'العميل', 'الفرع', 'الفاتورة من (المستخدم)', 'الحالة', 'المرتجع بواسطة (المستخدم)', 'طريقة الدفع', 'الإجمالي', 'المدفوع', 'المتبقي']}
               rows={filtered.map((i) => [
                 i.invoiceNumber,
                 i.date,
                 i.customerName,
                 i.branch || i.branchName || settings.branchName,
+                i.cashierName || settings.ownerName || '—',
                 i.status,
+                i.status === 'returned' ? `${i.returnedByName || '—'}${i.returnedInShiftNo ? ` (${i.returnedInShiftNo})` : ''}` : '—',
                 i.paymentMethod,
                 i.total,
                 i.paidAmount,
-                Math.max(0, Number(i.total) - Number(i.paidAmount || 0)),
+                i.status === 'returned' ? 0 : Math.max(0, Number(i.total) - Number(i.paidAmount || 0)),
               ])}
               templateHeaders={['التاريخ', 'العميل', 'طريقة الدفع', 'الإجمالي', 'المدفوع']}
               templateSampleRow={[new Date().toISOString().slice(0, 10), 'عميل نقدي', 'نقدي', 500, 500]}
@@ -415,7 +449,9 @@ export function SalesPage({ onSelectTab }) {
                 <th className="px-3 py-3 text-start">{t('الفاتورة رقم.', 'Invoice #')}</th>
                 <th className="px-3 py-3 text-start">{t('اسم العميل', 'Customer')}</th>
                 <th className="px-3 py-3 text-start">{t('الفرع', 'Branch')}</th>
+                <th className="px-3 py-3 text-start">{t('الفاتورة من', 'Created By')}</th>
                 <th className="px-3 py-3 text-center">{t('حالة الدفع', 'Status')}</th>
+                <th className="px-3 py-3 text-start">{t('المرتجع من / التفاصيل', 'Returned By')}</th>
                 <th className="px-3 py-3 text-start">{t('طريقة الدفع', 'Method')}</th>
                 <th className="px-3 py-3 text-end">{t('المبلغ', 'Total')}</th>
                 <th className="px-3 py-3 text-end">{t('مدفوعات المبيعات', 'Paid')}</th>
@@ -500,7 +536,18 @@ export function SalesPage({ onSelectTab }) {
                     <td className="px-3 py-2.5 text-slate-500 font-mono">{inv.date}</td>
                     <td className="px-3 py-2.5 font-extrabold text-blue-600">{inv.invoiceNumber}</td>
                     <td className="px-3 py-2.5 font-bold text-slate-800">{inv.customerName}</td>
-                    <td className="px-3 py-2.5 text-slate-500">{inv.branch || inv.branchName || settings.branchName}</td>
+                    <td className="px-3 py-2.5 text-slate-500">
+                      {inv.branch || inv.branchName || settings.branchName}
+                      {!isManagerView && isCrossShiftMatch(inv) && inv.shiftId !== myOpenShift?.id && (
+                        <span className="block text-[10px] font-extrabold text-indigo-600">
+                          {t('من شيفت آخر (متاح للمرتجع)', 'Cross-shift match')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="font-bold text-slate-800">{inv.cashierName || settings?.ownerName || '—'}</div>
+                      {inv.shiftNo && <div className="text-[10px] font-mono text-slate-400">{inv.shiftNo}</div>}
+                    </td>
                     <td className="px-3 py-2.5 text-center">
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
@@ -526,6 +573,23 @@ export function SalesPage({ onSelectTab }) {
                           : t('مستحقة', 'Due')}
                       </span>
                     </td>
+                    <td className="px-3 py-2.5">
+                      {inv.status === 'returned' ? (
+                        <div>
+                          <div className="font-bold text-rose-700">{inv.returnedByName || '—'}</div>
+                          {(inv.returnedInShiftNo || inv.returnedAt) && (
+                            <div className="text-[10px] text-slate-500 font-mono">
+                              {[inv.returnedInShiftNo, inv.returnedAt ? String(inv.returnedAt).slice(0, 10) : ''].filter(Boolean).join(' • ')}
+                            </div>
+                          )}
+                          {inv.returnReason && (
+                            <div className="text-[10px] text-slate-500">{inv.returnReason}</div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5 text-slate-600">{inv.paymentMethod}</td>
                     <td className="px-3 py-2.5 text-end font-black">
                       {formatMoney(inv.total)}
@@ -548,7 +612,7 @@ export function SalesPage({ onSelectTab }) {
             {/* Cash Cloud Summary Footer Row (المجموع:) */}
             <tfoot className="bg-slate-100/90 font-black text-slate-900 border-t-2 border-slate-200">
               <tr>
-                <td colSpan={7} className="px-4 py-3 text-start">
+                <td colSpan={9} className="px-4 py-3 text-start">
                   {t('المجموع:', 'Totals:')}
                 </td>
                 <td className="px-3 py-3 text-end text-blue-700">{formatMoney(sumTotal)}</td>

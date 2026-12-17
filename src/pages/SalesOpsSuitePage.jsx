@@ -44,11 +44,17 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
     removeAddonRecord,
     settings,
     user,
+    isSuperAdmin,
+    isCompanyAdmin,
     hasPermission,
     formatMoney,
     showToast,
     t,
   } = useApp();
+
+  const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
+  const canCrossShiftLookup =
+    isManagerView || hasPermission('sell.search_any_shift_return') || hasPermission('sell.returns_all');
 
   const canCreate = hasPermission('sell.create') || hasPermission('pos.create');
   const canEdit = hasPermission('sell.update');
@@ -79,6 +85,7 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
 
   // Sell return modal
   const [retModal, setRetModal] = useState(false);
+  const [retInvSearch, setRetInvSearch] = useState('');
   const [retForm, setRetForm] = useState({ invoiceId: '', amount: '', reason: '' });
 
   // Discount modal & selection
@@ -305,10 +312,21 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
             <ExcelToolbar
               fileName="مرجع-المبيعات"
               sheetName="مرجع المبيعات"
-              headers={['تاريخ', 'رقم المرتجع', 'المبيعات الأصل', 'اسم العميل', 'الفرع', 'المبلغ']}
-              rows={returns.map((r) => [r.date, r.returnNo, r.origInvoiceNo, r.customerName, r.branch, r.amount])}
+              headers={['تاريخ', 'رقم المرتجع', 'المبيعات الأصل', 'اسم العميل', 'الفرع', 'الفاتورة من (المستخدم)', 'المرتجع من (المستخدم)', 'شيفت المرتجع', 'السبب', 'المبلغ']}
+              rows={returns.map((r) => [
+                r.date,
+                r.returnNo,
+                r.origInvoiceNo,
+                r.customerName,
+                r.branch,
+                r.cashierName || '—',
+                r.returnedByName || '—',
+                r.returnedInShiftNo || r.shiftNo || '—',
+                r.reason || '—',
+                r.amount,
+              ])}
             />
-            {canCreate && (
+            {(canCreate || canCrossShiftLookup) && (
               <button onClick={() => setRetModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
                 <Plus className="w-4 h-4" />{t('إضافة مرتجع مبيعات', 'Add Sales Return')}
               </button>
@@ -325,21 +343,38 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
                 <th className="px-3 py-3 text-start">{t('المبيعات الاصل', 'Parent Sale')}</th>
                 <th className="px-3 py-3 text-start">{t('اسم العميل', 'Customer')}</th>
                 <th className="px-3 py-3 text-start">{t('الفرع', 'Branch')}</th>
+                <th className="px-3 py-3 text-start">{t('الفاتورة من', 'Sold By')}</th>
+                <th className="px-3 py-3 text-start">{t('المرتجع من', 'Returned By')}</th>
                 <th className="px-3 py-3 text-end">{t('المبلغ', 'Amount')}</th>
                 <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {returns.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400 font-bold">{t('لا توجد مرتجعات مبيعات مسجلة', 'No sales returns yet')}</td></tr>
+                <tr><td colSpan={9} className="px-4 py-10 text-center text-slate-400 font-bold">{t('لا توجد مرتجعات مبيعات مسجلة', 'No sales returns yet')}</td></tr>
               ) : (
                 returns.map((r) => (
                   <tr key={r.id}>
                     <td className="px-3 py-2.5 font-mono">{r.date}</td>
                     <td className="px-3 py-2.5 font-mono font-bold text-rose-700">{r.returnNo}</td>
-                    <td className="px-3 py-2.5 font-mono text-blue-600">{r.origInvoiceNo}</td>
+                    <td className="px-3 py-2.5 font-mono text-blue-600">
+                      {r.origInvoiceNo}
+                      {r.origDate && <div className="text-[10px] text-slate-400">{r.origDate}</div>}
+                    </td>
                     <td className="px-3 py-2.5 font-extrabold">{r.customerName}</td>
                     <td className="px-3 py-2.5">{r.branch}</td>
+                    <td className="px-3 py-2.5">
+                      <span className="font-bold text-slate-800">{r.cashierName || '—'}</span>
+                      {r.shiftNo && <div className="text-[10px] font-mono text-slate-400">{r.shiftNo}</div>}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span className="font-bold text-rose-700">{r.returnedByName || '—'}</span>
+                      {(r.returnedInShiftNo || r.reason) && (
+                        <div className="text-[10px] text-slate-500">
+                          {[r.returnedInShiftNo, r.reason].filter(Boolean).join(' • ')}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5 text-end font-black text-rose-700">{formatMoney(r.amount)}</td>
                     <td className="px-3 py-2.5 text-center no-print">
                       {canDelete && <button onClick={() => removeAddonRecord('sell_returns', r.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>}
@@ -350,7 +385,7 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
             </tbody>
             <tfoot className="bg-slate-100 font-black">
               <tr>
-                <td colSpan={5} className="px-3 py-3">{t('المجموع:', 'Total:')}</td>
+                <td colSpan={7} className="px-3 py-3">{t('المجموع:', 'Total:')}</td>
                 <td className="px-3 py-3 text-end text-rose-700">{formatMoney(sumRet)}</td>
                 <td className="no-print" />
               </tr>
@@ -379,14 +414,37 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
                 }}
                 className="space-y-3"
               >
+                <input
+                  value={retInvSearch}
+                  onChange={(e) => setRetInvSearch(e.target.value)}
+                  placeholder={t('ابحث برقم الفاتورة (حتى من شيفت سابق)...', 'Search invoice # (across any shift)...')}
+                  className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-blue-50/40 text-xs font-bold outline-none focus:border-blue-500"
+                />
                 <select required value={retForm.invoiceId} onChange={(e) => {
                   const inv = invoices.find((x) => x.id === e.target.value);
                   setRetForm({ ...retForm, invoiceId: e.target.value, amount: inv ? String(inv.total) : '' });
                 }} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
                   <option value="">{t('اختر الفاتورة الأصلية *', 'Select Original Invoice *')}</option>
                   {invoices
-                    .filter((i) => i.status !== 'returned' && i.status !== 'quotation')
-                    .map((i) => <option key={i.id} value={i.id}>{i.invoiceNumber} — {i.customerName || 'نقدي'} ({formatMoney(i.total)})</option>)}
+                    .filter((i) => {
+                      if (i.status === 'returned' || i.status === 'quotation') return false;
+                      const rq = retInvSearch.trim().toLowerCase();
+                      if (rq) {
+                        return (
+                          canCrossShiftLookup &&
+                          ((i.invoiceNumber || '').toLowerCase().includes(rq) ||
+                            (i.customerName || '').toLowerCase().includes(rq))
+                        );
+                      }
+                      if (isManagerView) return true;
+                      const myUid = user?.uid;
+                      return (myUid && i.cashierUid === myUid) || (user?.displayName && i.cashierName === user.displayName);
+                    })
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.invoiceNumber} — {i.customerName || 'نقدي'} — {i.cashierName || '—'} {i.shiftNo ? `(${i.shiftNo})` : ''} ({formatMoney(i.total)})
+                      </option>
+                    ))}
                 </select>
                 <input type="number" required placeholder={t('مبلغ المرتجع *', 'Return Amount *')} value={retForm.amount} onChange={(e) => setRetForm({ ...retForm, amount: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
                 <input placeholder={t('سبب الإرجاع', 'Reason')} value={retForm.reason} onChange={(e) => setRetForm({ ...retForm, reason: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />

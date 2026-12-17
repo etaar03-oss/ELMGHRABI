@@ -1619,6 +1619,7 @@ export function AppProvider({ children }) {
       cashierUid: invoiceData.cashierUid || user?.uid || '',
       cashierName: invoiceData.cashierName || user?.displayName || user?.username || settings.ownerName || 'الكاشير',
       shiftId: invoiceData.shiftId || activeShift?.id || '',
+      shiftNo: invoiceData.shiftNo || activeShift?.shiftNo || '',
       createdAt: invoiceData.createdAt || nowIso,
       date: invoiceData.date || nowIso.slice(0, 10),
     };
@@ -1651,6 +1652,22 @@ export function AppProvider({ children }) {
     const origTotal = Number(target.total || 0);
     const origPaid = Number(target.paidAmount || 0);
     const origCredit = Math.max(0, origTotal - origPaid);
+    const allShiftsList = addonDataRef.current?.pos_shifts || [];
+    const origShiftObj = target.shiftId ? allShiftsList.find((s) => s.id === target.shiftId) : null;
+    const openShiftsList = allShiftsList.filter((s) => s.status === 'open');
+    const returnActiveShift =
+      openShiftsList.find(
+        (s) =>
+          (user?.uid && s.cashierUid === user.uid) ||
+          (user?.displayName && s.cashierName === user.displayName) ||
+          (user?.username && s.cashierName === user.username)
+      ) || null;
+    const returnedByUid = user?.uid || '';
+    const returnedByName =
+      user?.displayName || user?.username || user?.email || settings?.ownerName || 'المدير';
+    const returnedInShiftId = returnActiveShift?.id || '';
+    const returnedInShiftNo = returnActiveShift?.shiftNo || '';
+    const origSellerName = target.cashierName || settings?.ownerName || 'الكاشير';
 
     // 1. Restore sold item quantities back to inventory
     const qtyToRestore = {};
@@ -1684,37 +1701,42 @@ export function AppProvider({ children }) {
     }
     const nextInstallments = (installments || []).filter((p) => !deletedPlanIds.has(p.id));
 
-    // 3. If the invoice was tied to an already-closed POS shift snapshot, revert its totals too
-    if (target.shiftId) {
-      const sh = (addonDataRef.current?.pos_shifts || []).find((s) => s.id === target.shiftId);
-      if (sh && sh.status === 'closed') {
-        const isCash = !target.paymentMethod || target.paymentMethod === 'نقدي';
-        const isCard = target.paymentMethod && target.paymentMethod !== 'نقدي' && target.paymentMethod !== 'آجل';
-        const cashPart = isCash ? origPaid : 0;
-        const cardPart = isCard ? origPaid : 0;
-        const nextExpected = Math.max(0, Math.round((Number(sh.expectedCash || 0) - cashPart) * 100) / 100);
-        const nextActual = Math.max(0, Math.round((Number(sh.actualCash ?? sh.expectedCash ?? 0) - cashPart) * 100) / 100);
-        await saveAddonRecord('pos_shifts', {
-          ...sh,
-          invoiceCount: Math.max(0, Number(sh.invoiceCount || 1) - 1),
-          cashSales: Math.max(0, Math.round((Number(sh.cashSales || 0) - cashPart) * 100) / 100),
-          cardSales: Math.max(0, Math.round((Number(sh.cardSales || 0) - cardPart) * 100) / 100),
-          creditSales: Math.max(0, Math.round((Number(sh.creditSales || 0) - origCredit) * 100) / 100),
-          totalSales: Math.max(0, Math.round((Number(sh.totalSales || 0) - origTotal) * 100) / 100),
-          expectedCash: nextExpected,
-          actualCash: nextActual,
-          variance: Math.round((nextActual - nextExpected) * 100) / 100,
-        });
-      }
+    // 3. If tied to an already-closed shift AND returned without a different active shift, update closed shift snapshot
+    if (origShiftObj && origShiftObj.status === 'closed' && (!returnActiveShift || returnActiveShift.id === origShiftObj.id)) {
+      const isCash = !target.paymentMethod || target.paymentMethod === 'نقدي';
+      const isCard = target.paymentMethod && target.paymentMethod !== 'نقدي' && target.paymentMethod !== 'آجل';
+      const cashPart = isCash ? origPaid : 0;
+      const cardPart = isCard ? origPaid : 0;
+      const nextExpected = Math.max(0, Math.round((Number(origShiftObj.expectedCash || 0) - cashPart) * 100) / 100);
+      const nextActual = Math.max(0, Math.round((Number(origShiftObj.actualCash ?? origShiftObj.expectedCash ?? 0) - cashPart) * 100) / 100);
+      await saveAddonRecord('pos_shifts', {
+        ...origShiftObj,
+        invoiceCount: Math.max(0, Number(origShiftObj.invoiceCount || 1) - 1),
+        cashSales: Math.max(0, Math.round((Number(origShiftObj.cashSales || 0) - cashPart) * 100) / 100),
+        cardSales: Math.max(0, Math.round((Number(origShiftObj.cardSales || 0) - cardPart) * 100) / 100),
+        creditSales: Math.max(0, Math.round((Number(origShiftObj.creditSales || 0) - origCredit) * 100) / 100),
+        totalSales: Math.max(0, Math.round((Number(origShiftObj.totalSales || 0) - origTotal) * 100) / 100),
+        expectedCash: nextExpected,
+        actualCash: nextActual,
+        variance: Math.round((nextActual - nextExpected) * 100) / 100,
+      });
     }
 
-    // 4. Cancel invoice financial totals & mark returned
+    // 4. Cancel invoice financial totals & mark returned with complete audit snapshot
     const updated = {
       ...target,
       status: 'returned',
+      shiftNo: target.shiftNo || origShiftObj?.shiftNo || '',
+      cashierName: origSellerName,
       returnedAmount: origTotal,
       returnedPaidAmount: origPaid,
+      returnedMethod: target.paymentMethod || 'نقدي',
+      returnedItems: (target.items || []).map((l) => ({ ...l })),
       returnedAt: nowIso,
+      returnedByUid,
+      returnedByName,
+      returnedInShiftId,
+      returnedInShiftNo,
       returnReason: opts.reason || target.returnReason || '',
       subtotal: 0,
       discount: 0,
@@ -1726,20 +1748,30 @@ export function AppProvider({ children }) {
     await upsertItem('invoices', setInvoices, updated);
     const nextList = invoices.map((i) => (i.id === target.id ? updated : i));
 
-    // 5. Record return log entry in sell_returns (single log per invoice)
+    // 5. Record return log entry in sell_returns with complete seller & returner details
     if (!opts.skipReturnLog) {
       await saveAddonRecord('sell_returns', {
         id: `sr-${Date.now()}`,
         returnNo: `SR-${String(Date.now()).slice(-5)}`,
         origInvoiceId: target.id,
         origInvoiceNo: target.invoiceNumber,
+        origDate: target.date || '',
         customerName: target.customerName || 'عميل نقدي',
         branch: target.branch || target.branchName || settings.branchName || 'الفرع الرئيسي',
         shiftId: target.shiftId || '',
+        shiftNo: target.shiftNo || origShiftObj?.shiftNo || '',
         cashierUid: target.cashierUid || '',
-        cashierName: target.cashierName || '',
+        cashierName: origSellerName,
+        returnedByUid,
+        returnedByName,
+        returnedInShiftId,
+        returnedInShiftNo,
+        returnedAt: nowIso,
         date: nowIso.slice(0, 10),
         amount: Number(opts.amount ?? origTotal),
+        returnedPaidAmount: origPaid,
+        paymentMethod: target.paymentMethod || 'نقدي',
+        items: (target.items || []).map((l) => ({ name: l.name, qty: Number(l.qty || 1), price: Number(l.price || 0) })),
         reason: opts.reason || '',
       });
     }

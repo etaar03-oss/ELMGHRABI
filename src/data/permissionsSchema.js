@@ -161,6 +161,7 @@ export const PERMISSION_GROUPS = [
       { id: 'sell.extra_services', label: 'الوصول إلى الخدمات الإضافية' },
       { id: 'sell.returns_all', label: 'الوصول إلى جميع عمليات مرجع البيع' },
       { id: 'sell.returns_own', label: 'الوصول إلى مرجع البيع الخاص فقط' },
+      { id: 'sell.search_any_shift_return', label: 'البحث برقم الفاتورة من أي شيفت لإرجاعها والتحكم بها' },
       { id: 'sell.edit_invoice_no', label: 'إضافة تعديل رقم الفاتورة' },
     ],
   },

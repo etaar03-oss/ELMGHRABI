@@ -136,8 +136,17 @@ export function ShiftManagementPage() {
     );
     const totalSales = shiftInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
     const totalExpenses = shiftExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+    const crossShiftCashRefunds = invoices
+      .filter(
+        (inv) =>
+          inv.status === 'returned' &&
+          inv.returnedInShiftId === sh.id &&
+          inv.shiftId !== sh.id &&
+          (!inv.returnedMethod || inv.returnedMethod === 'نقدي')
+      )
+      .reduce((s, i) => s + Number(i.returnedPaidAmount || 0), 0);
     const expectedCash =
-      Math.round((Number(sh.openingCash || 0) + cashSales - totalExpenses) * 100) / 100;
+      Math.round((Number(sh.openingCash || 0) + cashSales - totalExpenses - crossShiftCashRefunds) * 100) / 100;
 
     return {
       shiftInvoices,
@@ -147,6 +156,7 @@ export function ShiftManagementPage() {
       creditSales,
       totalSales,
       totalExpenses,
+      crossShiftCashRefunds,
       expectedCash,
     };
   };
