@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   FilePlus2,
   Trash2,
@@ -122,6 +122,9 @@ export function CreateInvoicePage({ onSelectTab }) {
 
   // --- Product Search & Line Items ---
   const [search, setSearch] = useState('');
+  const [showProductDropdown, setShowProductDropdown] = useState(false);
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const productSearchBoxRef = useRef(null);
   const [items, setItems] = useState([]);
 
   // --- Discount, Order Tax, Notes ---
@@ -192,17 +195,34 @@ export function CreateInvoicePage({ onSelectTab }) {
     return p;
   };
 
+  const normalizeSearchText = (val) =>
+    String(val || '')
+      .toLowerCase()
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .trim();
+
+  useEffect(() => {
+    const handleOutsideClick = (ev) => {
+      if (productSearchBoxRef.current && !productSearchBoxRef.current.contains(ev.target)) {
+        setShowProductDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
   const searchResults = useMemo(() => {
-    if (!search.trim()) return [];
-    const q = search.trim().toLowerCase();
-    return products
-      .filter(
-        (p) =>
-          (p.name || '').toLowerCase().includes(q) ||
-          (p.sku || '').toLowerCase().includes(q) ||
-          (p.barcode || '').toLowerCase().includes(q)
-      )
-      .slice(0, 8);
+    const q = normalizeSearchText(search);
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        normalizeSearchText(p.name).includes(q) ||
+        normalizeSearchText(p.sku).includes(q) ||
+        normalizeSearchText(p.barcode).includes(q) ||
+        normalizeSearchText(p.category).includes(q)
+    );
   }, [search, products]);
 
   const addProductRow = (prod) => {
@@ -232,6 +252,8 @@ export function CreateInvoicePage({ onSelectTab }) {
       ];
     });
     setSearch('');
+    setShowProductDropdown(false);
+    setHighlightedIdx(0);
   };
 
   // Global USB / Bluetooth Hardware Barcode Scanner for Add Sales
@@ -252,15 +274,32 @@ export function CreateInvoicePage({ onSelectTab }) {
   });
 
   const handleSearchKeyDown = (e) => {
-    if (e.key === 'Enter' && search.trim()) {
+    if (e.key === 'Escape') {
+      setShowProductDropdown(false);
+      return;
+    }
+    if (e.key === 'ArrowDown' && showProductDropdown && searchResults.length > 0) {
       e.preventDefault();
-      const exact = products.find(
-        (p) =>
-          (p.sku || '').toLowerCase() === search.trim().toLowerCase() ||
-          (p.barcode || '').toLowerCase() === search.trim().toLowerCase()
-      );
+      setHighlightedIdx((prev) => (prev + 1) % searchResults.length);
+      return;
+    }
+    if (e.key === 'ArrowUp' && showProductDropdown && searchResults.length > 0) {
+      e.preventDefault();
+      setHighlightedIdx((prev) => (prev - 1 + searchResults.length) % searchResults.length);
+      return;
+    }
+    if (e.key === 'Enter' && (search.trim() || showProductDropdown)) {
+      e.preventDefault();
+      const q = search.trim().toLowerCase();
+      const exact = q
+        ? products.find(
+            (p) =>
+              (p.sku || '').toLowerCase() === q ||
+              (p.barcode || '').toLowerCase() === q
+          )
+        : null;
       if (exact) addProductRow(exact);
-      else if (searchResults.length > 0) addProductRow(searchResults[0]);
+      else if (searchResults.length > 0) addProductRow(searchResults[highlightedIdx] || searchResults[0]);
     }
   };
 
@@ -857,24 +896,46 @@ export function CreateInvoicePage({ onSelectTab }) {
          ===================================================================== */}
       <div className="bg-white rounded-2xl p-4 sm:p-5 border-t-3 border-t-blue-500 border border-slate-200/80 shadow-xs space-y-3.5">
         <div className="max-w-2xl mx-auto">
-          <div className="relative flex">
+          <div ref={productSearchBoxRef} className="relative flex">
             <span className="px-3.5 flex items-center justify-center bg-slate-100 border border-e-0 border-slate-300 rounded-s-xl text-slate-600">
               <ScanBarcode className="w-4 h-4 text-blue-600" />
             </span>
-            <input
-              data-barcode-input="true"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={handleSearchKeyDown}
-              placeholder={t(
-                'أدخل اسم المنتج / SKU / مسح الباركود ثم اضغط Enter...',
-                'Enter Product name / SKU / Scan bar code...'
-              )}
-              className="w-full px-3.5 py-2.5 border border-slate-300 bg-white focus:border-blue-500 text-xs font-bold outline-none"
-            />
+            <div className="relative flex-1 flex items-center">
+              <input
+                data-barcode-input="true"
+                value={search}
+                onFocus={() => {
+                  setShowProductDropdown(true);
+                  setHighlightedIdx(0);
+                }}
+                onClick={() => setShowProductDropdown(true)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setShowProductDropdown(true);
+                  setHighlightedIdx(0);
+                }}
+                onKeyDown={handleSearchKeyDown}
+                placeholder={t(
+                  'اضغط لعرض كل المنتجات أو اكتب حروفاً للبحث بالاسم / SKU / الباركود...',
+                  'Click to browse products or type to search by name / SKU / barcode...'
+                )}
+                className="w-full ps-3.5 pe-9 py-2.5 border border-slate-300 bg-white focus:border-blue-500 text-xs font-bold outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowProductDropdown((prev) => !prev)}
+                title={t('فتح / إغلاق قائمة المنتجات', 'Toggle Products List')}
+                className="absolute end-1.5 p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 cursor-pointer transition"
+              >
+                {showProductDropdown ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setShowQuickProduct(true)}
+              onClick={() => {
+                if (search.trim()) setQpName(search.trim());
+                setShowQuickProduct(true);
+              }}
               title={t('إضافة منتج جديد سريع', 'Quick Add Product')}
               className="px-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-e-xl flex items-center gap-1 text-xs font-extrabold cursor-pointer shrink-0"
             >
@@ -882,25 +943,87 @@ export function CreateInvoicePage({ onSelectTab }) {
               <span className="hidden sm:inline">{t('منتج جديد', 'New')}</span>
             </button>
 
-            {searchResults.length > 0 && (
-              <div className="absolute top-11 inset-x-0 bg-white rounded-2xl border border-slate-200 shadow-2xl z-30 divide-y divide-slate-100 overflow-hidden">
-                {searchResults.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => addProductRow(p)}
-                    className="w-full px-4 py-2.5 text-start hover:bg-blue-50 flex items-center justify-between text-xs cursor-pointer"
-                  >
-                    <div>
-                      <span className="font-extrabold text-slate-800">{p.name}</span>
-                      <span className="text-slate-400 font-mono ms-2">({p.sku || 'SKU'})</span>
-                      <span className="ms-2 px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
-                        {t('متاح:', 'Stock:')} {p.stock ?? 0}
-                      </span>
+            {showProductDropdown && (
+              <div className="absolute top-11 inset-x-0 bg-white rounded-2xl border border-slate-200 shadow-2xl z-40 overflow-hidden">
+                <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px] font-extrabold text-slate-600">
+                  <span>
+                    {search.trim()
+                      ? t(`نتائج البحث (${searchResults.length})`, `Search Results (${searchResults.length})`)
+                      : t(`قائمة المنتجات (${searchResults.length}) — اختر أو اكتب للبحث`, `All Products (${searchResults.length}) — Click or type to filter`)}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {search.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setSearch('')}
+                        className="text-blue-600 hover:underline cursor-pointer"
+                      >
+                        {t('مسح البحث', 'Clear')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowProductDropdown(false)}
+                      className="p-0.5 rounded hover:bg-slate-200 text-slate-500 cursor-pointer"
+                      title={t('إغلاق القائمة', 'Close')}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                  {searchResults.length === 0 ? (
+                    <div className="p-5 text-center space-y-2 text-xs">
+                      <div className="text-slate-400 font-bold">
+                        {products.length === 0
+                          ? t('لا توجد منتجات مضافة حتى الآن', 'No products added yet')
+                          : t(`لا يوجد منتج مطابق لـ "${search}"`, `No products matching "${search}"`)}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQpName(search.trim());
+                          setShowProductDropdown(false);
+                          setShowQuickProduct(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 text-white font-extrabold hover:bg-blue-700 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {t('إضافة كمنتج جديد', 'Add as New Product')}
+                      </button>
                     </div>
-                    <span className="font-black text-blue-600">{formatMoney(getPriceForGroup(p.salePrice))}</span>
-                  </button>
-                ))}
+                  ) : (
+                    searchResults.map((p, idx) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onMouseEnter={() => setHighlightedIdx(idx)}
+                        onClick={() => addProductRow(p)}
+                        className={`w-full px-4 py-2.5 text-start flex items-center justify-between text-xs cursor-pointer transition ${
+                          idx === highlightedIdx ? 'bg-blue-50/90' : 'hover:bg-blue-50'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 pe-2">
+                          <div className="flex items-center flex-wrap gap-1.5">
+                            <span className="font-extrabold text-slate-900">{p.name}</span>
+                            {p.sku && <span className="text-slate-400 font-mono text-[11px]">({p.sku})</span>}
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                Number(p.stock ?? 0) > 0
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {t('متاح:', 'Stock:')} {p.stock ?? 0} {p.unit || ''}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="font-black text-blue-600 shrink-0">{formatMoney(getPriceForGroup(p.salePrice))}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -924,21 +1047,6 @@ export function CreateInvoicePage({ onSelectTab }) {
               )}
             </button>
           </div>
-
-          {products.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-1.5 mt-2">
-              {products.slice(0, 7).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => addProductRow(p)}
-                  className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-[11px] font-bold text-slate-700 cursor-pointer transition"
-                >
-                  + {p.name}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
