@@ -26,6 +26,7 @@ export function ShiftManagementPage() {
     user,
     isSuperAdmin,
     isCompanyAdmin,
+    hasPermission,
     settings,
     formatMoney,
     showToast,
@@ -33,6 +34,10 @@ export function ShiftManagementPage() {
   } = useApp();
 
   const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
+  const isCreditHidden = Boolean(settings?.toggles?.pos_hide_credit) || (!isCompanyAdmin && hasPermission('pos.hide_credit'));
+  const canCreditSale = !isCreditHidden;
+  const canInstallmentSale = isCompanyAdmin || hasPermission('installments.access') || hasPermission('module.installments');
+  const canSeeShiftCredit = isManagerView || canCreditSale || canInstallmentSale;
   const shifts = addonData?.pos_shifts || [];
   const isOwnShift = (sh) => {
     if (!sh || !user) return false;
@@ -226,10 +231,10 @@ export function ShiftManagementPage() {
       <div class="r"><span>التاريخ:</span><b>${sh.date}</b></div>
       <div class="r"><span>وقت الفتح / الإغلاق:</span><b>${sh.openedTimeLabel || '—'} / ${sh.closedTimeLabel || 'مفتوح'}</b></div>
       <div class="r"><span>العهدة الافتتاحية بالدرج:</span><b>${formatMoney(sh.openingCash)}</b></div>
-      <div className="r"><span>مبيعات نقدي (كاش):</span><b style="color:#047857">${formatMoney(m.cashSales)}</b></div>
+      <div class="r"><span>مبيعات نقدي (كاش):</span><b style="color:#047857">${formatMoney(m.cashSales)}</b></div>
       <div class="r"><span>مبيعات شبكة / بطاقة / تحويل:</span><b style="color:#1d4ed8">${formatMoney(m.cardSales)}</b></div>
-      ${isManagerView ? `<div class="r"><span>مبيعات آجل (مستحق):</span><b style="color:#b45309">${formatMoney(m.creditSales)}</b></div>` : ''}
-      <div class="r"><span>إجمالي المبيعات:</span><b>${formatMoney(isManagerView ? m.totalSales : Number(m.cashSales || 0) + Number(m.cardSales || 0))}</b></div>
+      ${canSeeShiftCredit ? `<div class="r"><span>مبيعات آجل (مستحق):</span><b style="color:#b45309">${formatMoney(m.creditSales)}</b></div>` : ''}
+      <div class="r"><span>إجمالي المبيعات:</span><b>${formatMoney(canSeeShiftCredit ? m.totalSales : Number(m.cashSales || 0) + Number(m.cardSales || 0))}</b></div>
       <div class="r"><span>المصروفات خلال الشيفت:</span><b style="color:#be123c">-${formatMoney(m.totalExpenses)}</b></div>
       <div class="tot"><div class="r" style="border:0"><span>المتوقع بالدرج:</span><span>${formatMoney(m.expectedCash)}</span></div>
       ${sh.status === 'closed' ? `<div class="r" style="border:0"><span>الفعلي عند الجرد:</span><span>${formatMoney(sh.actualCash)}</span></div>
@@ -267,6 +272,8 @@ export function ShiftManagementPage() {
             <p className="text-[11px] text-slate-500 font-bold">
               {isManagerView
                 ? t('فتح وإغلاق وجرد كل شيفت ومراجعة المبيعات النقدية والشبكة والآجل والعجز أو الزيادة بالدرج', 'Open, close & audit every cashier shift with live variance tracking')
+                : canSeeShiftCredit
+                ? t('متابعة وجرد الشيفت الخاص بك فقط (معزول عن أي شيفت سابق مع إظهار عمود الآجل حسب صلاحيتك)', 'Reconcile your own active shift only (credit sales visible per your role)')
                 : t('متابعة وجرد الشيفت الخاص بك فقط (معزول تماماً عن أي شيفت سابق أو مبيعات آجل)', 'Reconcile your own active shift only (isolated from previous shifts and credit sales)')}
             </p>
           </div>
@@ -276,27 +283,22 @@ export function ShiftManagementPage() {
           <ExcelToolbar
             compact
             filename={`ELMGHRABI-Shifts-${new Date().toISOString().slice(0, 10)}.xlsx`}
-            headers={
-              isManagerView
-                ? ['رقم الشيفت', 'التاريخ', 'الموظف', 'نوع الشيفت', 'الحالة', 'العهدة الافتتاحية', 'نقدي', 'بطاقة/شبكة', 'آجل', 'المصروفات', 'المتوقع بالدرج', 'الفعلي', 'العجز/الزيادة']
-                : ['رقم الشيفت', 'التاريخ', 'الموظف', 'نوع الشيفت', 'الحالة', 'العهدة الافتتاحية', 'نقدي', 'بطاقة/شبكة', 'المصروفات', 'المتوقع بالدرج']
-            }
+            headers={[
+              'رقم الشيفت',
+              'التاريخ',
+              'الموظف',
+              'نوع الشيفت',
+              'الحالة',
+              'العهدة الافتتاحية',
+              'نقدي',
+              'بطاقة/شبكة',
+              ...(canSeeShiftCredit ? ['آجل'] : []),
+              'المصروفات',
+              'المتوقع بالدرج',
+              ...(isManagerView ? ['الفعلي', 'العجز/الزيادة'] : []),
+            ]}
             rows={filteredShifts.map((s) => {
               const m = s.status === 'open' ? computeShiftMetrics(s) : s;
-              if (!isManagerView) {
-                return [
-                  s.shiftNo,
-                  s.date,
-                  s.cashierName,
-                  s.shiftType,
-                  'مفتوح',
-                  s.openingCash || 0,
-                  m.cashSales || 0,
-                  m.cardSales || 0,
-                  m.totalExpenses || 0,
-                  m.expectedCash || 0,
-                ];
-              }
               return [
                 s.shiftNo,
                 s.date,
@@ -306,11 +308,12 @@ export function ShiftManagementPage() {
                 s.openingCash || 0,
                 m.cashSales || 0,
                 m.cardSales || 0,
-                m.creditSales || 0,
+                ...(canSeeShiftCredit ? [m.creditSales || 0] : []),
                 m.totalExpenses || 0,
                 m.expectedCash || 0,
-                s.status === 'closed' ? s.actualCash : '',
-                s.status === 'closed' ? s.variance : '',
+                ...(isManagerView
+                  ? [s.status === 'closed' ? s.actualCash : '', s.status === 'closed' ? s.variance : '']
+                  : []),
               ];
             })}
           />
@@ -355,7 +358,7 @@ export function ShiftManagementPage() {
             </div>
           </div>
 
-          <div className={`grid grid-cols-2 sm:grid-cols-3 ${isManagerView ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3 text-xs`}>
+          <div className={`grid grid-cols-2 sm:grid-cols-3 ${canSeeShiftCredit ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3 text-xs`}>
             <div className="p-3 rounded-xl bg-white/10">
               <div className="text-white/70">{t('العهدة الافتتاحية', 'Opening Cash')}</div>
               <div className="text-base font-black mt-1">{formatMoney(openShift.openingCash)}</div>
@@ -368,7 +371,7 @@ export function ShiftManagementPage() {
               <div className="text-sky-200">{t('بطاقة / شبكة / تحويل', 'Card / Transfer')}</div>
               <div className="text-base font-black text-sky-300 mt-1">{formatMoney(activeMetrics.cardSales)}</div>
             </div>
-            {isManagerView && (
+            {canSeeShiftCredit && (
               <div className="p-3 rounded-xl bg-white/10">
                 <div className="text-amber-200">{t('مبيعات آجل', 'Credit Sales')}</div>
                 <div className="text-base font-black text-amber-300 mt-1">{formatMoney(activeMetrics.creditSales)}</div>
@@ -418,7 +421,7 @@ export function ShiftManagementPage() {
                 <th className="px-2.5 py-3 text-end">{t('العهدة', 'Opening')}</th>
                 <th className="px-2.5 py-3 text-end">{t('نقدي', 'Cash')}</th>
                 <th className="px-2.5 py-3 text-end">{t('شبكة', 'Card')}</th>
-                {isManagerView && <th className="px-2.5 py-3 text-end">{t('آجل', 'Credit')}</th>}
+                {canSeeShiftCredit && <th className="px-2.5 py-3 text-end">{t('آجل', 'Credit')}</th>}
                 <th className="px-2.5 py-3 text-end">{t('المتوقع', 'Expected')}</th>
                 {isManagerView && <th className="px-2.5 py-3 text-end">{t('الفعلي', 'Actual')}</th>}
                 <th className="px-2.5 py-3 text-center">{isManagerView ? t('العجز / الزيادة', 'Variance') : t('الحالة', 'Status')}</th>
@@ -428,7 +431,7 @@ export function ShiftManagementPage() {
             <tbody className="divide-y divide-slate-100">
               {filteredShifts.length === 0 ? (
                 <tr>
-                  <td colSpan={isManagerView ? 11 : 9} className="p-8 text-center text-slate-400 font-bold">
+                  <td colSpan={9 + (canSeeShiftCredit ? 1 : 0) + (isManagerView ? 1 : 0)} className="p-8 text-center text-slate-400 font-bold">
                     {isManagerView
                       ? t('لا توجد شيفتات مسجلة بعد — اضغط (فتح شيفت جديد) لبدء متابعة وجرد الورديات', 'No shifts recorded yet — click Open New Shift')
                       : t('لا يوجد شيفت مفتوح لك حالياً — اضغط (فتح شيفت جديد) لبدء ورديتك', 'No open shift for you yet — click Open New Shift')}
@@ -452,7 +455,7 @@ export function ShiftManagementPage() {
                       <td className="px-2.5 py-2.5 text-end font-bold">{formatMoney(s.openingCash)}</td>
                       <td className="px-2.5 py-2.5 text-end font-bold text-emerald-700">{formatMoney(m.cashSales)}</td>
                       <td className="px-2.5 py-2.5 text-end font-bold text-blue-700">{formatMoney(m.cardSales)}</td>
-                      {isManagerView && <td className="px-2.5 py-2.5 text-end font-bold text-amber-700">{formatMoney(m.creditSales)}</td>}
+                      {canSeeShiftCredit && <td className="px-2.5 py-2.5 text-end font-bold text-amber-700">{formatMoney(m.creditSales)}</td>}
                       <td className="px-2.5 py-2.5 text-end font-black">{formatMoney(m.expectedCash)}</td>
                       {isManagerView && <td className="px-2.5 py-2.5 text-end font-black">{s.status === 'closed' ? formatMoney(s.actualCash) : '—'}</td>}
                       <td className="px-2.5 py-2.5 text-center">
@@ -574,7 +577,7 @@ export function ShiftManagementPage() {
       {/* DETAILED SHIFT REVIEW MODAL (Z-Report + Invoices inside Shift) */}
       {inspectShift && (() => {
         const m = computeShiftMetrics(inspectShift);
-        const visibleInvoices = isManagerView
+        const visibleInvoices = canSeeShiftCredit
           ? m.shiftInvoices
           : m.shiftInvoices.filter((inv) => inv.paymentMethod !== 'آجل');
         return (
@@ -597,10 +600,10 @@ export function ShiftManagementPage() {
                 </div>
               </div>
 
-              <div className={`grid grid-cols-2 ${isManagerView ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2.5`}>
+              <div className={`grid grid-cols-2 ${canSeeShiftCredit ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2.5`}>
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div className="text-emerald-700 font-bold">{t('نقدي', 'Cash')}</div><div className="text-sm font-black text-emerald-800">{formatMoney(m.cashSales)}</div></div>
                 <div className="p-3 rounded-xl bg-blue-50 border border-blue-200"><div className="text-blue-700 font-bold">{t('شبكة/بطاقة', 'Card')}</div><div className="text-sm font-black text-blue-800">{formatMoney(m.cardSales)}</div></div>
-                {isManagerView && <div className="p-3 rounded-xl bg-amber-50 border border-amber-200"><div className="text-amber-700 font-bold">{t('آجل', 'Credit')}</div><div className="text-sm font-black text-amber-800">{formatMoney(m.creditSales)}</div></div>}
+                {canSeeShiftCredit && <div className="p-3 rounded-xl bg-amber-50 border border-amber-200"><div className="text-amber-700 font-bold">{t('آجل', 'Credit')}</div><div className="text-sm font-black text-amber-800">{formatMoney(m.creditSales)}</div></div>}
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200"><div className="text-rose-700 font-bold">{t('مصروفات', 'Expenses')}</div><div className="text-sm font-black text-rose-800">{formatMoney(m.totalExpenses)}</div></div>
               </div>
 

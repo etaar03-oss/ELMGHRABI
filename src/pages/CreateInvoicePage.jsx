@@ -46,6 +46,8 @@ export function CreateInvoicePage({ onSelectTab }) {
     contacts,
     staffMembers,
     settings,
+    isCompanyAdmin,
+    hasPermission,
     createInvoice,
     saveContact,
     saveProduct,
@@ -54,6 +56,9 @@ export function CreateInvoicePage({ onSelectTab }) {
     showToast,
     t,
   } = useApp();
+
+  const canCreditSale = !(Boolean(settings?.toggles?.pos_hide_credit) || (!isCompanyAdmin && hasPermission('pos.hide_credit')));
+  const canInstallmentSale = isCompanyAdmin || hasPermission('installments.access') || hasPermission('module.installments');
 
   const customers = useMemo(() => contacts.filter((c) => c.type === 'customer'), [contacts]);
   const branches = useMemo(() => {
@@ -630,14 +635,18 @@ export function CreateInvoicePage({ onSelectTab }) {
       badge: formatMoney(effectivePaid),
       color: 'emerald',
     },
-    {
-      key: 'installment',
-      label: t('تقسيط الفاتورة', 'Installments'),
-      icon: CalendarClock,
-      active: enableInstallment,
-      badge: enableInstallment ? `${installmentMonths} ${t('شهور', 'mo')}` : null,
-      color: 'blue',
-    },
+    ...(canInstallmentSale
+      ? [
+          {
+            key: 'installment',
+            label: t('تقسيط الفاتورة', 'Installments'),
+            icon: CalendarClock,
+            active: enableInstallment,
+            badge: enableInstallment ? `${installmentMonths} ${t('شهور', 'mo')}` : null,
+            color: 'blue',
+          },
+        ]
+      : []),
     {
       key: 'recurring',
       label: t('اشتراك متكرر', 'Recurring'),
@@ -1631,7 +1640,9 @@ export function CreateInvoicePage({ onSelectTab }) {
                 <option value="شيك">{t('شيك (Cheque)', 'Cheque')}</option>
                 <option value="تحويل بنكي">{t('تحويل بنكي', 'Bank Transfer')}</option>
                 <option value="محفظة إلكترونية (01124158545)">{t('محفظة / إنستاباي (01124158545)', 'Wallet / InstaPay')}</option>
-                <option value="آجل">{t('آجل (جزئي أو بالكامل)', 'Credit (Partial or Full)')}</option>
+                {canCreditSale && (
+                  <option value="آجل">{t('آجل (جزئي أو بالكامل)', 'Credit (Partial or Full)')}</option>
+                )}
               </select>
             </div>
 

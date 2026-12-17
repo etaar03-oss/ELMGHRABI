@@ -34,7 +34,7 @@ const SALES_OPS_NAV = [
 export function SalesOpsSuitePage({ mode, onSelectTab }) {
   const {
     invoices,
-    saveInvoice,
+    returnInvoice,
     products,
     saveProduct,
     purchases,
@@ -370,19 +370,12 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
                   e.preventDefault();
                   const inv = invoices.find((i) => i.id === retForm.invoiceId);
                   if (!inv) return;
-                  await saveAddonRecord('sell_returns', {
-                    id: `sr-${Date.now()}`,
-                    returnNo: `SR-${String(Date.now()).slice(-5)}`,
-                    origInvoiceNo: inv.invoiceNumber,
-                    customerName: inv.customerName || 'عميل نقدي',
-                    branch: inv.branch || settings.branchName || 'الفرع الرئيسي',
-                    date: todayIso,
-                    amount: Number(retForm.amount || inv.total || 0),
+                  await returnInvoice(inv, {
                     reason: retForm.reason,
+                    amount: Number(retForm.amount || inv.returnedAmount || inv.total || 0),
                   });
                   setRetModal(false);
                   setRetForm({ invoiceId: '', amount: '', reason: '' });
-                  showToast(t('تم تسجيل مرتجع المبيعات بنجاح', 'Sales return recorded'));
                 }}
                 className="space-y-3"
               >
@@ -391,7 +384,9 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
                   setRetForm({ ...retForm, invoiceId: e.target.value, amount: inv ? String(inv.total) : '' });
                 }} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
                   <option value="">{t('اختر الفاتورة الأصلية *', 'Select Original Invoice *')}</option>
-                  {invoices.map((i) => <option key={i.id} value={i.id}>{i.invoiceNumber} — {i.customerName || 'نقدي'} ({formatMoney(i.total)})</option>)}
+                  {invoices
+                    .filter((i) => i.status !== 'returned' && i.status !== 'quotation')
+                    .map((i) => <option key={i.id} value={i.id}>{i.invoiceNumber} — {i.customerName || 'نقدي'} ({formatMoney(i.total)})</option>)}
                 </select>
                 <input type="number" required placeholder={t('مبلغ المرتجع *', 'Return Amount *')} value={retForm.amount} onChange={(e) => setRetForm({ ...retForm, amount: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold" />
                 <input placeholder={t('سبب الإرجاع', 'Reason')} value={retForm.reason} onChange={(e) => setRetForm({ ...retForm, reason: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />

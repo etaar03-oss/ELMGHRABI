@@ -1172,6 +1172,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
   if (mode === 'profit-loss') {
     const fInvoices = invoices.filter(
       (i) =>
+        i.status !== 'returned' &&
+        i.status !== 'quotation' &&
         (branchFilter === 'all' || (i.branch || settings.branchName) === branchFilter) &&
         (!dateFrom || (i.date || '') >= dateFrom) &&
         (!dateTo || (i.date || '') <= dateTo)
@@ -1478,6 +1480,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
   if (mode === 'trading-report') {
     const fInv = invoices.filter(
       (i) =>
+        i.status !== 'returned' &&
+        i.status !== 'quotation' &&
         (branchFilter === 'all' || (i.branch || settings.branchName) === branchFilter) &&
         (!dateFrom || (i.date || '') >= dateFrom) &&
         (!dateTo || (i.date || '') <= dateTo)

@@ -1948,18 +1948,29 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
             </button>
 
             {/* 10. مرجع المبيعات */}
-            <button
-              type="button"
-              onClick={async () => {
-                setOpenSellMenuId(null);
-                await updateInvoiceStatus(inv, 0, 'returned');
-                onSelectTab?.('sell-return');
-              }}
-              className={menuItemCls}
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-orange-600" />
-              {t('مرجع المبيعات', 'Sell Return')}
-            </button>
+            {inv.status !== 'returned' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setOpenSellMenuId(null);
+                  if (
+                    window.confirm(
+                      t(
+                        `هل تريد عمل ارتجاع وإلغاء الفاتورة ${inv.invoiceNumber} وإرجاع الكميات والحسابات والأقساط لأصلها؟`,
+                        `Return & cancel invoice ${inv.invoiceNumber}?`
+                      )
+                    )
+                  ) {
+                    await updateInvoiceStatus(inv, 0, 'returned');
+                    onSelectTab?.('sell-return');
+                  }
+                }}
+                className={menuItemCls}
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-orange-600" />
+                {t('مرجع المبيعات', 'Sell Return')}
+              </button>
+            )}
 
             {/* 11. عرض رابط الفاتورة */}
             <button

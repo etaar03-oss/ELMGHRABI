@@ -930,10 +930,14 @@ export function PurchasesExpensesContactsSuitePage({ mode, onSelectTab }) {
     const rows = contacts.map((c) => {
       const cPur = purchases.filter((p) => p.supplierName === c.name).reduce((s, p) => s + Number(p.total || 0), 0);
       const cPurPaid = purchases.filter((p) => p.supplierName === c.name).reduce((s, p) => s + Number(p.paidAmount ?? p.total ?? 0), 0);
-      const cSell = invoices.filter((i) => i.customerName === c.name).reduce((s, i) => s + Number(i.total || 0), 0);
-      const cSellPaid = invoices.filter((i) => i.customerName === c.name).reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+      const activeCustSales = invoices.filter((i) => i.customerName === c.name && i.status !== 'returned' && i.status !== 'quotation');
+      const cSell = activeCustSales.reduce((s, i) => s + Number(i.total || 0), 0);
+      const cSellPaid = activeCustSales.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+      const cSellRet = invoices
+        .filter((i) => i.customerName === c.name && i.status === 'returned')
+        .reduce((s, i) => s + Number(i.returnedAmount || 0), 0);
       const due = (cSell - cSellPaid) - (cPur - cPurPaid);
-      return { name: c.name, type: c.type, cPur, cPurRet: 0, cSell, cSellRet: 0, ob: Number(c.balance || 0), due };
+      return { name: c.name, type: c.type, cPur, cPurRet: 0, cSell, cSellRet, ob: Number(c.balance || 0), due };
     });
 
     return (

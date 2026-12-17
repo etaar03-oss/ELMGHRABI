@@ -25,6 +25,7 @@ export function SalesPage({ onSelectTab }) {
     isCompanyAdmin,
     hasPermission,
     updateInvoiceStatus,
+    returnInvoice,
     updateInvoice,
     removeInvoice,
     createInvoice,
@@ -117,8 +118,9 @@ export function SalesPage({ onSelectTab }) {
     return matchStatus && matchPay && matchQ;
   });
 
-  const sumTotal = filtered.reduce((s, i) => s + Number(i.total || 0), 0);
-  const sumPaid = filtered.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+  const activeInvoices = filtered.filter((i) => i.status !== 'returned' && i.status !== 'quotation');
+  const sumTotal = activeInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
+  const sumPaid = activeInvoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
   const sumDue = Math.max(0, sumTotal - sumPaid);
 
   const exportCsv = () => {
@@ -279,7 +281,7 @@ export function SalesPage({ onSelectTab }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.map((inv) => {
-                const due = Math.max(0, Number(inv.total || 0) - Number(inv.paidAmount || 0));
+                const due = inv.status === 'returned' ? 0 : Math.max(0, Number(inv.total || 0) - Number(inv.paidAmount || 0));
                 return (
                   <tr key={inv.id} className="hover:bg-slate-50/70">
                     <td className="px-3 py-2.5">
@@ -307,11 +309,22 @@ export function SalesPage({ onSelectTab }) {
                             <CheckCircle2 className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {inv.status !== 'returned' && (
+                        {inv.status !== 'returned' && inv.status !== 'quotation' && (
                           <button
-                            onClick={() => updateInvoiceStatus(inv, 0, 'returned')}
+                            onClick={async () => {
+                              if (
+                                window.confirm(
+                                  t(
+                                    `هل تريد عمل ارتجاع وإلغاء الفاتورة ${inv.invoiceNumber} وإرجاع الكميات والحسابات لأصلها؟`,
+                                    `Return & cancel invoice ${inv.invoiceNumber} and revert stock/accounts?`
+                                  )
+                                )
+                              ) {
+                                await returnInvoice(inv);
+                              }
+                            }}
                             className="p-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                            title={t('مرجع مبيعات', 'Return')}
+                            title={t('مرجع مبيعات وإلغاء العملية', 'Return & Cancel Sale')}
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
@@ -371,7 +384,14 @@ export function SalesPage({ onSelectTab }) {
                       </span>
                     </td>
                     <td className="px-3 py-2.5 text-slate-600">{inv.paymentMethod}</td>
-                    <td className="px-3 py-2.5 text-end font-black">{formatMoney(inv.total)}</td>
+                    <td className="px-3 py-2.5 text-end font-black">
+                      {formatMoney(inv.total)}
+                      {inv.status === 'returned' && Number(inv.returnedAmount || 0) > 0 && (
+                        <div className="text-[10px] font-bold text-rose-500 line-through">
+                          {formatMoney(inv.returnedAmount)}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5 text-end font-bold text-emerald-700">
                       {formatMoney(inv.paidAmount)}
                     </td>

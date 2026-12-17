@@ -243,6 +243,7 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
 
       // Sales movements
       invoices.forEach((inv) => {
+        if (inv.status === 'returned' || inv.status === 'quotation') return;
         (inv.items || []).forEach((it) => {
           if (it.productId === prod.id || it.name === prod.name) {
             const q = Number(it.qty || 1);

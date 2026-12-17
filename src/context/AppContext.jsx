@@ -1522,18 +1522,19 @@ export function AppProvider({ children }) {
   );
 
   const syncPublicCustomerPortal = useCallback(
-    async (refInvoice, overrideInvoices = null) => {
+    async (refInvoice, overrideInvoices = null, overrideInstallments = null) => {
       if (!isFirebaseConfigured || !db || !refInvoice) return;
       try {
         const portalId = getCustomerPortalId(refInvoice);
         const allInvs = overrideInvoices || invoices;
+        const allInsts = overrideInstallments || installments;
         const isRegisteredCust = refInvoice.customerId && refInvoice.customerId !== 'walk-in';
         const custInvoices = isRegisteredCust
           ? allInvs.filter((i) => i.customerId === refInvoice.customerId)
           : allInvs.filter((i) => i.id === refInvoice.id);
         const custInstallments = isRegisteredCust
-          ? installments.filter((p) => p.customerId === refInvoice.customerId)
-          : installments.filter((p) => p.invoiceNumber === refInvoice.invoiceNumber);
+          ? allInsts.filter((p) => p.customerId === refInvoice.customerId)
+          : allInsts.filter((p) => p.invoiceNumber === refInvoice.invoiceNumber);
 
         const totalAmount = custInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
         const totalPaid = custInvoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
@@ -1638,7 +1639,125 @@ export function AppProvider({ children }) {
     return payload;
   };
 
+  const returnInvoice = async (invoice, opts = {}) => {
+    const target = invoices.find((i) => i.id === invoice?.id) || invoice;
+    if (!target) return null;
+    if (target.status === 'returned') {
+      showToast(lang === 'ar' ? 'تم إرجاع وإلغاء هذه الفاتورة مسبقاً' : 'Invoice already returned', 'info');
+      return null;
+    }
+
+    const nowIso = new Date().toISOString();
+    const origTotal = Number(target.total || 0);
+    const origPaid = Number(target.paidAmount || 0);
+    const origCredit = Math.max(0, origTotal - origPaid);
+
+    // 1. Restore sold item quantities back to inventory
+    const qtyToRestore = {};
+    for (const line of target.items || []) {
+      const matched =
+        products.find((p) => p.id === line.productId) ||
+        products.find((p) => line.sku && p.sku === line.sku) ||
+        products.find((p) => line.name && p.name === line.name);
+      if (matched && Number(matched.stock) < 999) {
+        qtyToRestore[matched.id] = (qtyToRestore[matched.id] || 0) + Number(line.qty || 1);
+      }
+    }
+    for (const [prodId, addQty] of Object.entries(qtyToRestore)) {
+      const prod = products.find((p) => p.id === prodId);
+      if (prod) {
+        await upsertItem('products', setProducts, {
+          ...prod,
+          stock: Math.max(0, Number(prod.stock || 0) + addQty),
+        });
+      }
+    }
+
+    // 2. Cancel & delete any installment plans created from this sale
+    const linkedPlans = (installments || []).filter(
+      (p) => p.invoiceId === target.id || (target.invoiceNumber && p.invoiceNumber === target.invoiceNumber)
+    );
+    const deletedPlanIds = new Set();
+    for (const plan of linkedPlans) {
+      await deleteItem('installments', setInstallments, plan.id);
+      deletedPlanIds.add(plan.id);
+    }
+    const nextInstallments = (installments || []).filter((p) => !deletedPlanIds.has(p.id));
+
+    // 3. If the invoice was tied to an already-closed POS shift snapshot, revert its totals too
+    if (target.shiftId) {
+      const sh = (addonDataRef.current?.pos_shifts || []).find((s) => s.id === target.shiftId);
+      if (sh && sh.status === 'closed') {
+        const isCash = !target.paymentMethod || target.paymentMethod === 'نقدي';
+        const isCard = target.paymentMethod && target.paymentMethod !== 'نقدي' && target.paymentMethod !== 'آجل';
+        const cashPart = isCash ? origPaid : 0;
+        const cardPart = isCard ? origPaid : 0;
+        const nextExpected = Math.max(0, Math.round((Number(sh.expectedCash || 0) - cashPart) * 100) / 100);
+        const nextActual = Math.max(0, Math.round((Number(sh.actualCash ?? sh.expectedCash ?? 0) - cashPart) * 100) / 100);
+        await saveAddonRecord('pos_shifts', {
+          ...sh,
+          invoiceCount: Math.max(0, Number(sh.invoiceCount || 1) - 1),
+          cashSales: Math.max(0, Math.round((Number(sh.cashSales || 0) - cashPart) * 100) / 100),
+          cardSales: Math.max(0, Math.round((Number(sh.cardSales || 0) - cardPart) * 100) / 100),
+          creditSales: Math.max(0, Math.round((Number(sh.creditSales || 0) - origCredit) * 100) / 100),
+          totalSales: Math.max(0, Math.round((Number(sh.totalSales || 0) - origTotal) * 100) / 100),
+          expectedCash: nextExpected,
+          actualCash: nextActual,
+          variance: Math.round((nextActual - nextExpected) * 100) / 100,
+        });
+      }
+    }
+
+    // 4. Cancel invoice financial totals & mark returned
+    const updated = {
+      ...target,
+      status: 'returned',
+      returnedAmount: origTotal,
+      returnedPaidAmount: origPaid,
+      returnedAt: nowIso,
+      returnReason: opts.reason || target.returnReason || '',
+      subtotal: 0,
+      discount: 0,
+      vatAmount: 0,
+      shipping: 0,
+      total: 0,
+      paidAmount: 0,
+    };
+    await upsertItem('invoices', setInvoices, updated);
+    const nextList = invoices.map((i) => (i.id === target.id ? updated : i));
+
+    // 5. Record return log entry in sell_returns (single log per invoice)
+    if (!opts.skipReturnLog) {
+      await saveAddonRecord('sell_returns', {
+        id: `sr-${Date.now()}`,
+        returnNo: `SR-${String(Date.now()).slice(-5)}`,
+        origInvoiceId: target.id,
+        origInvoiceNo: target.invoiceNumber,
+        customerName: target.customerName || 'عميل نقدي',
+        branch: target.branch || target.branchName || settings.branchName || 'الفرع الرئيسي',
+        shiftId: target.shiftId || '',
+        cashierUid: target.cashierUid || '',
+        cashierName: target.cashierName || '',
+        date: nowIso.slice(0, 10),
+        amount: Number(opts.amount ?? origTotal),
+        reason: opts.reason || '',
+      });
+    }
+
+    // 6. Sync public customer portal & balances back to original
+    await syncPublicCustomerPortal(updated, nextList, nextInstallments);
+    showToast(
+      lang === 'ar'
+        ? `تم إرجاع وإلغاء الفاتورة ${target.invoiceNumber} وعودة المخزون والحسابات لأصلها`
+        : `Invoice ${target.invoiceNumber} returned & fully reverted`
+    );
+    return updated;
+  };
+
   const updateInvoiceStatus = async (invoice, paidAmount, status) => {
+    if (status === 'returned') {
+      return await returnInvoice(invoice);
+    }
     const updated = { ...invoice, paidAmount, status };
     await upsertItem('invoices', setInvoices, updated);
     const nextList = invoices.map((i) => (i.id === invoice.id ? updated : i));
@@ -2642,6 +2761,7 @@ export function AppProvider({ children }) {
         removeContact,
         createInvoice,
         updateInvoiceStatus,
+        returnInvoice,
         updateInvoice,
         removeInvoice,
         getCustomerPortalUrl,

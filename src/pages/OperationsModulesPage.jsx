@@ -170,7 +170,7 @@ export function OperationsModulesPage({ mode, onSelectTab }) {
                     <td className="px-4 py-3 font-extrabold text-amber-700">{r.invoiceNumber}</td>
                     <td className="px-4 py-3 text-slate-500">{r.date}</td>
                     <td className="px-4 py-3 font-bold">{r.customerName}</td>
-                    <td className="px-4 py-3 text-end font-black text-rose-600">{formatMoney(r.total)}</td>
+                    <td className="px-4 py-3 text-end font-black text-rose-600">{formatMoney(r.returnedAmount ?? r.total)}</td>
                   </tr>
                 ))
               )}

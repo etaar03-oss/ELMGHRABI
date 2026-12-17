@@ -375,7 +375,12 @@ export function DashboardPage({ onSelectTab }) {
   };
 
   const fInvoices = invoices.filter(
-    (i) => matchDate(i.date) && matchBranch(i.branch || i.branchName) && matchShiftAndEmployee(i)
+    (i) =>
+      i.status !== 'returned' &&
+      i.status !== 'quotation' &&
+      matchDate(i.date) &&
+      matchBranch(i.branch || i.branchName) &&
+      matchShiftAndEmployee(i)
   );
   const fPurchases = purchases.filter(
     (p) => matchDate(p.date) && matchBranch(p.branch) && matchShiftAndEmployee(p)
@@ -401,7 +406,7 @@ export function DashboardPage({ onSelectTab }) {
   const purchasesDue = Math.max(0, totalPurchases - purchasesPaid);
   const totalPurchaseReturn = fPurchReturns.reduce((s, r) => s + Number(r.total || 0), 0);
   const totalExpenses = fExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
-  const netIncome = totalSales - totalSalesReturn - totalExpenses;
+  const netIncome = totalSales - totalExpenses;
 
   const kpiCards = [
     {
@@ -467,7 +472,7 @@ export function DashboardPage({ onSelectTab }) {
       const dt = new Date(now.getTime() - i * 86400000);
       const iso = dt.toISOString().slice(0, 10);
       const val = invoices
-        .filter((inv) => inv.date === iso && matchBranch(inv.branch || inv.branchName) && matchShiftAndEmployee(inv))
+        .filter((inv) => inv.status !== 'returned' && inv.status !== 'quotation' && inv.date === iso && matchBranch(inv.branch || inv.branchName) && matchShiftAndEmployee(inv))
         .reduce((s, inv) => s + Number(inv.total || 0), 0);
       arr.push({
         iso,
@@ -491,7 +496,7 @@ export function DashboardPage({ onSelectTab }) {
     return Array.from({ length: 12 }).map((_, mIdx) => {
       const prefix = `${fyYear}-${String(mIdx + 1).padStart(2, '0')}`;
       const val = invoices
-        .filter((inv) => String(inv.date || '').startsWith(prefix) && matchBranch(inv.branch || inv.branchName) && matchShiftAndEmployee(inv))
+        .filter((inv) => inv.status !== 'returned' && inv.status !== 'quotation' && String(inv.date || '').startsWith(prefix) && matchBranch(inv.branch || inv.branchName) && matchShiftAndEmployee(inv))
         .reduce((s, inv) => s + Number(inv.total || 0), 0);
       return {
         monthIdx: mIdx,
@@ -511,6 +516,8 @@ export function DashboardPage({ onSelectTab }) {
   // =========================================================================
   const customerDebts = invoices.filter(
     (i) =>
+      i.status !== 'returned' &&
+      i.status !== 'quotation' &&
       Number(i.total || 0) > Number(i.paidAmount || 0) &&
       (canViewAllBranches && effectiveDuesBranchFilter === 'all'
         ? true
@@ -543,6 +550,7 @@ export function DashboardPage({ onSelectTab }) {
   });
 
   const pendingShipments = invoices.filter((i) => {
+    if (i.status === 'returned' || i.status === 'quotation') return false;
     const st = i.shippingStatus || 'تم الطلب';
     if (st === 'تم التوصيل' || st === 'ألغيت') return false;
     if (!matchBranch(i.branch || i.branchName) || !matchShiftAndEmployee(i)) return false;
