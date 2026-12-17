@@ -475,7 +475,7 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
       case 'roles':
         return <RolesPermissionsPage />;
       case 'subscription':
-        return <SubscriptionPage />;
+        return <SubscriptionPage onSelectTab={guardedSelectTab} />;
       case 'apps':
         return <MarketplacePage onSelectTab={guardedSelectTab} />;
       case 'superadmin':
