@@ -29,7 +29,7 @@ import { useApp } from '../context/AppContext';
 import { buildCleanPromoUrl, getAppBasePath } from '../utils/cleanRoutes';
 
 export function LandingPage({ onNavigate, isLoggedIn = false }) {
-  const { lang, setLang, t, plans, showToast } = useApp();
+  const { lang, setLang, t, plans, showToast, isSuperAdmin } = useApp();
   const [sectorCat, setSectorCat] = useState('all');
   const [billingAnnual, setBillingAnnual] = useState(true);
   const [pricingCurrency, setPricingCurrency] = useState('EGP');
@@ -102,7 +102,9 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
             <a href="#modules" className="hover:text-blue-600 transition">{t('الأنظمة والحلول', 'Modules')}</a>
             <a href="#sectors" className="hover:text-blue-600 transition">{t('القطاعات', 'Sectors')}</a>
             <a href="#pricing" className="hover:text-blue-600 transition">{t('الباقات والأسعار', 'Pricing')}</a>
-            <a href="#share-kit" className="hover:text-emerald-600 transition">{t('نشر ومشاركة', 'Share Kit')}</a>
+            {isSuperAdmin && (
+              <a href="#share-kit" className="hover:text-emerald-600 transition">{t('نشر ومشاركة', 'Share Kit')}</a>
+            )}
           </nav>
           <div className="flex items-center gap-2">
             <button
@@ -446,7 +448,8 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
         </div>
       </section>
 
-      {/* Ready-to-Publish Social Media Marketing Kit */}
+      {/* Ready-to-Publish Social Media Marketing Kit (Visible to Super Admin Owner Only) */}
+      {isSuperAdmin && (
       <section id="share-kit" className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
         <div className="rounded-3xl bg-gradient-to-l from-slate-900 via-blue-950 to-emerald-950 p-6 sm:p-8 text-white shadow-2xl space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -522,6 +525,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
           </div>
         </div>
       </section>
+      )}
 
       {/* FAQ Accordion */}
       <section id="faq" className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
