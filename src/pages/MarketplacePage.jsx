@@ -256,10 +256,16 @@ export function MarketplacePage({ onSelectTab }) {
     return { expired: false, daysLeft: Math.max(1, Math.ceil(msLeft / 86400000)), endDate: info.endDate };
   };
 
+  const isModActiveForPlan = (modId) => {
+    const trialInfo = getTrialInfo(modId);
+    const hasTrial = Boolean(trialInfo && !trialInfo.expired);
+    return isSuperAdmin || allowedByPlan.includes(modId) || hasTrial;
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return MARKETPLACE_MODULES.filter((m) => {
-      const matchView = view === 'active' ? enabled.includes(m.id) : true;
+      const matchView = view === 'active' ? isModActiveForPlan(m.id) : true;
       const meta = MODULE_META[m.id];
       const matchQ =
         !q ||
@@ -269,7 +275,7 @@ export function MarketplacePage({ onSelectTab }) {
         (meta?.en || '').toLowerCase().includes(q);
       return matchView && matchQ;
     });
-  }, [search, view, enabled]);
+  }, [search, view, enabled, allowedByPlan, moduleTrials, isSuperAdmin]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
   const safePage = Math.min(page, totalPages);
@@ -426,7 +432,7 @@ export function MarketplacePage({ onSelectTab }) {
                 view === 'active' ? 'bg-white/25 text-white' : 'bg-emerald-100 text-emerald-700'
               }`}
             >
-              {enabled.length}
+              {MARKETPLACE_MODULES.filter((m) => isModActiveForPlan(m.id)).length}
             </span>
           </button>
 
@@ -813,9 +819,10 @@ export function MarketplacePage({ onSelectTab }) {
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {paginatedModules.map((mod) => {
-                const isActive = enabled.includes(mod.id);
                 const trial = getTrialInfo(mod.id);
+                const hasActiveTrial = Boolean(trial && !trial.expired);
                 const isInPlan = isSuperAdmin || allowedByPlan.includes(mod.id);
+                const isActive = isInPlan || hasActiveTrial;
                 const isInCart = cartIds.includes(mod.id);
                 const meta = MODULE_META[mod.id] || {
                   en: 'Add-on Module',

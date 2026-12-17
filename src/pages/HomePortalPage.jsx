@@ -24,9 +24,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { QuickLinksStrip } from '../components/QuickLinksStrip';
+import { getPlanAccessContext } from '../utils/planAccess';
 
 export function HomePortalPage({ onSelectTab }) {
-  const { user, isSuperAdmin, t } = useApp();
+  const { user, settings, plans, isSuperAdmin, t } = useApp();
+  const planAccess = getPlanAccessContext({ settings, plans, isSuperAdmin });
 
   // Exact 4-column Cash Cloud /index shortcut cards
   const portalCards = [
@@ -108,7 +110,13 @@ export function HomePortalPage({ onSelectTab }) {
 
       {/* 4-Column Shortcut Card Grid (Exact Cash Cloud /index layout) */}
       <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {portalCards.map((card, idx) => (
+        {portalCards
+          .map((card) => ({
+            ...card,
+            actions: card.actions.filter((act) => planAccess.checkTabAccess(act.tab).allowed),
+          }))
+          .filter((card) => card.actions.length > 0)
+          .map((card, idx) => (
           <div
             key={idx}
             className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex flex-col gap-3.5"

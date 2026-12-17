@@ -45,6 +45,9 @@ import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { PublicStorefrontPage } from './pages/PublicStorefrontPage';
 import { parseInitialCleanRoute, syncBrowserPageUrl } from './utils/cleanRoutes';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
+import { getPlanAccessContext } from './utils/planAccess';
+import { CURRENCIES } from './data/seedData';
+import { Lock, CreditCard, Store, ArrowRight } from 'lucide-react';
 
 const INVENTORY_OPS_TABS = new Set([
   'stock-transfers',
@@ -263,8 +266,81 @@ const PAGE_TITLES = {
   'addon-woocommerce': ['ربط متجر ووكومرس', 'WooCommerce Sync'],
 };
 
+function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSubscription, onOpenMarketplace, onGoHome, allowMarketplace, t }) {
+  const cur = CURRENCIES.find((c) => c.code === currencyCode) || CURRENCIES[0];
+  const reqTitle = access?.moduleInfo?.nameAr || access?.groupLabelAr || access?.rule?.labelAr || t('هذه الصفحة', 'this page');
+  const minPlan = access?.minPlan;
+  const minPlanPriceText = minPlan
+    ? `${Math.round(Number(minPlan.monthlyUsd || 0) * cur.rateFromUsd).toLocaleString('ar-EG')} ${cur.symbol} / شهرياً`
+    : '';
+
+  return (
+    <div className="max-w-2xl mx-auto my-8 bg-white rounded-3xl border border-rose-200/90 shadow-lg p-6 sm:p-8 text-center space-y-5">
+      <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center mx-auto">
+        <Lock className="w-8 h-8" />
+      </div>
+      <div className="space-y-1.5">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-black">
+          403 • {t('مقيّد حسب الباقة الحالية', 'Restricted by Current Plan')}
+        </span>
+        <h2 className="text-xl sm:text-2xl font-black text-slate-900">
+          {t(`صفحة «${reqTitle}» غير متاحة في باقتك الحالية`, `"${reqTitle}" is not included in your current plan`)}
+        </h2>
+        <p className="text-xs sm:text-sm text-slate-500 font-semibold leading-relaxed">
+          {t(
+            `أنت تستخدم حالياً: ${currentPlanLabel}. قم بترقية الاشتراك لفتح هذه الصفحة وجميع صلاحياتها فوراً (مع خصم رصيد الأيام المتبقية).`,
+            `You are currently on ${currentPlanLabel}. Upgrade your subscription to unlock this feature immediately.`
+          )}
+        </p>
+      </div>
+
+      {minPlan && (
+        <div className="rounded-2xl bg-blue-50/70 border border-blue-200/80 p-4 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="text-start">
+            <div className="text-[11px] font-bold text-blue-700">{t('الباقة الموصى بها لفتح هذا القسم:', 'Recommended Plan:')}</div>
+            <div className="text-sm font-black text-slate-900">{minPlan.nameAr}</div>
+          </div>
+          <span className="px-3 py-1.5 rounded-xl bg-white border border-blue-200 font-black text-blue-700">
+            {minPlanPriceText}
+          </span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+        <button
+          type="button"
+          onClick={onOpenSubscription}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs sm:text-sm font-black shadow-md cursor-pointer"
+        >
+          <CreditCard className="w-4 h-4" />
+          {t('ترقية الباقة وعرض الخطط', 'Upgrade Plan')}
+        </button>
+        {access?.reason === 'module' && allowMarketplace && (
+          <button
+            type="button"
+            onClick={onOpenMarketplace}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-black cursor-pointer"
+          >
+            <Store className="w-4 h-4" />
+            {t('جرب الموديول مجاناً من السوق', 'Try Free in Marketplace')}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onGoHome}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold cursor-pointer"
+        >
+          <ArrowRight className="w-3.5 h-3.5" />
+          {t('العودة للرئيسية', 'Go Home')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePromo = false }) {
-  const { user, authLoading, isSuperAdmin, accountLockState, logout, lang } = useApp();
+  const { user, authLoading, settings, plans, isSuperAdmin, accountLockState, logout, lang, t } = useApp();
+  const planAccess = getPlanAccessContext({ settings, plans, isSuperAdmin });
   const [publicPage, setPublicPage] = useState(initialPublicPage);
   const [showingPromo, setShowingPromo] = useState(forcePromo);
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -388,6 +464,22 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
         <AccountLockScreen
           onOpenSubscription={() => setActiveTab('subscription')}
           onLogout={handleLockLogout}
+        />
+      );
+    }
+
+    const tabGate = planAccess.checkTabAccess(activeTab);
+    if (!tabGate.allowed) {
+      return (
+        <PlanRestrictedScreen
+          access={tabGate}
+          currentPlanLabel={planAccess.activePlanObj?.nameAr || settings.subscription?.planName || 'الخطة الحالية'}
+          currencyCode={settings.currency || 'EGP'}
+          allowMarketplace={planAccess.isGroupAllowed('apps')}
+          onOpenSubscription={() => setActiveTab('subscription')}
+          onOpenMarketplace={() => setActiveTab('apps')}
+          onGoHome={() => setActiveTab('index')}
+          t={t}
         />
       );
     }

@@ -47,6 +47,7 @@ import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
 import { HowToStartWidget } from './HowToStartWidget';
 import { playNotifySound, playSaveSound, isSoundEnabled, setSoundEnabled } from '../utils/soundEffects';
+import { getPlanAccessContext } from '../utils/planAccess';
 
 export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const {
@@ -229,37 +230,19 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     setOpenGroups((prev) => (prev[id] ? {} : { [id]: true }));
 
   // Plan + Per-Account Individual Module & Section Permission Check + Trial Sector Focus Mode
-  const activePlanObj = plans.find((p) => p.id === settings.subscription?.planId);
-  const effectiveAllowedModules =
-    settings.subscription?.allowedModules ?? activePlanObj?.allowedModules;
-  const restrictedGroups = settings.subscription?.restrictedGroups || [];
-  const sectorFocus = !isSuperAdmin && settings.activeSector?.focusMode ? settings.activeSector : null;
-
-  const isGroupAllowed = (groupId) => {
-    if (groupId === 'group-installments') return isModuleAllowed('installments');
-    if (isSuperAdmin) return true;
-    if (restrictedGroups.includes(groupId)) return false;
-    if (sectorFocus && Array.isArray(sectorFocus.coreGroups)) {
-      return sectorFocus.coreGroups.includes(groupId);
-    }
-    return true;
-  };
-
-  const isModuleTrialActive = (modId) => {
-    const tInfo = settings.subscription?.moduleTrials?.[modId];
-    if (!tInfo?.expiresAt) return false;
-    return new Date(tInfo.expiresAt).getTime() > Date.now();
-  };
-
-  const isModuleAllowed = (modId) => {
-    if (isSuperAdmin) return true;
-    if (isModuleTrialActive(modId)) return true;
-    if (effectiveAllowedModules && !effectiveAllowedModules.includes(modId)) return false;
-    if (sectorFocus && Array.isArray(sectorFocus.essentialModules)) {
-      return sectorFocus.essentialModules.includes(modId);
-    }
-    return true;
-  };
+  const planAccess = useMemo(
+    () => getPlanAccessContext({ settings, plans, isSuperAdmin }),
+    [settings, plans, isSuperAdmin]
+  );
+  const {
+    activePlanObj,
+    effectiveAllowedModules,
+    effectiveRestrictedGroups: restrictedGroups,
+    sectorFocus,
+    isModuleAllowed,
+    isGroupAllowed,
+    checkTabAccess,
+  } = planAccess;
 
   // EXACT 1-to-1 Cash Cloud RTL Sidebar Structure (All 14 groups + 74 sub-items + Super Admin)
   const sidebarSections = useMemo(
@@ -446,15 +429,13 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             ) {
               return false;
             }
-            const isEnabled = (settings.subscription?.enabledModules || []).includes(mod.id);
-            if (!isEnabled) return false;
             return isModuleAllowed(mod.id);
           }).map((mod) => ({
             id: `addon-${mod.id}`,
             icon: Store,
             label: mod.nameAr,
           })),
-          ...((settings.subscription?.enabledModules || []).includes('installments') && isModuleAllowed('installments')
+          ...(isModuleAllowed('installments')
             ? [
                 {
                   id: 'group-installments',
@@ -479,7 +460,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
           ...(isModuleAllowed('emenu')
             ? [{ id: 'emenu', icon: QrCode, label: t('المنيو الإلكتروني', 'Digital Menu') }]
             : []),
-          { id: 'types-of-service', icon: ConciergeBell, label: t('خدمات إضافية', 'Types of Service') },
+          ...(isGroupAllowed('group-settings')
+            ? [{ id: 'types-of-service', icon: ConciergeBell, label: t('خدمات إضافية', 'Types of Service') }]
+            : []),
         ],
       },
       ...(isSuperAdmin
@@ -502,10 +485,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       t,
       isSuperAdmin,
       pendingReqCount,
-      settings.subscription?.enabledModules,
-      settings.subscription?.allowedModules,
+      effectiveAllowedModules,
+      restrictedGroups,
       settings.subscription?.moduleTrials,
-      settings.subscription?.restrictedGroups,
       settings.subscription?.planId,
       settings.activeSector,
       plans,
@@ -885,7 +867,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                     { tab: 'sales-create', label: t('اضافة مبيعات', 'Add Sale') },
                     { tab: 'purchases-create', label: t('اضافة مشتريات', 'Add Purchase') },
                     { tab: 'expenses-create', label: t('اضافة مصروف', 'Add Expense') },
-                  ].map((item) => (
+                  ]
+                    .filter((item) => checkTabAccess(item.tab).allowed)
+                    .map((item) => (
                     <button
                       key={item.tab}
                       onClick={() => {
@@ -902,7 +886,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                     { tab: 'contacts-customers', label: t('إضافة عميل', 'Add Customer') },
                     { tab: 'contacts-suppliers', label: t('إضافة مورد', 'Add Supplier') },
                     { tab: 'vouchers', label: t('دفعات العملاء / الموردين', 'Vouchers') },
-                  ].map((item) => (
+                  ]
+                    .filter((item) => checkTabAccess(item.tab).allowed)
+                    .map((item) => (
                     <button
                       key={item.tab}
                       onClick={() => {
@@ -919,19 +905,21 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             </div>
 
             {/* POS Shortcut (الكاشير) */}
-            <button
-              onClick={() => onSelectTab('pos')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-extrabold cursor-pointer"
-            >
-              <LayoutGrid className="w-4 h-4" />
-              <span className="hidden sm:inline">{t('الكاشير', 'POS')}</span>
-            </button>
+            {isGroupAllowed('group-sales') && (
+              <button
+                onClick={() => onSelectTab('pos')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-extrabold cursor-pointer"
+              >
+                <LayoutGrid className="w-4 h-4" />
+                <span className="hidden sm:inline">{t('الكاشير', 'POS')}</span>
+              </button>
+            )}
 
             {/* How to Start? Video Tutorials Widget (كيف أبدأ؟) */}
             <HowToStartWidget onSelectTab={onSelectTab} />
 
             {/* DYNAMIC Repair Quick Button (إدارة قسم الصيانة -> opens /pos/create?sub_type=repair directly like Cash Cloud) */}
-            {(isSuperAdmin || (settings.subscription?.enabledModules || []).includes('maintenance')) && (
+            {isModuleAllowed('maintenance') && isGroupAllowed('group-sales') && (
               <button
                 onClick={() => onSelectTab('pos-repair')}
                 className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer transition"

@@ -1688,6 +1688,11 @@ export function AppProvider({ children }) {
     const startDate = new Date().toISOString().slice(0, 10);
     const endDate = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
     const wasTrial = fallbackTenant?.subscription?.status === 'trial';
+    const planModules = Array.isArray(matchedPlan.allowedModules) ? matchedPlan.allowedModules : [];
+    const activeTrialMods = Object.entries(fallbackTenant?.subscription?.moduleTrials || {})
+      .filter(([, info]) => info?.expiresAt && new Date(info.expiresAt).getTime() > Date.now())
+      .map(([modId]) => modId);
+    const syncedEnabledModules = Array.from(new Set([...planModules, ...activeTrialMods]));
 
     await adminUpdateTenantSubscription(targetTenantId, {
       planId: matchedPlan.id,
@@ -1701,7 +1706,11 @@ export function AppProvider({ children }) {
       maxBranches: matchedPlan.maxBranches != null ? Number(matchedPlan.maxBranches) : 1,
       maxUsers: matchedPlan.maxUsers != null ? Number(matchedPlan.maxUsers) : 1,
       maxPos: matchedPlan.maxPos != null ? Number(matchedPlan.maxPos) : 1,
-      allowedModules: Array.isArray(matchedPlan.allowedModules) ? matchedPlan.allowedModules : [],
+      allowedModules: planModules,
+      enabledModules: syncedEnabledModules,
+      restrictedGroups: Array.isArray(matchedPlan.restrictedGroups) ? matchedPlan.restrictedGroups : [],
+      customQuotasLocked: false,
+      customModulesLocked: false,
       suspendReason: '',
       activatedAt: new Date().toISOString(),
       convertedFromTrial: Boolean(wasTrial || fallbackTenant?.subscription?.convertedFromTrial),
@@ -1766,6 +1775,7 @@ export function AppProvider({ children }) {
           maxUsers: p.maxUsers != null ? Number(p.maxUsers) : 1,
           maxPos: p.maxPos != null ? Number(p.maxPos) : 1,
           allowedModules: Array.isArray(p.allowedModules) ? p.allowedModules : [],
+          restrictedGroups: Array.isArray(p.restrictedGroups) ? p.restrictedGroups : [],
           featuresAr: Array.isArray(p.featuresAr)
             ? p.featuresAr.map((f) => String(f || '').trim()).filter(Boolean)
             : [],
@@ -1792,6 +1802,7 @@ export function AppProvider({ children }) {
             maxUsers: sub.customQuotasLocked ? sub.maxUsers : p.maxUsers,
             maxPos: sub.customQuotasLocked ? sub.maxPos : p.maxPos,
             allowedModules: sub.customModulesLocked ? sub.allowedModules : p.allowedModules,
+            restrictedGroups: sub.customModulesLocked ? sub.restrictedGroups : (p.restrictedGroups || []),
           },
         };
       })
@@ -1808,6 +1819,7 @@ export function AppProvider({ children }) {
           maxUsers: prev.subscription?.customQuotasLocked ? prev.subscription.maxUsers : myPlan.maxUsers,
           maxPos: prev.subscription?.customQuotasLocked ? prev.subscription.maxPos : myPlan.maxPos,
           allowedModules: prev.subscription?.customModulesLocked ? prev.subscription.allowedModules : myPlan.allowedModules,
+          restrictedGroups: prev.subscription?.customModulesLocked ? prev.subscription.restrictedGroups : (myPlan.restrictedGroups || []),
         },
       }));
     }
@@ -1831,6 +1843,7 @@ export function AppProvider({ children }) {
                     maxUsers: sub.customQuotasLocked ? sub.maxUsers : p.maxUsers,
                     maxPos: sub.customQuotasLocked ? sub.maxPos : p.maxPos,
                     allowedModules: sub.customModulesLocked ? sub.allowedModules : p.allowedModules,
+                    restrictedGroups: sub.customModulesLocked ? sub.restrictedGroups : (p.restrictedGroups || []),
                   })
                 ),
               },

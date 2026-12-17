@@ -321,14 +321,22 @@ export function SuperAdminPage() {
     const plan = plans.find((p) => p.id === planId);
     if (!plan) return;
     const wasNonPaid = !isPaidActiveTenant(tenant);
+    const planModules = Array.isArray(plan.allowedModules) ? plan.allowedModules : [];
+    const activeTrialMods = Object.entries(tenant?.subscription?.moduleTrials || {})
+      .filter(([, info]) => info?.expiresAt && new Date(info.expiresAt).getTime() > Date.now())
+      .map(([modId]) => modId);
     await adminUpdateTenantSubscription(tenant.id, {
       planId: plan.id,
       planName: plan.nameAr,
       planNameEn: plan.nameEn || plan.nameAr,
       maxBranches: Number(plan.maxBranches || 1),
-      maxUsers: Number(plan.maxUsers || 1),
+      maxUsers: Number(plan.maxUsers ?? 1),
       maxPos: Number(plan.maxPos || 1),
-      allowedModules: Array.isArray(plan.allowedModules) ? plan.allowedModules : [],
+      allowedModules: planModules,
+      enabledModules: Array.from(new Set([...planModules, ...activeTrialMods])),
+      restrictedGroups: Array.isArray(plan.restrictedGroups) ? plan.restrictedGroups : [],
+      customQuotasLocked: false,
+      customModulesLocked: false,
       status: 'active',
       convertedFromTrial: Boolean(wasNonPaid || tenant.subscription?.convertedFromTrial),
       subscribedVia: 'admin_panel',
@@ -460,6 +468,27 @@ export function SuperAdminPage() {
       prev.map((p, i) =>
         i === planIdx
           ? { ...p, allowedModules: enableAll ? MARKETPLACE_MODULES.map((m) => m.id) : [] }
+          : p
+      )
+    );
+  };
+
+  const togglePlanSection = (planIdx, secId) => {
+    setEditingPlans((prev) =>
+      prev.map((p, i) => {
+        if (i !== planIdx) return p;
+        const curr = Array.isArray(p.restrictedGroups) ? p.restrictedGroups : [];
+        const next = curr.includes(secId) ? curr.filter((x) => x !== secId) : [...curr, secId];
+        return { ...p, restrictedGroups: next };
+      })
+    );
+  };
+
+  const setAllPlanSections = (planIdx, openAll) => {
+    setEditingPlans((prev) =>
+      prev.map((p, i) =>
+        i === planIdx
+          ? { ...p, restrictedGroups: openAll ? [] : CORE_APP_SECTIONS.map((s) => s.id) }
           : p
       )
     );
@@ -1210,25 +1239,37 @@ export function SuperAdminPage() {
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-blue-700"
                     />
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-500 mb-1">{t('عدد الفروع', 'Branches')}</label>
-                    <input
-                      type="number"
-                      min="1"
-                      value={plan.maxBranches}
-                      onChange={(e) => handlePlanField(idx, 'maxBranches', e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-slate-500 mb-1">{t('المستخدمين (0 = غير محدود)', 'Users (0 = ∞)')}</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={plan.maxUsers}
-                      onChange={(e) => handlePlanField(idx, 'maxUsers', e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
-                    />
+                  <div className="col-span-2 grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block font-bold text-slate-500 mb-1">{t('عدد الفروع', 'Branches')}</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={plan.maxBranches}
+                        onChange={(e) => handlePlanField(idx, 'maxBranches', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-center"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-500 mb-1">{t('المستخدمين (0=∞)', 'Users (0=∞)')}</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={plan.maxUsers}
+                        onChange={(e) => handlePlanField(idx, 'maxUsers', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-center"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-500 mb-1">{t('نقاط البيع POS', 'Max POS')}</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={plan.maxPos ?? 1}
+                        onChange={(e) => handlePlanField(idx, 'maxPos', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-center"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -1304,6 +1345,55 @@ export function SuperAdminPage() {
                     >
                       + {t('إضافة', 'Add')}
                     </button>
+                  </div>
+                </div>
+
+                {/* Per-Plan Allowed Core Pages / Sidebar Sections */}
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-slate-700">
+                      {t('الأقسام والصفحات الأساسية في الباقة:', 'Core Sections in Plan:')} ({CORE_APP_SECTIONS.length - (plan.restrictedGroups || []).length}/{CORE_APP_SECTIONS.length})
+                    </span>
+                    <div className="flex gap-1.5 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setAllPlanSections(idx, true)}
+                        className="text-blue-700 font-extrabold hover:underline cursor-pointer"
+                      >
+                        {t('فتح الكل', 'All')}
+                      </button>
+                      <span className="text-slate-300">|</span>
+                      <button
+                        type="button"
+                        onClick={() => setAllPlanSections(idx, false)}
+                        className="text-rose-600 font-bold hover:underline cursor-pointer"
+                      >
+                        {t('تقييد الكل', 'None')}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pe-1">
+                    {CORE_APP_SECTIONS.map((sec) => {
+                      const open = !(plan.restrictedGroups || []).includes(sec.id);
+                      return (
+                        <label
+                          key={sec.id}
+                          className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                            open
+                              ? 'bg-blue-50/70 border-blue-300 text-slate-900'
+                              : 'bg-rose-50/50 border-rose-200 text-slate-400 line-through'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={open}
+                            onChange={() => togglePlanSection(idx, sec.id)}
+                            className="rounded text-blue-600"
+                          />
+                          <span className="truncate">{sec.icon} {sec.label}</span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -2165,6 +2255,8 @@ export function SuperAdminPage() {
                     maxPos: Number(pObj.maxPos || 1),
                     customQuotasLocked: true,
                     allowedModules: nextAllowed,
+                    enabledModules: nextAllowed,
+                    restrictedGroups: Array.isArray(pObj.restrictedGroups) ? pObj.restrictedGroups : [],
                     status: 'active',
                     billingCycle: activateCycle,
                     cycleManuallySet: true,

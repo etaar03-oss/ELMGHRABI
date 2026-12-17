@@ -25,8 +25,13 @@ import {
   X,
   FileImage,
   Eye,
+  ArrowUpRight,
+  Hourglass,
+  Clock,
 } from 'lucide-react';
 import { CURRENCIES, MARKETPLACE_MODULES } from '../data/seedData';
+import { CORE_APP_SECTIONS } from '../data/sectorPresets';
+import { getPlanAccessContext } from '../utils/planAccess';
 import { useApp } from '../context/AppContext';
 
 const OWNER_PAYMENT_NUMBER = '01124158545';
@@ -74,6 +79,7 @@ export function SubscriptionPage({ onSelectTab }) {
     subscriptionRequests,
     trialLabels,
     accountLockState,
+    isSuperAdmin,
     requestSubscriptionUpgrade,
     refreshPlatformConfig,
     showToast,
@@ -81,13 +87,17 @@ export function SubscriptionPage({ onSelectTab }) {
     t,
   } = useApp();
 
+  const planAccess = getPlanAccessContext({ settings, plans, isSuperAdmin });
   const sub = settings.subscription || {};
-  const activePlanObj = plans.find((p) => p.id === sub.planId);
-  const currentPlanLabel = activePlanObj
-    ? lang === 'ar'
-      ? activePlanObj.nameAr
-      : activePlanObj.nameEn || activePlanObj.nameAr
-    : sub.planName || 'Basic';
+  const activePlanObj = planAccess.activePlanObj;
+  const currentPlanLabel =
+    sub.status === 'trial'
+      ? trialLabels.planNameAr
+      : activePlanObj
+      ? lang === 'ar'
+        ? activePlanObj.nameAr
+        : activePlanObj.nameEn || activePlanObj.nameAr
+      : sub.planName || 'Basic';
   const currentCycleLabel =
     sub.billingCycle === 'annual'
       ? t('اشتراك سنوي', 'Annual')
@@ -107,9 +117,15 @@ export function SubscriptionPage({ onSelectTab }) {
   const [historyOpen, setHistoryOpen] = useState(() => (subscriptionRequests || []).length > 0);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
   const [receiptPreviewModal, setReceiptPreviewModal] = useState(null);
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [showAllModulesRows, setShowAllModulesRows] = useState(false);
+  const [inspectModuleModal, setInspectModuleModal] = useState(null);
+  const [inspectSubModal, setInspectSubModal] = useState(null);
 
   // Checkout view state (mirrors https://cashcl.com/subscription/{id}/pay)
   const [checkoutPlan, setCheckoutPlan] = useState(null);
+  const [checkoutMode, setCheckoutMode] = useState('subscribe'); // 'subscribe' | 'upgrade' | 'renew'
+  const [upgradeCreditUsd, setUpgradeCreditUsd] = useState(0);
   const [couponOpen, setCouponOpen] = useState(false);
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState(null); // { code, pct }
@@ -159,8 +175,35 @@ export function SubscriptionPage({ onSelectTab }) {
     }, 40);
   };
 
-  const openCheckout = (plan) => {
+  const effectiveSubEnd =
+    sub.status === 'trial' && accountLockState?.endDate ? accountLockState.endDate : sub.endDate;
+  const trialDaysLeft =
+    effectiveSubEnd
+      ? Math.max(0, Math.ceil((new Date(`${effectiveSubEnd}T23:59:59`).getTime() - Date.now()) / 86400000))
+      : 0;
+
+  // Dynamic proration math using Super Admin's saved custom prices
+  const currentPlanCyclePriceUsd =
+    sub.status === 'active' && activePlanObj
+      ? sub.billingCycle === 'annual'
+        ? Number(activePlanObj.annualUsd || 0)
+        : Number(activePlanObj.monthlyUsd || 0)
+      : 0;
+  const activeCycleTotalDays = sub.billingCycle === 'annual' ? 365 : 30;
+  const remainingCreditUsd =
+    sub.status === 'active' && trialDaysLeft > 0 && currentPlanCyclePriceUsd > 0
+      ? Math.round((currentPlanCyclePriceUsd / activeCycleTotalDays) * trialDaysLeft * 100) / 100
+      : 0;
+
+  const openCheckout = (plan, mode = 'subscribe', annualOverride = null) => {
+    const useAnnual = annualOverride !== null ? annualOverride : billingAnnual;
+    if (annualOverride !== null) setBillingAnnual(useAnnual);
+    const targetPrice = useAnnual ? Number(plan.annualUsd || 0) : Number(plan.monthlyUsd || 0);
+    const credit = mode === 'upgrade' ? Math.min(targetPrice, remainingCreditUsd) : 0;
+    setCheckoutMode(mode);
+    setUpgradeCreditUsd(credit);
     setCheckoutPlan(plan);
+    setUpgradeModalOpen(false);
     setLpStep(1);
     setSelectedCountry('egypt');
     setSelectedMethodId('vodafone');
@@ -233,17 +276,26 @@ export function SubscriptionPage({ onSelectTab }) {
 
   const baseUsd = checkoutPlan
     ? billingAnnual
-      ? checkoutPlan.annualUsd
-      : checkoutPlan.monthlyUsd
+      ? Number(checkoutPlan.annualUsd || 0)
+      : Number(checkoutPlan.monthlyUsd || 0)
     : 0;
-  const discountUsd = appliedCoupon ? Math.round((baseUsd * appliedCoupon.pct) / 100) : 0;
-  const finalUsd = Math.max(0, baseUsd - discountUsd);
+  const prorationDeductionUsd =
+    checkoutMode === 'upgrade' ? Math.min(baseUsd, Number(upgradeCreditUsd || 0)) : 0;
+  const afterProrationUsd = Math.max(0, Math.round((baseUsd - prorationDeductionUsd) * 100) / 100);
+  const discountUsd = appliedCoupon ? Math.round((afterProrationUsd * appliedCoupon.pct) / 100 * 100) / 100 : 0;
+  const finalUsd = Math.max(0, Math.round((afterProrationUsd - discountUsd) * 100) / 100);
 
   const handleConfirmPayment = async (e) => {
     e.preventDefault();
     if (!checkoutPlan) return;
     setSubmitting(true);
     try {
+      const modePrefix =
+        checkoutMode === 'upgrade'
+          ? `[ترقية باقة — خصم رصيد $${prorationDeductionUsd.toFixed(2)}] `
+          : checkoutMode === 'renew'
+          ? '[تجديد باقة] '
+          : '';
       const req = await requestSubscriptionUpgrade(
         checkoutPlan,
         billingAnnual ? 'annual' : 'monthly',
@@ -254,7 +306,7 @@ export function SubscriptionPage({ onSelectTab }) {
           paymentMethod: activeMethod.label,
           receiptName: receiptName || 'تحويل مباشر (بدون مرفق)',
           receiptDataUrl,
-          note: customerNotes,
+          note: `${modePrefix}${customerNotes}`.trim(),
         }
       );
       setSubmittedRequest(req);
@@ -263,32 +315,88 @@ export function SubscriptionPage({ onSelectTab }) {
     }
   };
 
-  // Enabled modules resolved from plan + tenant add-ons
-  const enabledModuleIds = Array.from(
-    new Set([
-      ...(activePlanObj?.allowedModules || []),
-      ...(sub.enabledModules || []),
-    ])
-  );
+  // Enabled & Plan-Allowed Modules resolved strictly from active plan + active trials
+  const enabledModuleIds = MARKETPLACE_MODULES.filter((m) => planAccess.isModuleAllowed(m.id)).map((m) => m.id);
   const enabledModuleDetails = enabledModuleIds.map((id) => {
     const found = MARKETPLACE_MODULES.find((m) => m.id === id);
-    return (
-      found || {
+    const tInfo = sub.moduleTrials?.[id];
+    const hasTrial = Boolean(tInfo?.expiresAt && new Date(tInfo.expiresAt).getTime() > Date.now());
+    const inPlan = (activePlanObj?.allowedModules || sub.allowedModules || []).includes(id);
+    return {
+      ...(found || {
         id,
         nameAr: id,
         icon: '🧩',
         category: 'نظام',
         desc: 'موديول مفعّل ضمن باقتك الحالية.',
-      }
-    );
+      }),
+      sourceLabel: inPlan ? t('باقة', 'Plan') : hasTrial ? t('تجربة', 'Trial') : t('سوق الإضافات', 'Addon'),
+      paymentRef: inPlan ? t('ضمن الخطة الحالية', 'Included in Plan') : hasTrial ? t('تجربة مجانية', 'Free Trial') : t('مدفوع', 'Paid'),
+      startDate: hasTrial ? String(tInfo.startedAt || '').slice(0, 10) : sub.startDate || '—',
+      endDate: hasTrial ? tInfo.endDate || '—' : effectiveSubEnd || '—',
+      qty: 1,
+      itemType: t('موديول', 'Module'),
+    };
   });
 
-  const effectiveSubEnd =
-    sub.status === 'trial' && accountLockState?.endDate ? accountLockState.endDate : sub.endDate;
-  const trialDaysLeft =
-    effectiveSubEnd
-      ? Math.max(0, Math.ceil((new Date(`${effectiveSubEnd}T23:59:59`).getTime() - Date.now()) / 86400000))
-      : 0;
+  const serviceRowsForTable = [
+    ...enabledModuleDetails.map((m) => ({
+      id: `mod-${m.id}`,
+      title: `موديول — ${m.nameAr}`,
+      subtitle: m.category,
+      icon: m.icon,
+      type: m.itemType,
+      source: m.sourceLabel,
+      qty: m.qty,
+      startDate: m.startDate,
+      endDate: m.endDate,
+      status: t('نشط', 'Active'),
+      ref: m.paymentRef,
+      desc: m.desc,
+    })),
+    {
+      id: 'quota-users',
+      title: `عدد المستخدمين (${Number(planAccess.maxUsers) === 0 ? 'غير محدود' : planAccess.maxUsers})`,
+      subtitle: t('صلاحية المستخدمين', 'User Quota'),
+      icon: '👤',
+      type: t('مستخدمين', 'Users'),
+      source: t('باقة', 'Plan'),
+      qty: Number(planAccess.maxUsers) === 0 ? '∞' : planAccess.maxUsers,
+      startDate: sub.startDate || '—',
+      endDate: effectiveSubEnd || '—',
+      status: t('نشط', 'Active'),
+      ref: t('ضمن الخطة الحالية', 'Included in Plan'),
+      desc: `الحد الأقصى للمستخدمين في باقتك الحالية: ${Number(planAccess.maxUsers) === 0 ? 'غير محدود' : planAccess.maxUsers}`,
+    },
+    {
+      id: 'quota-branches',
+      title: `عدد الفروع والمخازن (${planAccess.maxBranches})`,
+      subtitle: t('حد الفروع', 'Branch Quota'),
+      icon: '🏢',
+      type: t('فروع', 'Branches'),
+      source: t('باقة', 'Plan'),
+      qty: planAccess.maxBranches,
+      startDate: sub.startDate || '—',
+      endDate: effectiveSubEnd || '—',
+      status: t('نشط', 'Active'),
+      ref: t('ضمن الخطة الحالية', 'Included in Plan'),
+      desc: `الحد الأقصى للفروع والمخازن في باقتك الحالية: ${planAccess.maxBranches}`,
+    },
+    {
+      id: 'quota-pos',
+      title: `نقاط البيع POS (${planAccess.maxPos})`,
+      subtitle: t('حد الكاشير', 'POS Quota'),
+      icon: '🖥️',
+      type: t('نقاط بيع', 'POS'),
+      source: t('باقة', 'Plan'),
+      qty: planAccess.maxPos,
+      startDate: sub.startDate || '—',
+      endDate: effectiveSubEnd || '—',
+      status: t('نشط', 'Active'),
+      ref: t('ضمن الخطة الحالية', 'Included in Plan'),
+      desc: `الحد الأقصى لنقاط البيع المتاحة في باقتك الحالية: ${planAccess.maxPos}`,
+    },
+  ];
 
   // =========================================================================
   // CHECKOUT VIEW (Exact Cash Cloud /subscription/{id}/pay 2-column layout)
@@ -320,9 +428,20 @@ export function SubscriptionPage({ onSelectTab }) {
               <ArrowRight className="w-3.5 h-3.5" />
               {t('العودة لجميع الباقات', 'Back to All Plans')}
             </button>
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-900">{t('دفع واشتراك', 'Pay & Subscribe')}</h1>
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
+              {checkoutMode === 'upgrade'
+                ? t('ترقية الخطة — دفع الفرق', 'Upgrade Plan — Pay Difference')
+                : checkoutMode === 'renew'
+                ? t('تجديد الاشتراك', 'Renew Subscription')
+                : t('دفع واشتراك', 'Pay & Subscribe')}
+            </h1>
             <p className="text-xs sm:text-sm text-slate-500 font-semibold mt-0.5">
-              {t('مراجعة سريعة ثم الدفع الآمن خلال لحظات', 'Quick review then secure payment in moments')}
+              {checkoutMode === 'upgrade'
+                ? t(
+                    'ادفع الفرق فقط بعد خصم رصيد الأيام المتبقية. تُفعَّل الخطة الجديدة فورًا وتتوقف القديمة.',
+                    'Pay only the prorated difference. New plan activates immediately.'
+                  )
+                : t('مراجعة سريعة ثم الدفع الآمن خلال لحظات', 'Quick review then secure payment in moments')}
             </p>
           </div>
         </div>
@@ -393,17 +512,39 @@ export function SubscriptionPage({ onSelectTab }) {
               <div className="flex justify-center lg:justify-start">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold border border-emerald-200/60">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  {t('ملخص الاشتراك', 'Subscription Summary')}
+                  {checkoutMode === 'upgrade'
+                    ? t('ملخص الترقية ودفع الفرق', 'Upgrade Summary')
+                    : t('ملخص الاشتراك', 'Subscription Summary')}
                 </span>
               </div>
 
               <h2 className="text-lg font-black text-slate-900">
-                {checkoutPlan.nameAr} — {billingAnnual ? t('Yearly', 'Annual') : t('Monthly', 'Monthly')}
+                {checkoutPlan.nameAr} — {billingAnnual ? t('سنوي', 'Annual') : t('شهري', 'Monthly')}
               </h2>
+
+              {checkoutMode === 'upgrade' && (
+                <div className="rounded-2xl bg-blue-50/70 border border-blue-200/80 p-3.5 text-xs space-y-1.5">
+                  <div className="font-black text-blue-900">
+                    {t(`ترقية: ${currentPlanLabel} ← ${checkoutPlan.nameAr}`, `Upgrade: ${currentPlanLabel} → ${checkoutPlan.nameAr}`)}
+                  </div>
+                  <div className="flex justify-between text-slate-600 font-bold">
+                    <span>{t('سعر الخطة الجديدة:', 'New Plan Price:')}</span>
+                    <span>{formatPlanPrice(baseUsd)}</span>
+                  </div>
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>{t(`رصيد الأيام المتبقية (${trialDaysLeft} يوم):`, `Remaining Credit (${trialDaysLeft}d):`)}</span>
+                    <span>− {formatPlanPrice(prorationDeductionUsd)}</span>
+                  </div>
+                  <div className="flex justify-between border-t border-blue-200/70 pt-1.5 font-black text-blue-700">
+                    <span>{t('المبلغ المستحق (الفرق):', 'Amount Due (Diff):')}</span>
+                    <span>{formatPlanPrice(finalUsd)}</span>
+                  </div>
+                </div>
+              )}
 
               <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/70 p-4 flex items-center justify-between gap-2">
                 <div>
-                  {appliedCoupon && (
+                  {(appliedCoupon || prorationDeductionUsd > 0) && (
                     <div className="text-xs line-through text-slate-400 font-bold">
                       {formatPlanPrice(baseUsd)}
                     </div>
@@ -1054,15 +1195,33 @@ export function SubscriptionPage({ onSelectTab }) {
 
         {/* 3 Plan Cards */}
         <div className="grid md:grid-cols-3 gap-5 pt-2">
-          {plans.map((plan) => {
+          {plans.map((plan, pIdx) => {
             const isCurrentPlan = sub.planId === plan.id && sub.status === 'active';
+            const isExactCycleMatch =
+              isCurrentPlan && (sub.billingCycle || 'monthly') === (billingAnnual ? 'annual' : 'monthly');
+            const currentPlanIdx = plans.findIndex((p) => p.id === sub.planId);
+            const isLowerThanActive =
+              sub.status === 'active' && currentPlanIdx >= 0 && pIdx < currentPlanIdx;
             const isExpanded = !!expandedPlans[plan.id];
-            const featuresList = plan.featuresAr || [];
+            const planModsList = (plan.allowedModules || [])
+              .map((mid) => MARKETPLACE_MODULES.find((m) => m.id === mid))
+              .filter(Boolean);
+            const openCoreSections = CORE_APP_SECTIONS.filter(
+              (sec) => !(plan.restrictedGroups || []).includes(sec.id)
+            );
+            const featuresList =
+              plan.featuresAr && plan.featuresAr.length > 0
+                ? plan.featuresAr
+                : planModsList.map((m) => m.nameAr);
             const visibleFeatures = isExpanded ? featuresList : featuresList.slice(0, 4);
             const subtitle =
               plan.descriptionAr ||
               PLAN_SUBTITLES_AR[plan.id] ||
               t('حلول سحابية متكاملة لإدارة أعمالك', 'Complete cloud solution for your business');
+
+            const targetCycleUsd = billingAnnual ? Number(plan.annualUsd || 0) : Number(plan.monthlyUsd || 0);
+            const upgradeDiffUsd = Math.max(0, Math.round((targetCycleUsd - remainingCreditUsd) * 100) / 100);
+            const hasPaidOrTrialActive = sub.status === 'active' || sub.status === 'trial';
 
             return (
               <div
@@ -1091,14 +1250,19 @@ export function SubscriptionPage({ onSelectTab }) {
                         {t('الأكثر طلباً', 'Most Popular')}
                       </span>
                     )}
+                    {isLowerThanActive && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-extrabold">
+                        {t('باقتك الحالية أعلى', 'Lower Tier')}
+                      </span>
+                    )}
                   </div>
 
-                  {/* Plan Title & Price */}
+                  {/* Plan Title & Owner Custom Price */}
                   <div className="text-center space-y-1.5 pb-4 border-b border-slate-100">
                     <h3 className="text-base sm:text-lg font-black text-slate-900">
                       {lang === 'ar' ? plan.nameAr : plan.nameEn}{' '}
                       <span className="text-xs font-bold text-slate-400">
-                        {billingAnnual ? 'Annual' : 'Monthly'}
+                        {billingAnnual ? 'Annually' : 'Monthly'}
                       </span>
                     </h3>
                     <div className="pt-1 flex items-baseline justify-center gap-1.5">
@@ -1153,37 +1317,103 @@ export function SubscriptionPage({ onSelectTab }) {
                         <span>{f}</span>
                       </li>
                     ))}
+                    {isExpanded && (
+                      <>
+                        {planModsList.length > 0 && (
+                          <li className="pt-1 text-[11px] font-bold text-slate-600">
+                            <span className="block font-black text-blue-700 mb-1">
+                              {t(`الموديولات المتاحة (${planModsList.length}):`, `Included Modules (${planModsList.length}):`)}
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {planModsList.map((m) => (
+                                <span
+                                  key={m.id}
+                                  className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-100 text-[10px] font-extrabold"
+                                >
+                                  {m.icon} {m.nameAr}
+                                </span>
+                              ))}
+                            </div>
+                          </li>
+                        )}
+                        <li className="pt-1 text-[11px] font-bold text-slate-500">
+                          <span className="block font-black text-emerald-700 mb-1">
+                            {t(
+                              `الأقسام المفتوحة (${openCoreSections.length}/${CORE_APP_SECTIONS.length}):`,
+                              `Open Sections (${openCoreSections.length}/${CORE_APP_SECTIONS.length}):`
+                            )}
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {openCoreSections.map((sec) => (
+                              <span
+                                key={sec.id}
+                                className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-bold"
+                              >
+                                {sec.label}
+                              </span>
+                            ))}
+                          </div>
+                        </li>
+                      </>
+                    )}
                   </ul>
 
-                  {featuresList.length > 4 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedPlans((prev) => ({ ...prev, [plan.id]: !prev[plan.id] }))
-                      }
-                      className="mt-3 w-full text-center text-xs font-extrabold text-blue-600 hover:underline cursor-pointer"
-                    >
-                      {isExpanded
-                        ? t('عرض أقل ▲', 'Show Less ▲')
-                        : t(`عرض المزيد (${featuresList.length - 4}) ▼`, `Show More (${featuresList.length - 4}) ▼`)}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedPlans((prev) => ({ ...prev, [plan.id]: !prev[plan.id] }))
+                    }
+                    className="mt-3 w-full text-center text-xs font-extrabold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    {isExpanded
+                      ? t('عرض أقل ▲', 'Show Less ▲')
+                      : t('عرض المزيد ▼', 'Show More ▼')}
+                  </button>
                 </div>
 
-                <button
-                  onClick={() => openCheckout(plan)}
-                  className={`mt-6 w-full py-3 rounded-2xl font-extrabold text-sm transition cursor-pointer ${
-                    isCurrentPlan
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md'
-                      : plan.popular
-                      ? 'gradient-brand-rtl text-white shadow-md hover:opacity-95'
-                      : 'bg-slate-900 text-white hover:bg-slate-800'
-                  }`}
-                >
-                  {isCurrentPlan
-                    ? t('تجديد / تمديد الباقة الحالية', 'Renew Current Plan')
-                    : t('دفع واشتراك', 'Pay & Subscribe')}
-                </button>
+                {isLowerThanActive ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="mt-6 w-full py-3 rounded-2xl font-extrabold text-sm bg-slate-100 text-slate-400 cursor-not-allowed"
+                  >
+                    {t('مشمولة ضمن باقتك الحالية', 'Included in Higher Plan')}
+                  </button>
+                ) : isExactCycleMatch ? (
+                  <button
+                    type="button"
+                    onClick={() => openCheckout(plan, 'renew', billingAnnual)}
+                    className="mt-6 w-full py-3 rounded-2xl font-extrabold text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition cursor-pointer"
+                  >
+                    {t('تجديد الباقة الحالية', 'Renew Current Plan')}
+                  </button>
+                ) : hasPaidOrTrialActive ? (
+                  <button
+                    type="button"
+                    onClick={() => openCheckout(plan, 'upgrade', billingAnnual)}
+                    className={`mt-6 w-full py-3 rounded-2xl font-extrabold text-sm transition cursor-pointer ${
+                      plan.popular
+                        ? 'gradient-brand-rtl text-white shadow-md hover:opacity-95'
+                        : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
+                    }`}
+                  >
+                    {sub.status === 'active' && remainingCreditUsd > 0
+                      ? t(`ادفع الفرق (${formatPlanPrice(upgradeDiffUsd)})`, `Pay Diff (${formatPlanPrice(upgradeDiffUsd)})`)
+                      : t('ادفع الفرق', 'Pay Difference & Upgrade')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openCheckout(plan, 'subscribe', billingAnnual)}
+                    className={`mt-6 w-full py-3 rounded-2xl font-extrabold text-sm transition cursor-pointer ${
+                      plan.popular
+                        ? 'gradient-brand-rtl text-white shadow-md hover:opacity-95'
+                        : 'bg-slate-900 text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    {t('دفع واشتراك', 'Pay & Subscribe')}
+                  </button>
+                )}
               </div>
             );
           })}
@@ -1284,36 +1514,86 @@ export function SubscriptionPage({ onSelectTab }) {
             </button>
           </div>
         ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="rounded-2xl bg-slate-50 border border-slate-100 p-3.5">
-              <div className="text-slate-500 font-bold">{t('الباقة الحالية', 'Current Plan')}</div>
-              <div className="text-sm font-black text-slate-900 mt-1">{currentPlanLabel}</div>
+          <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-l from-slate-50/70 via-white to-blue-50/40 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <h3 className="text-lg font-black text-slate-900">{currentPlanLabel}</h3>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black">
+                  {sub.status === 'trial' ? t('تجريبي نشط', 'Active Trial') : t('نشط', 'Active')}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openCheckout(
+                      activePlanObj || plans[0],
+                      sub.status === 'trial' ? 'subscribe' : 'renew',
+                      sub.billingCycle === 'annual'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-black cursor-pointer shadow-2xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
+                  {t('تجديد', 'Renew')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUpgradeModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-black cursor-pointer shadow-sm"
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  {t('ترقية الخطة', 'Upgrade Plan')}
+                </button>
+              </div>
             </div>
-            <div className="rounded-2xl bg-slate-50 border border-slate-100 p-3.5">
-              <div className="text-slate-500 font-bold">{t('نظام الاشتراك', 'Billing Cycle')}</div>
-              <div className="text-sm font-black text-blue-700 mt-1">{currentCycleLabel}</div>
-            </div>
-            <div className="rounded-2xl bg-slate-50 border border-slate-100 p-3.5">
-              <div className="text-slate-500 font-bold flex items-center gap-1">
+
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200/80 font-bold text-slate-700">
                 <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                {t('بداية / نهاية الاشتراك', 'Start / End Date')}
-              </div>
-              <div className="text-xs font-mono font-black text-slate-900 mt-1">
-                {sub.startDate || '—'} ← {effectiveSubEnd || '—'}
-              </div>
-              {sub.status === 'trial' && (
-                <div className="text-[11px] font-black text-amber-700 mt-0.5">
-                  {t(`متبقي ${trialDaysLeft} يوم من ${trialLabels.periodNounAr}`, `${trialDaysLeft} trial days remaining (${trialLabels.days}d total)`)}
-                </div>
-              )}
+                <strong>{t('تاريخ البدء:', 'Start:')}</strong> {sub.startDate || '—'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200/80 font-bold text-slate-700">
+                <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                <strong>{t('تاريخ الانتهاء:', 'End:')}</strong> {effectiveSubEnd || '—'}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-black ${
+                  trialDaysLeft <= 7
+                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                    : 'bg-blue-50 border-blue-200 text-blue-800'
+                }`}
+              >
+                <Hourglass className="w-3.5 h-3.5" />
+                <strong>{t('الأيام المتبقية:', 'Days Left:')}</strong> {trialDaysLeft}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200/80 font-bold text-slate-700">
+                <Wallet className="w-3.5 h-3.5 text-indigo-600" />
+                <strong>{t('السعر:', 'Price:')}</strong> {formatPlanPrice(currentPlanCyclePriceUsd)}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200/80 font-bold text-slate-700">
+                <CreditCard className="w-3.5 h-3.5 text-slate-500" />
+                <strong>{t('دفع عن طريق:', 'Method:')}</strong> {latestApprovedReq?.paymentMethod || 'offline'}
+              </span>
             </div>
-            <div className="rounded-2xl bg-slate-50 border border-slate-100 p-3.5">
-              <div className="text-slate-500 font-bold">{t('حدود الباقة', 'Plan Quotas')}</div>
-              <div className="text-xs font-black text-slate-800 mt-1 flex flex-wrap gap-2">
-                <span>{activePlanObj?.maxBranches ?? sub.maxBranches ?? 1} فروع</span>
-                <span>• {Number(activePlanObj?.maxUsers ?? sub.maxUsers ?? 1) === 0 ? 'غير محدود مستخدم' : `${activePlanObj?.maxUsers ?? sub.maxUsers ?? 1} مستخدم`}</span>
-                <span>• {activePlanObj?.maxPos ?? sub.maxPos ?? 1} كاشير</span>
-              </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-extrabold text-slate-700">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
+                {t('نقطة بيع وكاشير', 'POS & Cashier')} ({planAccess.maxPos} POS)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
+                {t('إدارة المخزون والأصناف', 'Inventory & Products')} ({planAccess.maxBranches} {t('فروع', 'branches')})
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
+                {Number(planAccess.maxUsers) === 0 ? t('مستخدمين غير محدود', 'Unlimited Users') : `${planAccess.maxUsers} ${t('مستخدمين', 'Users')}`}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
+                {t('مفعل ديسكتوب وموبايل', 'Desktop & Mobile Enabled')}
+              </span>
             </div>
           </div>
         )}
@@ -1339,7 +1619,7 @@ export function SubscriptionPage({ onSelectTab }) {
                   {t('الموديولات | الخدمات المضافة', 'Modules | Added Services')}
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-black">
-                  {enabledModuleDetails.length}
+                  {serviceRowsForTable.length}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -1357,33 +1637,83 @@ export function SubscriptionPage({ onSelectTab }) {
 
         {modulesOpen && (
           <div className="px-6 pb-6 pt-2 border-t border-slate-100 space-y-4">
-            {enabledModuleDetails.length === 0 ? (
-              <div className="text-xs text-slate-500 text-center py-4">
-                {t('لا توجد موديولات إضافية مفعّلة حالياً.', 'No add-on modules activated yet.')}
-              </div>
-            ) : (
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {enabledModuleDetails.map((m) => (
-                  <div
-                    key={m.id}
-                    className="rounded-2xl border border-emerald-200/70 bg-emerald-50/40 p-3.5 flex items-start justify-between gap-2.5"
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <span className="text-xl shrink-0">{m.icon}</span>
-                      <div>
-                        <div className="text-xs font-black text-slate-900">{m.nameAr}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">{m.desc}</div>
-                      </div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black shrink-0">
-                      {t('مفعّل', 'Active')}
-                    </span>
-                  </div>
-                ))}
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-start">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 font-black">
+                    <th className="py-2.5 px-3">{t('العنصر / الخدمة', 'Item / Service')}</th>
+                    <th className="py-2.5 px-3">{t('النوع', 'Type')}</th>
+                    <th className="py-2.5 px-3">{t('المصدر', 'Source')}</th>
+                    <th className="py-2.5 px-3 text-center">{t('الكمية', 'Qty')}</th>
+                    <th className="py-2.5 px-3">{t('تاريخ البدء', 'Start Date')}</th>
+                    <th className="py-2.5 px-3">{t('تاريخ الانتهاء', 'End Date')}</th>
+                    <th className="py-2.5 px-3 text-center">{t('الحالة', 'Status')}</th>
+                    <th className="py-2.5 px-3">{t('المرجع / الدفع', 'Reference')}</th>
+                    <th className="py-2.5 px-3 text-center">{t('خيار', 'Action')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(showAllModulesRows ? serviceRowsForTable : serviceRowsForTable.slice(0, 5)).map((row) => (
+                    <tr key={row.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-2 font-black text-slate-900">
+                          <span>{row.icon}</span>
+                          <span>{row.title}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-500">{row.subtitle}</div>
+                      </td>
+                      <td className="py-3 px-3 font-bold text-slate-700">{row.type}</td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            row.source === 'تجربة' || row.source === 'Trial'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-blue-50 text-blue-700'
+                          }`}
+                        >
+                          {row.source}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono font-black">{row.qty}</td>
+                      <td className="py-3 px-3 font-mono text-slate-600">{row.startDate}</td>
+                      <td className="py-3 px-3 font-mono text-slate-600">{row.endDate}</td>
+                      <td className="py-3 px-3 text-center">
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black">
+                          {row.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 font-bold">{row.ref}</td>
+                      <td className="py-3 px-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setInspectModuleModal(row)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-[11px] font-black cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          {t('فحص', 'Inspect')}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {serviceRowsForTable.length > 5 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAllModulesRows((p) => !p)}
+                  className="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-black text-slate-700 cursor-pointer"
+                >
+                  {showAllModulesRows
+                    ? t('عرض أقل ▲', 'Show Less ▲')
+                    : t(`عرض المزيد (${serviceRowsForTable.length - 5}) ▼`, `Show More (${serviceRowsForTable.length - 5}) ▼`)}
+                </button>
               </div>
             )}
 
-            {onSelectTab && (
+            {onSelectTab && planAccess.isGroupAllowed('apps') && (
               <div className="flex justify-end">
                 <button
                   type="button"
@@ -1527,6 +1857,14 @@ export function SubscriptionPage({ onSelectTab }) {
                                 {req.paymentNote}
                               </span>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setInspectSubModal(req)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-[10px] font-black cursor-pointer"
+                            >
+                              <Eye className="w-3 h-3" />
+                              {t('فحص', 'Inspect')}
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1685,6 +2023,164 @@ export function SubscriptionPage({ onSelectTab }) {
                 {t('اختيار الباقة الآن', 'Choose Plan Now')}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cash Cloud #pp-upgrade-modal: ترقية الخطة — دفع الفرق */}
+      {upgradeModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setUpgradeModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">
+                  <ArrowUpRight className="w-5 h-5 text-blue-600" />
+                  {t('ترقية الخطة — دفع الفرق', 'Upgrade Plan — Pay Difference')}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {t(
+                    'اختر خطة أعلى. تدفع فرق السعر (بعد احتساب رصيد الأيام المتبقية). عند الدفع تُفعَّل الخطة الجديدة فورًا وتتوقف القديمة.',
+                    'Choose a higher plan and pay only the difference after remaining-days credit.'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUpgradeModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {plans.flatMap((p) => [
+                { plan: p, annual: false },
+                { plan: p, annual: true },
+              ])
+                .filter(({ plan, annual }) => {
+                  const isSame = sub.status === 'active' && sub.planId === plan.id && (sub.billingCycle === 'annual') === annual;
+                  const targetUsd = annual ? Number(plan.annualUsd || 0) : Number(plan.monthlyUsd || 0);
+                  if (isSame) return false;
+                  if (sub.status === 'active' && targetUsd <= currentPlanCyclePriceUsd && !annual) return false;
+                  return true;
+                })
+                .map(({ plan, annual }) => {
+                  const targetUsd = annual ? Number(plan.annualUsd || 0) : Number(plan.monthlyUsd || 0);
+                  const credit = Math.min(targetUsd, remainingCreditUsd);
+                  const diffUsd = Math.max(0, Math.round((targetUsd - credit) * 100) / 100);
+                  return (
+                    <div
+                      key={`${plan.id}-${annual ? 'yr' : 'mo'}`}
+                      className="rounded-2xl border border-slate-200 hover:border-blue-400 bg-slate-50/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
+                    >
+                      <div className="space-y-1">
+                        <div className="font-black text-sm text-slate-900">
+                          {plan.nameAr} — {annual ? t('سنوي', 'Annually') : t('شهري', 'Monthly')}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 font-bold">
+                          <span>
+                            {t('رصيد الأيام المتبقية:', 'Remaining Credit:')}{' '}
+                            <strong className="text-emerald-700">{formatPlanPrice(credit)}</strong>
+                          </span>
+                          <span>
+                            {t('المبلغ المستحق (الفرق):', 'Amount Due (Diff):')}{' '}
+                            <strong className="text-blue-700">{formatPlanPrice(diffUsd)}</strong>
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-bold">
+                          {t('ترقية الخطة:', 'Upgrade:')} {formatPlanPrice(currentPlanCyclePriceUsd)} ← {formatPlanPrice(targetUsd)} · {trialDaysLeft} {t('يوم متبقي', 'days left')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openCheckout(plan, 'upgrade', annual)}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shrink-0 cursor-pointer shadow-xs"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        {t('ادفع الفرق', 'Pay Difference')}
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inspect Service / Module Row Modal */}
+      {inspectModuleModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+          onClick={() => setInspectModuleModal(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+                <span>{inspectModuleModal.icon}</span>
+                <span>{inspectModuleModal.title}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInspectModuleModal(null)}
+                className="p-1.5 rounded-lg bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-slate-600 leading-relaxed">{inspectModuleModal.desc}</p>
+            <div className="grid grid-cols-2 gap-2 bg-slate-50 rounded-2xl p-3 border border-slate-100">
+              <div><span className="text-slate-400 block">{t('النوع:', 'Type:')}</span><span className="font-black">{inspectModuleModal.type}</span></div>
+              <div><span className="text-slate-400 block">{t('المصدر:', 'Source:')}</span><span className="font-black text-blue-700">{inspectModuleModal.source}</span></div>
+              <div><span className="text-slate-400 block">{t('تاريخ البدء:', 'Start:')}</span><span className="font-mono font-bold">{inspectModuleModal.startDate}</span></div>
+              <div><span className="text-slate-400 block">{t('تاريخ الانتهاء:', 'End:')}</span><span className="font-mono font-bold">{inspectModuleModal.endDate}</span></div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inspect Subscription History Row Modal */}
+      {inspectSubModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+          onClick={() => setInspectSubModal(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-sm text-slate-900">
+                {t('تفاصيل الاشتراك:', 'Subscription Details:')} {inspectSubModal.approvedPlanName || inspectSubModal.requestedPlanName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInspectSubModal(null)}
+                className="p-1.5 rounded-lg bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 bg-slate-50 rounded-2xl p-3 border border-slate-100">
+              <div><span className="text-slate-400 block">{t('رقم العملية:', 'Transaction ID:')}</span><span className="font-mono font-bold">{inspectSubModal.id}</span></div>
+              <div><span className="text-slate-400 block">{t('الدورة والمبلغ:', 'Cycle & Amount:')}</span><span className="font-black text-blue-700">{inspectSubModal.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')} — {formatPlanPrice(inspectSubModal.amountUsd)}</span></div>
+              <div><span className="text-slate-400 block">{t('التاريخ:', 'Date:')}</span><span className="font-mono font-bold">{inspectSubModal.date}</span></div>
+              <div><span className="text-slate-400 block">{t('الوسيلة:', 'Method:')}</span><span className="font-bold">{inspectSubModal.paymentMethod}</span></div>
+            </div>
+            {inspectSubModal.paymentNote && (
+              <div className="rounded-xl bg-blue-50/60 border border-blue-100 p-2.5 text-slate-700 font-bold">
+                {inspectSubModal.paymentNote}
+              </div>
+            )}
           </div>
         </div>
       )}
