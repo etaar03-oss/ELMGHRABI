@@ -24,19 +24,35 @@ export function ShiftManagementPage() {
     expenses,
     staffMembers,
     user,
+    isSuperAdmin,
+    isCompanyAdmin,
     settings,
     formatMoney,
     showToast,
     t,
   } = useApp();
 
+  const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
   const shifts = addonData?.pos_shifts || [];
-  const openShift = shifts.find((s) => s.status === 'open') || null;
+  const isOwnShift = (sh) => {
+    if (!sh || !user) return false;
+    if (sh.cashierUid && user.uid && sh.cashierUid === user.uid) return true;
+    const myIds = [user.displayName, user.username, user.email]
+      .filter(Boolean)
+      .map((v) => String(v).trim().toLowerCase());
+    return myIds.includes(String(sh.cashierName || '').trim().toLowerCase());
+  };
+  const openShift = useMemo(() => {
+    if (isManagerView) {
+      return shifts.find((s) => s.status === 'open' && isOwnShift(s)) || shifts.find((s) => s.status === 'open') || null;
+    }
+    return shifts.find((s) => s.status === 'open' && isOwnShift(s)) || null;
+  }, [shifts, isManagerView, user]);
 
   // Open Shift Modal
   const [showOpenModal, setShowOpenModal] = useState(false);
   const [openForm, setOpenForm] = useState({
-    cashierName: user?.displayName || user?.email || 'المدير',
+    cashierName: user?.displayName || user?.username || user?.email || 'الكاشير',
     shiftType: 'الشيفت الصباحي',
     branch: settings?.branchName || 'الفرع الرئيسي (BL0001)',
     openingCash: '0',
@@ -70,19 +86,37 @@ export function ShiftManagementPage() {
         expectedCash: 0,
       };
     }
-    const startIso = sh.openedAt || `${sh.date}T00:00:00`;
+    const startIso = sh.openedAt || `${sh.date}T00:00:00.000Z`;
     const endIso = sh.closedAt || new Date().toISOString();
-    const startDate = startIso.slice(0, 10);
-    const endDate = endIso.slice(0, 10);
+
+    const matchesCashier = (rec) => {
+      if (sh.cashierUid && rec.cashierUid) return rec.cashierUid === sh.cashierUid;
+      if (sh.cashierName && rec.cashierName) {
+        return String(rec.cashierName).trim().toLowerCase() === String(sh.cashierName).trim().toLowerCase();
+      }
+      return isManagerView;
+    };
 
     const shiftInvoices = invoices.filter((inv) => {
       if (inv.status === 'returned' || inv.status === 'quotation') return false;
-      const d = (inv.date || '').slice(0, 10);
-      return d >= startDate && d <= endDate;
+      if (inv.shiftId) return inv.shiftId === sh.id;
+      if (inv.createdAt && sh.openedAt) {
+        if (inv.createdAt < startIso || inv.createdAt > endIso) return false;
+      } else {
+        const d = (inv.date || '').slice(0, 10);
+        if (d < startIso.slice(0, 10) || d > endIso.slice(0, 10)) return false;
+      }
+      return matchesCashier(inv);
     });
     const shiftExpenses = expenses.filter((ex) => {
-      const d = (ex.date || '').slice(0, 10);
-      return d >= startDate && d <= endDate;
+      if (ex.shiftId) return ex.shiftId === sh.id;
+      if (ex.createdAt && sh.openedAt) {
+        if (ex.createdAt < startIso || ex.createdAt > endIso) return false;
+      } else {
+        const d = (ex.date || '').slice(0, 10);
+        if (d < startIso.slice(0, 10) || d > endIso.slice(0, 10)) return false;
+      }
+      return matchesCashier(ex);
     });
 
     const cashSales = shiftInvoices
@@ -117,6 +151,15 @@ export function ShiftManagementPage() {
   const handleOpenShift = async (e) => {
     e.preventDefault();
     const now = new Date();
+    const targetName = isManagerView
+      ? openForm.cashierName || user?.displayName || user?.username || 'الكاشير'
+      : user?.displayName || user?.username || user?.email || 'الكاشير';
+    const matchedStaff = (staffMembers || []).find(
+      (st) =>
+        String(st.name || st.username || st.email || '').trim().toLowerCase() ===
+        String(targetName).trim().toLowerCase()
+    );
+    const targetUid = isManagerView ? matchedStaff?.uid || user?.uid || '' : user?.uid || '';
     const payload = {
       id: `sh-${Date.now()}`,
       shiftNo: `SH-${String(shifts.length + 101)}`,
@@ -126,7 +169,8 @@ export function ShiftManagementPage() {
       closedAt: '',
       closedTimeLabel: '',
       status: 'open',
-      cashierName: openForm.cashierName || user?.displayName || 'الكاشير',
+      cashierUid: targetUid,
+      cashierName: targetName,
       shiftType: openForm.shiftType,
       branch: openForm.branch,
       openingCash: Number(openForm.openingCash || 0),
@@ -182,10 +226,10 @@ export function ShiftManagementPage() {
       <div class="r"><span>التاريخ:</span><b>${sh.date}</b></div>
       <div class="r"><span>وقت الفتح / الإغلاق:</span><b>${sh.openedTimeLabel || '—'} / ${sh.closedTimeLabel || 'مفتوح'}</b></div>
       <div class="r"><span>العهدة الافتتاحية بالدرج:</span><b>${formatMoney(sh.openingCash)}</b></div>
-      <div class="r"><span>مبيعات نقدي (كاش):</span><b style="color:#047857">${formatMoney(m.cashSales)}</b></div>
+      <div className="r"><span>مبيعات نقدي (كاش):</span><b style="color:#047857">${formatMoney(m.cashSales)}</b></div>
       <div class="r"><span>مبيعات شبكة / بطاقة / تحويل:</span><b style="color:#1d4ed8">${formatMoney(m.cardSales)}</b></div>
-      <div class="r"><span>مبيعات آجل (مستحق):</span><b style="color:#b45309">${formatMoney(m.creditSales)}</b></div>
-      <div class="r"><span>إجمالي المبيعات:</span><b>${formatMoney(m.totalSales)}</b></div>
+      ${isManagerView ? `<div class="r"><span>مبيعات آجل (مستحق):</span><b style="color:#b45309">${formatMoney(m.creditSales)}</b></div>` : ''}
+      <div class="r"><span>إجمالي المبيعات:</span><b>${formatMoney(isManagerView ? m.totalSales : Number(m.cashSales || 0) + Number(m.cardSales || 0))}</b></div>
       <div class="r"><span>المصروفات خلال الشيفت:</span><b style="color:#be123c">-${formatMoney(m.totalExpenses)}</b></div>
       <div class="tot"><div class="r" style="border:0"><span>المتوقع بالدرج:</span><span>${formatMoney(m.expectedCash)}</span></div>
       ${sh.status === 'closed' ? `<div class="r" style="border:0"><span>الفعلي عند الجرد:</span><span>${formatMoney(sh.actualCash)}</span></div>
@@ -196,13 +240,17 @@ export function ShiftManagementPage() {
   };
 
   const filteredShifts = useMemo(() => {
+    if (!isManagerView) {
+      // Regular employees only see & reconcile their own currently open shift — zero previous shifts
+      return shifts.filter((s) => s.status === 'open' && isOwnShift(s));
+    }
     return shifts.filter((s) => {
       if (dateFrom && (s.date || '') < dateFrom) return false;
       if (dateTo && (s.date || '') > dateTo) return false;
       if (statusFilter !== 'all' && s.status !== statusFilter) return false;
       return true;
     });
-  }, [shifts, dateFrom, dateTo, statusFilter]);
+  }, [shifts, dateFrom, dateTo, statusFilter, isManagerView, user]);
 
   return (
     <div className="space-y-4 pb-8">
@@ -217,7 +265,9 @@ export function ShiftManagementPage() {
               {t('إدارة وتقرير حركة الشيفتات ومناوبات الكاشير', 'Shift Management & Z-Report Audit')}
             </h1>
             <p className="text-[11px] text-slate-500 font-bold">
-              {t('فتح وإغلاق وجرد كل شيفت ومراجعة المبيعات النقدية والشبكة والآجل والعجز أو الزيادة بالدرج', 'Open, close & audit every cashier shift with live variance tracking')}
+              {isManagerView
+                ? t('فتح وإغلاق وجرد كل شيفت ومراجعة المبيعات النقدية والشبكة والآجل والعجز أو الزيادة بالدرج', 'Open, close & audit every cashier shift with live variance tracking')
+                : t('متابعة وجرد الشيفت الخاص بك فقط (معزول تماماً عن أي شيفت سابق أو مبيعات آجل)', 'Reconcile your own active shift only (isolated from previous shifts and credit sales)')}
             </p>
           </div>
         </div>
@@ -226,9 +276,27 @@ export function ShiftManagementPage() {
           <ExcelToolbar
             compact
             filename={`ELMGHRABI-Shifts-${new Date().toISOString().slice(0, 10)}.xlsx`}
-            headers={['رقم الشيفت', 'التاريخ', 'الموظف', 'نوع الشيفت', 'الحالة', 'العهدة الافتتاحية', 'نقدي', 'بطاقة/شبكة', 'آجل', 'المصروفات', 'المتوقع بالدرج', 'الفعلي', 'العجز/الزيادة']}
+            headers={
+              isManagerView
+                ? ['رقم الشيفت', 'التاريخ', 'الموظف', 'نوع الشيفت', 'الحالة', 'العهدة الافتتاحية', 'نقدي', 'بطاقة/شبكة', 'آجل', 'المصروفات', 'المتوقع بالدرج', 'الفعلي', 'العجز/الزيادة']
+                : ['رقم الشيفت', 'التاريخ', 'الموظف', 'نوع الشيفت', 'الحالة', 'العهدة الافتتاحية', 'نقدي', 'بطاقة/شبكة', 'المصروفات', 'المتوقع بالدرج']
+            }
             rows={filteredShifts.map((s) => {
               const m = s.status === 'open' ? computeShiftMetrics(s) : s;
+              if (!isManagerView) {
+                return [
+                  s.shiftNo,
+                  s.date,
+                  s.cashierName,
+                  s.shiftType,
+                  'مفتوح',
+                  s.openingCash || 0,
+                  m.cashSales || 0,
+                  m.cardSales || 0,
+                  m.totalExpenses || 0,
+                  m.expectedCash || 0,
+                ];
+              }
               return [
                 s.shiftNo,
                 s.date,
@@ -287,7 +355,7 @@ export function ShiftManagementPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+          <div className={`grid grid-cols-2 sm:grid-cols-3 ${isManagerView ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3 text-xs`}>
             <div className="p-3 rounded-xl bg-white/10">
               <div className="text-white/70">{t('العهدة الافتتاحية', 'Opening Cash')}</div>
               <div className="text-base font-black mt-1">{formatMoney(openShift.openingCash)}</div>
@@ -300,10 +368,12 @@ export function ShiftManagementPage() {
               <div className="text-sky-200">{t('بطاقة / شبكة / تحويل', 'Card / Transfer')}</div>
               <div className="text-base font-black text-sky-300 mt-1">{formatMoney(activeMetrics.cardSales)}</div>
             </div>
-            <div className="p-3 rounded-xl bg-white/10">
-              <div className="text-amber-200">{t('مبيعات آجل', 'Credit Sales')}</div>
-              <div className="text-base font-black text-amber-300 mt-1">{formatMoney(activeMetrics.creditSales)}</div>
-            </div>
+            {isManagerView && (
+              <div className="p-3 rounded-xl bg-white/10">
+                <div className="text-amber-200">{t('مبيعات آجل', 'Credit Sales')}</div>
+                <div className="text-base font-black text-amber-300 mt-1">{formatMoney(activeMetrics.creditSales)}</div>
+              </div>
+            )}
             <div className="p-3 rounded-xl bg-white/10">
               <div className="text-rose-200">{t('المصروفات', 'Expenses')}</div>
               <div className="text-base font-black text-rose-300 mt-1">-{formatMoney(activeMetrics.totalExpenses)}</div>
@@ -320,17 +390,22 @@ export function ShiftManagementPage() {
       <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-black text-base text-slate-900">
-            {t('سجل وحركة جميع الشيفتات للمراجعة', 'All Shifts Audit History')} ({filteredShifts.length})
+            {isManagerView
+              ? t('سجل وحركة جميع الشيفتات للمراجعة', 'All Shifts Audit History')
+              : t('الشيفت الحالي الخاص بك فقط', 'Your Active Shift Only')}{' '}
+            ({filteredShifts.length})
           </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
-            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold">
-              <option value="all">{t('الحالة: الكل', 'All')}</option>
-              <option value="open">{t('مفتوح', 'Open')}</option>
-              <option value="closed">{t('مغلق', 'Closed')}</option>
-            </select>
-          </div>
+          {isManagerView && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+              <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold">
+                <option value="all">{t('الحالة: الكل', 'All')}</option>
+                <option value="open">{t('مفتوح', 'Open')}</option>
+                <option value="closed">{t('مغلق', 'Closed')}</option>
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -343,18 +418,20 @@ export function ShiftManagementPage() {
                 <th className="px-2.5 py-3 text-end">{t('العهدة', 'Opening')}</th>
                 <th className="px-2.5 py-3 text-end">{t('نقدي', 'Cash')}</th>
                 <th className="px-2.5 py-3 text-end">{t('شبكة', 'Card')}</th>
-                <th className="px-2.5 py-3 text-end">{t('آجل', 'Credit')}</th>
+                {isManagerView && <th className="px-2.5 py-3 text-end">{t('آجل', 'Credit')}</th>}
                 <th className="px-2.5 py-3 text-end">{t('المتوقع', 'Expected')}</th>
-                <th className="px-2.5 py-3 text-end">{t('الفعلي', 'Actual')}</th>
-                <th className="px-2.5 py-3 text-center">{t('العجز / الزيادة', 'Variance')}</th>
+                {isManagerView && <th className="px-2.5 py-3 text-end">{t('الفعلي', 'Actual')}</th>}
+                <th className="px-2.5 py-3 text-center">{isManagerView ? t('العجز / الزيادة', 'Variance') : t('الحالة', 'Status')}</th>
                 <th className="px-2.5 py-3 text-center">{t('مراجعة', 'Audit')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredShifts.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="p-8 text-center text-slate-400 font-bold">
-                    {t('لا توجد شيفتات مسجلة بعد — اضغط (فتح شيفت جديد) لبدء متابعة وجرد الورديات', 'No shifts recorded yet — click Open New Shift')}
+                  <td colSpan={isManagerView ? 11 : 9} className="p-8 text-center text-slate-400 font-bold">
+                    {isManagerView
+                      ? t('لا توجد شيفتات مسجلة بعد — اضغط (فتح شيفت جديد) لبدء متابعة وجرد الورديات', 'No shifts recorded yet — click Open New Shift')
+                      : t('لا يوجد شيفت مفتوح لك حالياً — اضغط (فتح شيفت جديد) لبدء ورديتك', 'No open shift for you yet — click Open New Shift')}
                   </td>
                 </tr>
               ) : (
@@ -375,9 +452,9 @@ export function ShiftManagementPage() {
                       <td className="px-2.5 py-2.5 text-end font-bold">{formatMoney(s.openingCash)}</td>
                       <td className="px-2.5 py-2.5 text-end font-bold text-emerald-700">{formatMoney(m.cashSales)}</td>
                       <td className="px-2.5 py-2.5 text-end font-bold text-blue-700">{formatMoney(m.cardSales)}</td>
-                      <td className="px-2.5 py-2.5 text-end font-bold text-amber-700">{formatMoney(m.creditSales)}</td>
+                      {isManagerView && <td className="px-2.5 py-2.5 text-end font-bold text-amber-700">{formatMoney(m.creditSales)}</td>}
                       <td className="px-2.5 py-2.5 text-end font-black">{formatMoney(m.expectedCash)}</td>
-                      <td className="px-2.5 py-2.5 text-end font-black">{s.status === 'closed' ? formatMoney(s.actualCash) : '—'}</td>
+                      {isManagerView && <td className="px-2.5 py-2.5 text-end font-black">{s.status === 'closed' ? formatMoney(s.actualCash) : '—'}</td>}
                       <td className="px-2.5 py-2.5 text-center">
                         {s.status === 'open' ? (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-extrabold text-[10px]">{t('مفتوح الآن', 'Open')}</span>
@@ -418,10 +495,20 @@ export function ShiftManagementPage() {
             </div>
             <div>
               <label className="block font-bold text-slate-600 mb-1">{t('الكاشير / الموظف المسؤول', 'Cashier / Staff')}</label>
-              <input required list="shift-staff-list" value={openForm.cashierName} onChange={(e) => setOpenForm((p) => ({ ...p, cashierName: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
-              <datalist id="shift-staff-list">
-                {(staffMembers || []).map((st) => <option key={st.id} value={st.name || st.email} />)}
-              </datalist>
+              {isManagerView ? (
+                <>
+                  <input required list="shift-staff-list" value={openForm.cashierName} onChange={(e) => setOpenForm((p) => ({ ...p, cashierName: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+                  <datalist id="shift-staff-list">
+                    {(staffMembers || []).map((st) => <option key={st.id} value={st.name || st.email} />)}
+                  </datalist>
+                </>
+              ) : (
+                <input
+                  readOnly
+                  value={user?.displayName || user?.username || user?.email || 'الكاشير'}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-black text-slate-800"
+                />
+              )}
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
@@ -487,6 +574,9 @@ export function ShiftManagementPage() {
       {/* DETAILED SHIFT REVIEW MODAL (Z-Report + Invoices inside Shift) */}
       {inspectShift && (() => {
         const m = computeShiftMetrics(inspectShift);
+        const visibleInvoices = isManagerView
+          ? m.shiftInvoices
+          : m.shiftInvoices.filter((inv) => inv.paymentMethod !== 'آجل');
         return (
           <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
             <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 text-xs my-auto max-h-[90vh] overflow-y-auto">
@@ -507,15 +597,15 @@ export function ShiftManagementPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className={`grid grid-cols-2 ${isManagerView ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2.5`}>
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div className="text-emerald-700 font-bold">{t('نقدي', 'Cash')}</div><div className="text-sm font-black text-emerald-800">{formatMoney(m.cashSales)}</div></div>
                 <div className="p-3 rounded-xl bg-blue-50 border border-blue-200"><div className="text-blue-700 font-bold">{t('شبكة/بطاقة', 'Card')}</div><div className="text-sm font-black text-blue-800">{formatMoney(m.cardSales)}</div></div>
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200"><div className="text-amber-700 font-bold">{t('آجل', 'Credit')}</div><div className="text-sm font-black text-amber-800">{formatMoney(m.creditSales)}</div></div>
+                {isManagerView && <div className="p-3 rounded-xl bg-amber-50 border border-amber-200"><div className="text-amber-700 font-bold">{t('آجل', 'Credit')}</div><div className="text-sm font-black text-amber-800">{formatMoney(m.creditSales)}</div></div>}
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200"><div className="text-rose-700 font-bold">{t('مصروفات', 'Expenses')}</div><div className="text-sm font-black text-rose-800">{formatMoney(m.totalExpenses)}</div></div>
               </div>
 
               <div>
-                <h4 className="font-black text-slate-800 mb-2">{t('فواتير هذا الشيفت', 'Invoices During Shift')} ({m.shiftInvoices.length})</h4>
+                <h4 className="font-black text-slate-800 mb-2">{t('فواتير هذا الشيفت', 'Invoices During Shift')} ({visibleInvoices.length})</h4>
                 <div className="border border-slate-200 rounded-xl overflow-hidden max-h-60 overflow-y-auto">
                   <table className="w-full text-xs">
                     <thead className="bg-slate-50 text-slate-600 sticky top-0">
@@ -528,10 +618,10 @@ export function ShiftManagementPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {m.shiftInvoices.length === 0 ? (
+                      {visibleInvoices.length === 0 ? (
                         <tr><td colSpan={5} className="p-5 text-center text-slate-400 font-bold">{t('لا توجد فواتير مسجلة في هذا الشيفت', 'No invoices in this shift')}</td></tr>
                       ) : (
-                        m.shiftInvoices.map((inv) => (
+                        visibleInvoices.map((inv) => (
                           <tr key={inv.id}>
                             <td className="px-3 py-2 font-mono font-bold text-blue-700">{inv.invoiceNumber}</td>
                             <td className="px-3 py-2 font-bold">{inv.customerName}</td>

@@ -937,8 +937,10 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               </button>
             )}
 
-            {/* How to Start? Video Tutorials Widget (كيف أبدأ؟) */}
-            <HowToStartWidget onSelectTab={onSelectTab} />
+            {/* How to Start? Video Tutorials Widget (كيف أبدأ؟) — Managers & Super Admin Only */}
+            {(isSuperAdmin || isCompanyAdmin) && (
+              <HowToStartWidget onSelectTab={onSelectTab} />
+            )}
 
             {/* DYNAMIC Repair Quick Button */}
             {checkTabAccess('pos-repair').allowed && (

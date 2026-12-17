@@ -1594,7 +1594,15 @@ export function AppProvider({ children }) {
 
   const createInvoice = async (invoiceData) => {
     const invNum = `ELM-${new Date().getFullYear()}-${String(invoices.length + 1001)}`;
-    const activeShift = (addonDataRef.current?.pos_shifts || []).find((s) => s.status === 'open');
+    const nowIso = new Date().toISOString();
+    const openShiftsList = (addonDataRef.current?.pos_shifts || []).filter((s) => s.status === 'open');
+    const activeShift =
+      openShiftsList.find(
+        (s) =>
+          (user?.uid && s.cashierUid === user.uid) ||
+          (user?.displayName && s.cashierName === user.displayName) ||
+          (user?.username && s.cashierName === user.username)
+      ) || openShiftsList[0];
     const resolvedBranch =
       invoiceData.branch ||
       invoiceData.branchName ||
@@ -1610,7 +1618,8 @@ export function AppProvider({ children }) {
       cashierUid: invoiceData.cashierUid || user?.uid || '',
       cashierName: invoiceData.cashierName || user?.displayName || user?.username || settings.ownerName || 'الكاشير',
       shiftId: invoiceData.shiftId || activeShift?.id || '',
-      date: invoiceData.date || new Date().toISOString().slice(0, 10),
+      createdAt: invoiceData.createdAt || nowIso,
+      date: invoiceData.date || nowIso.slice(0, 10),
     };
     await upsertItem('invoices', setInvoices, payload);
 
@@ -1667,7 +1676,15 @@ export function AppProvider({ children }) {
       return null;
     }
     const ref = `PUR-${new Date().getFullYear()}-${String(purchases.length + 201)}`;
-    const activeShift = (addonDataRef.current?.pos_shifts || []).find((s) => s.status === 'open');
+    const nowIso = new Date().toISOString();
+    const openShiftsList = (addonDataRef.current?.pos_shifts || []).filter((s) => s.status === 'open');
+    const activeShift =
+      openShiftsList.find(
+        (s) =>
+          (user?.uid && s.cashierUid === user.uid) ||
+          (user?.displayName && s.cashierName === user.displayName) ||
+          (user?.username && s.cashierName === user.username)
+      ) || openShiftsList[0];
     const resolvedBranch =
       purchaseData.branch ||
       (user && !user.isOwner && user.accessAllBranches === false ? user.allowedBranches?.[0] || user.branch : '') ||
@@ -1682,7 +1699,8 @@ export function AppProvider({ children }) {
       cashierName: purchaseData.cashierName || user?.displayName || user?.username || settings.ownerName || '',
       shiftId: purchaseData.shiftId || activeShift?.id || '',
       paidAmount: purchaseData.status === 'paid' ? purchaseData.total : 0,
-      date: purchaseData.date || new Date().toISOString().slice(0, 10),
+      createdAt: purchaseData.createdAt || nowIso,
+      date: purchaseData.date || nowIso.slice(0, 10),
     };
     await upsertItem('purchases', setPurchases, payload);
 
@@ -1709,7 +1727,15 @@ export function AppProvider({ children }) {
       denyNoPerm('إضافة مصروف');
       return null;
     }
-    const activeShift = (addonDataRef.current?.pos_shifts || []).find((s) => s.status === 'open');
+    const nowIso = new Date().toISOString();
+    const openShiftsList = (addonDataRef.current?.pos_shifts || []).filter((s) => s.status === 'open');
+    const activeShift =
+      openShiftsList.find(
+        (s) =>
+          (user?.uid && s.cashierUid === user.uid) ||
+          (user?.displayName && s.cashierName === user.displayName) ||
+          (user?.username && s.cashierName === user.username)
+      ) || openShiftsList[0];
     const resolvedBranch =
       expense.branch ||
       (user && !user.isOwner && user.accessAllBranches === false ? user.allowedBranches?.[0] || user.branch : '') ||
@@ -1721,7 +1747,8 @@ export function AppProvider({ children }) {
       cashierUid: expense.cashierUid || user?.uid || '',
       cashierName: expense.cashierName || user?.displayName || user?.username || settings.ownerName || '',
       shiftId: expense.shiftId || activeShift?.id || '',
-      date: expense.date || new Date().toISOString().slice(0, 10),
+      createdAt: expense.createdAt || nowIso,
+      date: expense.date || nowIso.slice(0, 10),
     });
     showToast(lang === 'ar' ? 'تم تسجيل المصروف بنجاح' : 'Expense recorded');
     return saved;

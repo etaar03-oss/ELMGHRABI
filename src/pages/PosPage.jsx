@@ -48,6 +48,8 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     saveAddonRecord,
     staffMembers,
     user,
+    isSuperAdmin,
+    isCompanyAdmin,
     createInvoice,
     getCustomerPortalUrl,
     saveContact,
@@ -86,9 +88,26 @@ export function PosPage({ onExitPos, subType = 'default' }) {
   // =========================================================================
   // SHIFT MOVEMENT & CASH INVENTORY ON POS START (حركة الشفت والنقدية بالجرد)
   // =========================================================================
+  const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
   const shifts = addonData?.pos_shifts || [];
-  const openShift = useMemo(() => shifts.find((s) => s.status === 'open') || null, [shifts]);
-  const lastClosedShift = useMemo(() => shifts.find((s) => s.status === 'closed') || null, [shifts]);
+  const isOwnShift = (sh) => {
+    if (!sh || !user) return false;
+    if (sh.cashierUid && user.uid && sh.cashierUid === user.uid) return true;
+    const myIds = [user.displayName, user.username, user.email]
+      .filter(Boolean)
+      .map((v) => String(v).trim().toLowerCase());
+    return myIds.includes(String(sh.cashierName || '').trim().toLowerCase());
+  };
+  const openShift = useMemo(() => {
+    if (isManagerView) {
+      return shifts.find((s) => s.status === 'open' && isOwnShift(s)) || shifts.find((s) => s.status === 'open') || null;
+    }
+    return shifts.find((s) => s.status === 'open' && isOwnShift(s)) || null;
+  }, [shifts, isManagerView, user]);
+  const lastClosedShift = useMemo(
+    () => (isManagerView ? shifts.find((s) => s.status === 'closed') || null : null),
+    [shifts, isManagerView]
+  );
   const [shiftPromptDismissed, setShiftPromptDismissed] = useState(false);
   const [forceOpenShiftModal, setForceOpenShiftModal] = useState(false);
 
@@ -145,19 +164,37 @@ export function PosPage({ onExitPos, subType = 'default' }) {
         expectedCash: 0,
       };
     }
-    const startIso = openShift.openedAt || `${openShift.date}T00:00:00`;
-    const startDate = startIso.slice(0, 10);
-    const todayDate = new Date().toISOString().slice(0, 10);
+    const startIso = openShift.openedAt || `${openShift.date}T00:00:00.000Z`;
+    const endIso = openShift.closedAt || new Date().toISOString();
+
+    const matchesCashier = (rec) => {
+      if (openShift.cashierUid && rec.cashierUid) return rec.cashierUid === openShift.cashierUid;
+      if (openShift.cashierName && rec.cashierName) {
+        return String(rec.cashierName).trim().toLowerCase() === String(openShift.cashierName).trim().toLowerCase();
+      }
+      return isManagerView;
+    };
 
     const shiftInvoices = invoices.filter((inv) => {
       if (inv.status === 'returned' || inv.status === 'quotation') return false;
-      if (inv.shiftId && inv.shiftId === openShift.id) return true;
-      const d = (inv.date || '').slice(0, 10);
-      return d >= startDate && d <= todayDate;
+      if (inv.shiftId) return inv.shiftId === openShift.id;
+      if (inv.createdAt && openShift.openedAt) {
+        if (inv.createdAt < startIso || inv.createdAt > endIso) return false;
+      } else {
+        const d = (inv.date || '').slice(0, 10);
+        if (d < startIso.slice(0, 10) || d > endIso.slice(0, 10)) return false;
+      }
+      return matchesCashier(inv);
     });
     const shiftExpenses = (expenses || []).filter((ex) => {
-      const d = (ex.date || '').slice(0, 10);
-      return d >= startDate && d <= todayDate;
+      if (ex.shiftId) return ex.shiftId === openShift.id;
+      if (ex.createdAt && openShift.openedAt) {
+        if (ex.createdAt < startIso || ex.createdAt > endIso) return false;
+      } else {
+        const d = (ex.date || '').slice(0, 10);
+        if (d < startIso.slice(0, 10) || d > endIso.slice(0, 10)) return false;
+      }
+      return matchesCashier(ex);
     });
 
     const cashSales = shiftInvoices
@@ -1366,7 +1403,9 @@ export function PosPage({ onExitPos, subType = 'default' }) {
               <div className="flex justify-between"><span>{t('عدد فواتير الشفت:', 'Shift Invoices:')}</span><b>{activeShiftMetrics.shiftInvoices.length}</b></div>
               <div className="flex justify-between"><span>{t('مبيعات نقدي (كاش):', 'Cash Sales:')}</span><b className="text-emerald-700">+{formatMoney(activeShiftMetrics.cashSales)}</b></div>
               <div className="flex justify-between"><span>{t('مبيعات بطاقة / تحويل:', 'Card / Bank Sales:')}</span><b className="text-blue-700">{formatMoney(activeShiftMetrics.cardSales)}</b></div>
-              <div className="flex justify-between"><span>{t('مبيعات آجل:', 'Credit Sales:')}</span><b className="text-amber-700">{formatMoney(activeShiftMetrics.creditSales)}</b></div>
+              {isManagerView && (
+                <div className="flex justify-between"><span>{t('مبيعات آجل:', 'Credit Sales:')}</span><b className="text-amber-700">{formatMoney(activeShiftMetrics.creditSales)}</b></div>
+              )}
               <div className="flex justify-between"><span>{t('مصروفات خلال الشفت:', 'Shift Expenses:')}</span><b className="text-rose-600">-{formatMoney(activeShiftMetrics.totalExpenses)}</b></div>
               <div className="flex justify-between border-t border-slate-200 pt-2 font-black text-sm">
                 <span>{t('النقدية المتوقعة بالدرج (الجرد):', 'Expected Drawer Cash:')}</span>
@@ -1459,10 +1498,15 @@ export function PosPage({ onExitPos, subType = 'default' }) {
                   {t('رسالة حركة الشفت والنقدية بالجرد', 'Shift Movement & Cash Opening Inventory')}
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {t(
-                    'راجع رصيد الصندوق واستلم العهدة الافتتاحية بالجرد قبل بدء عمليات الكاشير.',
-                    'Review last shift handover & count opening cash inventory before starting POS sales.'
-                  )}
+                  {isManagerView
+                    ? t(
+                        'راجع رصيد الصندوق واستلم العهدة الافتتاحية بالجرد قبل بدء عمليات الكاشير.',
+                        'Review last shift handover & count opening cash inventory before starting POS sales.'
+                      )
+                    : t(
+                        'سجل العهدة الافتتاحية بالدرج لجرد وبدء الشفت الخاص بك فقط.',
+                        'Enter your opening drawer cash inventory to start your personal shift.'
+                      )}
                 </p>
               </div>
               <button
@@ -1478,8 +1522,8 @@ export function PosPage({ onExitPos, subType = 'default' }) {
               </button>
             </div>
 
-            {/* Handover Summary from Last Closed Shift */}
-            {lastClosedShift && (
+            {/* Handover Summary from Last Closed Shift (Managers Only) */}
+            {isManagerView && lastClosedShift && (
               <div className="rounded-2xl bg-blue-50/70 border border-blue-200/80 p-3.5 space-y-2">
                 <div className="flex items-center justify-between font-black text-blue-900">
                   <span>{t('ملخص آخر شفت مغلق (استلام العهدة بالجرد):', 'Last Closed Shift Handover:')}</span>
