@@ -258,9 +258,10 @@ const PAGE_TITLES = {
   'addon-woocommerce': ['ربط متجر ووكومرس', 'WooCommerce Sync'],
 };
 
-function AppRouter({ initialTab = 'index', initialPublicPage = 'login' }) {
+function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePromo = false }) {
   const { user, authLoading, isSuperAdmin, accountLockState, logout, lang } = useApp();
   const [publicPage, setPublicPage] = useState(initialPublicPage);
+  const [showingPromo, setShowingPromo] = useState(forcePromo);
   const [activeTab, setActiveTab] = useState(initialTab);
   const [blockPopup, setBlockPopup] = useState({ open: false, pageName: '' });
 
@@ -281,15 +282,21 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login' }) {
   };
 
   useEffect(() => {
-    const key = !user ? publicPage : activeTab;
+    const key = showingPromo ? 'promo' : !user ? publicPage : activeTab;
     const entry = PAGE_TITLES[key];
-    const pageLabel = entry ? (lang === 'ar' ? entry[0] : entry[1]) : key;
+    const pageLabel = showingPromo
+      ? 'الصفحة الترويجية — المغــــــربي كلاود'
+      : entry
+      ? lang === 'ar'
+        ? entry[0]
+        : entry[1]
+      : key;
     const brandLabel = 'المغــــــربي كلاود';
-    document.title = `${pageLabel} - ${brandLabel}`;
+    document.title = showingPromo ? pageLabel : `${pageLabel} - ${brandLabel}`;
     if (!authLoading) {
       syncBrowserPageUrl(key, PAGE_TITLES);
     }
-  }, [user, authLoading, publicPage, activeTab, lang]);
+  }, [user, authLoading, publicPage, activeTab, lang, showingPromo]);
 
   // If account becomes locked while on POS or another page, immediately pull out of POS
   useEffect(() => {
@@ -299,10 +306,18 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login' }) {
   }, [user, accountLockState?.isLocked, accountLockState?.isExpired, activeTab]);
 
   const handleNavigate = (page, anchor) => {
+    if (page === 'promo') {
+      setShowingPromo(true);
+      setPublicPage('landing');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (page === 'dashboard' || page === 'index') {
+      setShowingPromo(false);
       setActiveTab('index');
       return;
     }
+    setShowingPromo(false);
     setPublicPage(page);
     if (anchor) {
       setTimeout(() => {
@@ -324,8 +339,14 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login' }) {
     );
   }
 
+  if (showingPromo) {
+    return <LandingPage onNavigate={handleNavigate} isLoggedIn={Boolean(user)} />;
+  }
+
   if (!user) {
-    if (publicPage === 'landing') return <LandingPage onNavigate={handleNavigate} />;
+    if (publicPage === 'landing' || publicPage === 'promo') {
+      return <LandingPage onNavigate={handleNavigate} isLoggedIn={false} />;
+    }
     if (publicPage === 'register') return <RegisterPage onNavigate={handleNavigate} />;
     if (publicPage === 'forgot') return <ForgotPasswordPage onNavigate={handleNavigate} />;
     return <LoginPage onNavigate={handleNavigate} />;
@@ -500,6 +521,7 @@ export default function App() {
       <AppRouter
         initialTab={INITIAL_CLEAN_ROUTE.initialTab}
         initialPublicPage={INITIAL_CLEAN_ROUTE.initialPublicPage}
+        forcePromo={INITIAL_CLEAN_ROUTE.mode === 'promo'}
       />
     </AppProvider>
   );

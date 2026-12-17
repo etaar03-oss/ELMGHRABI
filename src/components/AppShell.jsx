@@ -1237,6 +1237,16 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                   )}
                   <button
                     onClick={() => {
+                      setShowUserMenu(false);
+                      onNavigate('promo');
+                    }}
+                    className="w-full text-start px-3 py-2 rounded-xl font-bold text-blue-700 hover:bg-blue-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Globe className="w-4 h-4 text-blue-600" />
+                    {t('الصفحة الترويجية للنشر (Promo)', 'Social Promo Page')}
+                  </button>
+                  <button
+                    onClick={() => {
                       onSelectTab('settings');
                       setShowUserMenu(false);
                     }}

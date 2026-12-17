@@ -10,39 +10,99 @@ import {
   Layers,
   Clock,
   Headphones,
+  Share2,
+  Copy,
+  Check,
+  MessageCircle,
+  Wrench,
+  CalendarCheck2,
+  Users,
+  Printer,
+  Sparkles,
+  ArrowLeft,
+  Smartphone,
+  QrCode,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { CURRENCIES, SECTORS_DATA, FAQ_ITEMS } from '../data/seedData';
 import { useApp } from '../context/AppContext';
+import { buildCleanPromoUrl, getAppBasePath } from '../utils/cleanRoutes';
 
-export function LandingPage({ onNavigate }) {
-  const { lang, setLang, t, plans } = useApp();
+export function LandingPage({ onNavigate, isLoggedIn = false }) {
+  const { lang, setLang, t, plans, showToast } = useApp();
   const [sectorCat, setSectorCat] = useState('all');
   const [billingAnnual, setBillingAnnual] = useState(true);
   const [pricingCurrency, setPricingCurrency] = useState('EGP');
   const [openFaq, setOpenFaq] = useState(0);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedPost, setCopiedPost] = useState(false);
 
   const activeCurrency = CURRENCIES.find((c) => c.code === pricingCurrency) || CURRENCIES[0];
+  const promoUrl = buildCleanPromoUrl();
+  const heroPhotoSrc = `${getAppBasePath()}login-hero.jpg`;
+
+  const socialAdCopy =
+    `🚀 أدر مشروعك بالكامل من الجوال والكمبيوتر مع نظام المغــــــربي كلاود (ELMGHRABI)!\n\n` +
+    `✅ نقطة بيع وكاشير سريع (POS) + طباعة حرارية وباركود\n` +
+    `✅ متجر إلكتروني متكامل باسم متجرك + تتبع طلبات العملاء لحظياً\n` +
+    `✅ إدارة المخزون والفروع المتعددة + الجرد والنقل المخزني\n` +
+    `✅ إدارة الأقساط والشيكات + شؤون الموظفين والرواتب (HR)\n` +
+    `✅ قسم الصيانة والورش + الحجوزات والفنادق + الفاتورة الإلكترونية\n\n` +
+    `🎁 عرض خاص: احصل على شهر تجريبي مجاني كامل (30 يوم) ببيانات معزولة تماماً!\n` +
+    `👇 سجل وابدأ الآن:\n${promoUrl}\n\n` +
+    `📲 للتواصل والاستفسار عبر واتساب: 01124158545`;
 
   const filteredSectors =
     sectorCat === 'all' ? SECTORS_DATA : SECTORS_DATA.filter((s) => s.cat === sectorCat);
 
   const formatPlanPrice = (usd) => {
-    const converted = Math.round(usd * activeCurrency.rateFromUsd);
+    const converted = Math.round(Number(usd || 0) * activeCurrency.rateFromUsd);
     return `${converted.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')} ${activeCurrency.symbol}`;
   };
 
+  const handleCopyUrl = () => {
+    navigator.clipboard?.writeText(promoUrl);
+    setCopiedLink(true);
+    showToast?.(t('تم نسخ رابط الصفحة الترويجية بنجاح!', 'Promotional link copied!'));
+    setTimeout(() => setCopiedLink(false), 2500);
+  };
+
+  const handleCopyAdText = () => {
+    navigator.clipboard?.writeText(socialAdCopy);
+    setCopiedPost(true);
+    showToast?.(t('تم نسخ نص الإعلان الترويجي الجاهز للسوشيال ميديا!', 'Social ad text copied!'));
+    setTimeout(() => setCopiedPost(false), 2500);
+  };
+
   return (
-    <div className="min-h-screen bg-ice-radial text-slate-900">
+    <div className="min-h-screen bg-ice-radial text-slate-900" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {/* Launch Promo Top Ribbon */}
+      <div className="gradient-brand-rtl text-white text-center py-2 px-4 text-xs font-extrabold flex flex-wrap items-center justify-center gap-3">
+        <span className="inline-flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+          {t(
+            '🎁 عرض الإطلاق: شهر تجريبي مجاني كامل (30 يوم) من يوم التسجيل — بدون بطاقة بنكية!',
+            '🎁 Launch Offer: Full 30-Day Free Trial from registration day — No Credit Card Required!'
+          )}
+        </span>
+        <button
+          onClick={() => onNavigate(isLoggedIn ? 'dashboard' : 'register')}
+          className="px-3 py-1 rounded-full bg-white text-blue-700 font-black text-[11px] hover:bg-amber-50 cursor-pointer shadow-xs"
+        >
+          {isLoggedIn ? t('فتح لوحة التحكم', 'Open Dashboard') : t('ابدأ مجاناً الآن', 'Start Free Now')}
+        </button>
+      </div>
+
       {/* Header */}
-      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur border-b border-slate-200/80">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200/80 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <BrandLogo size={38} />
-          <nav className="hidden md:flex items-center gap-6 text-sm font-bold text-slate-600">
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-bold text-slate-600">
             <a href="#features" className="hover:text-blue-600 transition">{t('المميزات', 'Features')}</a>
+            <a href="#modules" className="hover:text-blue-600 transition">{t('الأنظمة والحلول', 'Modules')}</a>
             <a href="#sectors" className="hover:text-blue-600 transition">{t('القطاعات', 'Sectors')}</a>
             <a href="#pricing" className="hover:text-blue-600 transition">{t('الباقات والأسعار', 'Pricing')}</a>
-            <a href="#faq" className="hover:text-blue-600 transition">{t('الأسئلة الشائعة', 'FAQ')}</a>
+            <a href="#share-kit" className="hover:text-emerald-600 transition">{t('نشر ومشاركة', 'Share Kit')}</a>
           </nav>
           <div className="flex items-center gap-2">
             <button
@@ -52,86 +112,146 @@ export function LandingPage({ onNavigate }) {
               <Globe className="w-3.5 h-3.5 text-blue-600" />
               {lang === 'ar' ? 'EN' : 'عربي'}
             </button>
-            <button
-              onClick={() => onNavigate('login')}
-              className="px-4 py-2 rounded-full border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              {t('تسجيل الدخول', 'Sign In')}
-            </button>
-            <button
-              onClick={() => onNavigate('register')}
-              className="px-4 py-2 rounded-full gradient-brand text-white text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer"
-            >
-              {t('سجل مجاناً', 'Start Free')}
-            </button>
+            {isLoggedIn ? (
+              <button
+                onClick={() => onNavigate('dashboard')}
+                className="px-4 py-2 rounded-full gradient-brand text-white text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                {t('العودة للوحة التحكم', 'Back to App')}
+              </button>
+            ) : (
+              <>
+                <button
+                  onClick={() => onNavigate('login')}
+                  className="px-4 py-2 rounded-full border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  {t('تسجيل الدخول', 'Sign In')}
+                </button>
+                <button
+                  onClick={() => onNavigate('register')}
+                  className="px-4 py-2 rounded-full gradient-brand text-white text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer"
+                >
+                  {t('ابدأ شهرك المجاني', 'Try 30 Days Free')}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Hero Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-16 text-center">
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-extrabold mb-5">
-          <ShieldCheck className="w-4 h-4" />
-          {t('منصة ELMGHRABI المحاسبية السحابية — بإصدارك الخاص والمستقل', 'ELMGHRABI Cloud ERP & POS Platform')}
-        </div>
-        <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 leading-tight max-w-4xl mx-auto">
-          {t('نظام ', '')}
-          <span className="bg-gradient-to-l from-blue-600 to-emerald-500 bg-clip-text text-transparent">
-            ELMGHRABI
-          </span>{' '}
-          {t('المحاسبي والإداري', 'Cloud Accounting & POS')}
-        </h1>
-        <p className="text-xl sm:text-2xl font-extrabold text-blue-600 mt-3">
-          {t('هتفهمه من أول نظرة — تحكم كامل بمشروعك من أي مكان', 'Intuitive from the First Glance')}
-        </p>
-        <p className="text-slate-600 max-w-2xl mx-auto mt-4 text-sm sm:text-base leading-relaxed">
-          {t(
-            'أدر نقاط البيع والكاشير، المخزون والفروع، المبيعات والمشتريات، الشيكات والمصروفات، والفاتورة الإلكترونية بضغطة زر — مع قاعدة بيانات Firebase الخاصة بك.',
-            'Manage POS, inventory, branches, sales, purchases, checks, expenses, and QR e-invoicing effortlessly with your dedicated Firebase database.'
-          )}
-        </p>
+      {/* Hero Split Showcase */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-14">
+        <div className="grid lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-5 text-center lg:text-start">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-extrabold">
+              <ShieldCheck className="w-4 h-4" />
+              {t('منصة المغــــــربي كلاود السحابية — نظام المحاسبة والكاشير المتكامل', 'ELMGHRABI Cloud ERP, POS & Store Platform')}
+            </div>
+            <h1 className="text-3xl sm:text-5xl font-black text-slate-900 leading-tight">
+              {t('نظام ', '')}
+              <span className="bg-gradient-to-l from-blue-600 to-emerald-500 bg-clip-text text-transparent">
+                المغــــــربي كلاود
+              </span>{' '}
+              {t('لإدارة مشروعك من أي مكان', 'to Run Your Entire Business')}
+            </h1>
+            <p className="text-base sm:text-xl font-extrabold text-blue-600">
+              {t('كاشير • مخزون وفروع • متجر إلكتروني • أقساط • صيانة • موظفين — في مكان واحد!', 'POS • Inventory • E-Commerce • Installments • Repair • HR — All in One!')}
+            </p>
+            <p className="text-slate-600 max-w-2xl mx-auto lg:mx-0 text-sm sm:text-base leading-relaxed">
+              {t(
+                'صُمّم خصيصاً لأصحاب المحلات والشركات والمطاعم ومراكز الصيانة والمشاريع: ابدأ بشهر تجريبي مجاني (30 يوم) ببياناتك المعزولة تماماً، وأصدر فواتيرك ومتجرك الإلكتروني خلال دقائق.',
+                'Built for retail stores, restaurants, repair centers & enterprises. Start your 30-day free trial with isolated cloud data in minutes.'
+              )}
+            </p>
 
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <button
-            onClick={() => onNavigate('register')}
-            className="px-7 py-3.5 rounded-2xl gradient-brand text-white font-extrabold text-sm sm:text-base shadow-xl shadow-blue-500/25 hover:opacity-95 transition flex items-center gap-2 cursor-pointer"
-          >
-            <Zap className="w-5 h-5" />
-            {t('أنشئ حساب منشأتك مجاناً', 'Create Business Account Free')}
-          </button>
-          <button
-            onClick={() => onNavigate('login')}
-            className="px-7 py-3.5 rounded-2xl bg-white border border-slate-200 text-slate-800 font-extrabold text-sm sm:text-base shadow-sm hover:border-blue-400 transition cursor-pointer"
-          >
-            {t('تسجيل الدخول لحسابك', 'Sign In to Your Account')}
-          </button>
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
+              <button
+                onClick={() => onNavigate(isLoggedIn ? 'dashboard' : 'register')}
+                className="px-7 py-3.5 rounded-2xl gradient-brand text-white font-black text-sm sm:text-base shadow-xl shadow-blue-500/25 hover:opacity-95 transition flex items-center gap-2 cursor-pointer"
+              >
+                <Zap className="w-5 h-5" />
+                {isLoggedIn ? t('الانتقال للوحة التحكم', 'Open Dashboard') : t('سجل وابدأ شهرك المجاني (30 يوم)', 'Start Your 30-Day Free Trial')}
+              </button>
+              <a
+                href={`https://wa.me/201124158545?text=${encodeURIComponent('مرحباً، شاهدت الصفحة الترويجية لتطبيق المغربي كلاود وأريد الاستفسار والاشتراك.')}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm sm:text-base shadow-md transition inline-flex items-center gap-2"
+              >
+                <MessageCircle className="w-5 h-5" />
+                {t('تواصل واتساب (01124158545)', 'WhatsApp Sales')}
+              </a>
+            </div>
+
+            {/* Social Proof Metrics */}
+            <div className="grid grid-cols-3 gap-3 pt-3 max-w-lg mx-auto lg:mx-0">
+              <div className="bg-white/90 rounded-2xl p-3 border border-slate-200/80 shadow-xs text-center">
+                <div className="text-xl sm:text-2xl font-black text-blue-600">30 يوم</div>
+                <div className="text-[11px] font-bold text-slate-500">{t('تجربة مجانية كاملة', 'Free Full Trial')}</div>
+              </div>
+              <div className="bg-white/90 rounded-2xl p-3 border border-slate-200/80 shadow-xs text-center">
+                <div className="text-xl sm:text-2xl font-black text-emerald-600">+20</div>
+                <div className="text-[11px] font-bold text-slate-500">{t('قطاع ونشاط تجاري', 'Business Sectors')}</div>
+              </div>
+              <div className="bg-white/90 rounded-2xl p-3 border border-slate-200/80 shadow-xs text-center">
+                <div className="text-xl sm:text-2xl font-black text-indigo-600">100%</div>
+                <div className="text-[11px] font-bold text-slate-500">{t('سحابي وآمن بالبيانات', 'Cloud & Isolated')}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Hero Visual Card */}
+          <div className="lg:col-span-5">
+            <div className="relative rounded-3xl overflow-hidden shadow-2xl border-4 border-white bg-slate-900">
+              <img
+                src={heroPhotoSrc}
+                alt="ELMGHRABI Cloud POS & ERP"
+                className="w-full h-72 sm:h-96 object-cover opacity-90"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-900/30 to-transparent flex flex-col justify-end p-5 text-white space-y-2">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/90 text-white text-[11px] font-black w-fit">
+                  <Smartphone className="w-3.5 h-3.5" />
+                  {t('يعمل من الجوال والكمبيوتر والتابلت', 'Works on Mobile, Tablet & PC')}
+                </div>
+                <div className="font-black text-lg">
+                  {t('كل ما يحتاجه نشاطك في لوحة تحكم ذكية واحدة', 'Everything Your Business Needs in One Smart Dashboard')}
+                </div>
+                <div className="text-xs text-slate-200 flex flex-wrap gap-2">
+                  <span>✓ فواتير باركود</span>
+                  <span>✓ متجر إلكتروني</span>
+                  <span>✓ تقارير ربحية لحظية</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Value Props */}
+        {/* Core Value Props */}
         <div id="features" className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-14 text-start">
           {[
             {
               icon: Store,
               title: t('نقطة بيع سريعة (POS)', 'Fast POS & Cashier'),
-              desc: t('واجهة كاشير ذكية مع باركود، خصومات، ضريبة قيمة مضافة، وطباعة فواتير بـ QR.', 'Smart cashier with barcode, discounts, VAT, and QR receipts.'),
+              desc: t('واجهة كاشير ذكية مع باركود، خصومات، ضريبة، وطباعة حرارية وفواتير QR.', 'Smart cashier with barcode, discounts, VAT & thermal QR receipts.'),
               color: 'text-blue-600 bg-blue-50',
             },
             {
               icon: Layers,
-              title: t('مخزون وفروع مترابطة', 'Inventory & Warehouses'),
-              desc: t('خصم تلقائي عند البيع، زيادة عند الشراء، وتنبيهات فورية للنواقص.', 'Auto stock deduction on sales, increment on purchases, low-stock alerts.'),
+              title: t('مخزون وفروع مترابطة', 'Inventory & Multi-Branch'),
+              desc: t('خصم تلقائي عند البيع، نقل مخزني بين الفروع، وجرد وتنبيهات النواقص.', 'Auto stock deduction, branch transfers & low-stock alerts.'),
               color: 'text-emerald-600 bg-emerald-50',
             },
             {
               icon: BarChart3,
-              title: t('تقارير مالية لحظية', 'Live Financial Reports'),
-              desc: t('أرباح وخسائر، إقرار ضريبي، تقييم مخزون، وتصدير CSV وطباعة فورية.', 'Profit & Loss, VAT reports, inventory valuation, and CSV export.'),
+              title: t('محاسبة وتقارير لحظية', 'Accounting & Live Reports'),
+              desc: t('قائمة الدخل، ميزان المراجعة، المركز المالي، الشيكات، والتصدير لإكسل.', 'P&L, Trial Balance, Balance Sheet, Checks & Excel export.'),
               color: 'text-indigo-600 bg-indigo-50',
             },
             {
               icon: Headphones,
-              title: t('سحابي وآمن 100%', '100% Cloud & Secure'),
-              desc: t('مرتبط بقاعدة بيانات Firebase الخاصة بك وحدك مع عزل كامل لبياناتك.', 'Connected to your own isolated Firebase database with full security.'),
+              title: t('عزل كامل ودعم مباشر', 'Isolated Cloud & Support'),
+              desc: t('بيانات كل شركة معزولة 100% على Firebase مع دعم فني مباشر عبر واتساب.', '100% tenant data isolation on Firebase with direct WhatsApp support.'),
               color: 'text-teal-600 bg-teal-50',
             },
           ].map((f, i) => (
@@ -146,8 +266,43 @@ export function LandingPage({ onNavigate }) {
         </div>
       </section>
 
+      {/* Complete Modules Highlight Section (Social Ad Showcase) */}
+      <section id="modules" className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+        <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm space-y-6">
+          <div className="text-center max-w-2xl mx-auto">
+            <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-black">
+              {t('أنظمة متكاملة جاهزة للتشغيل', 'All-in-One Ready Modules')}
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
+              {t('لماذا يختار أصحاب الأعمال المغــــــربي كلاود؟', 'Why Businesses Choose ELMGHRABI Cloud')}
+            </h2>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+            {[
+              { icon: Store, title: 'متجر إلكتروني مجاني باسمك', desc: 'رابط متجر نظيف باسم مشروعك + استقبال الطلبات ورسائل العملاء وتتبع الحالة لحظياً.' },
+              { icon: Wrench, title: 'قسم الصيانة والورش', desc: 'استلام الأجهزة، السيريال نمبر، قطع الغيار، حالة الصيانة، وطباعة بيان الصيانة بالفاتورة.' },
+              { icon: CalendarCheck2, title: 'الحجوزات والسياحة والفنادق', desc: 'إدارة المواعيد، القاعات، الغرف والأجنحة، وتقويم الحجوزات والتحويل الفوري لفاتورة.' },
+              { icon: Users, title: 'الموارد البشرية والرواتب', desc: 'حضور وانصراف، رواتب، سلف، خصومات، حوافز، وتقارير شاملة للموظفين.' },
+              { icon: QrCode, title: 'باركود كشف حساب العميل', desc: 'مشاركة رابط/باركود الفاتورة على واتساب ليتابع العميل مدفوعاته والأقساط المتبقية.' },
+              { icon: Printer, title: 'طابعات وفروع متعددة', desc: 'دعم الطابعات الحرارية 80mm و58mm وطابعات المطبخ والشبكة مع تعدد الفروع.' },
+              { icon: Layers, title: 'الأقساط والشيكات والشركاء', desc: 'جدولة أقساط شهرية تلقائية، متابعة الشيكات، وتوزيع أرباح وحصص الشركاء.' },
+              { icon: Zap, title: 'استيراد وتصدير Excel', desc: 'تصدير واستيراد احترافي للأصناف والعملاء والمبيعات والمخزون بضغطة زر.' },
+            ].map((item, idx) => (
+              <div key={idx} className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-2 hover:border-blue-300 transition">
+                <div className="w-9 h-9 rounded-xl gradient-brand-rtl text-white flex items-center justify-center">
+                  <item.icon className="w-4 h-4" />
+                </div>
+                <div className="font-black text-sm text-slate-900">{item.title}</div>
+                <p className="text-slate-600 leading-relaxed">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Interactive Sectors Section */}
-      <section id="sectors" className="max-w-7xl mx-auto px-4 sm:px-6 py-14">
+      <section id="sectors" className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
         <div className="text-center mb-8">
           <h2 className="text-3xl font-black text-slate-900">
             {t('حلول محاسبية مصممة لكل القطاعات', 'Tailored Accounting for Every Sector')}
@@ -192,8 +347,8 @@ export function LandingPage({ onNavigate }) {
         </div>
       </section>
 
-      {/* Pricing Section (Cash Cloud style with currency + annual toggle) */}
-      <section id="pricing" className="max-w-7xl mx-auto px-4 sm:px-6 py-14">
+      {/* Pricing Section (Synced Live with Super Admin Plans) */}
+      <section id="pricing" className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
         <div className="text-center mb-8">
           <h2 className="text-3xl font-black text-slate-900">
             {t('باقات اشتراك مرنة تناسب حجم عملك', 'Flexible Pricing Plans')}
@@ -267,7 +422,7 @@ export function LandingPage({ onNavigate }) {
                   </div>
                 </div>
                 <ul className="space-y-2.5 text-sm text-slate-600 mt-5">
-                  {plan.featuresAr.map((feat, idx) => (
+                  {(plan.featuresAr || []).map((feat, idx) => (
                     <li key={idx} className="flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                       <span>{feat}</span>
@@ -284,15 +439,92 @@ export function LandingPage({ onNavigate }) {
                     : 'bg-slate-900 text-white hover:bg-slate-800'
                 }`}
               >
-                {t('سجل واشترك الآن', 'Get Started')}
+                {t('ابدأ شهرك المجاني ثم اشترك', 'Start Free Trial & Subscribe')}
               </button>
             </div>
           ))}
         </div>
       </section>
 
+      {/* Ready-to-Publish Social Media Marketing Kit */}
+      <section id="share-kit" className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
+        <div className="rounded-3xl bg-gradient-to-l from-slate-900 via-blue-950 to-emerald-950 p-6 sm:p-8 text-white shadow-2xl space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black mb-2">
+                <Share2 className="w-3.5 h-3.5" />
+                {t('جاهز للنشر على مواقع التواصل الاجتماعي', 'Ready for Social Media Sharing')}
+              </span>
+              <h2 className="text-xl sm:text-2xl font-black">
+                {t('انشر الصفحة الترويجية لتطبيق المغــــــربي كلاود بضغطة زر', 'Share ELMGHRABI Promotional Page in One Click')}
+              </h2>
+              <p className="text-xs text-slate-300 mt-1">
+                {t('انسخ الرابط المباشر أو نص البوست الجاهز وانشره على فيسبوك، واتساب، إنستغرام، تيك توك، تيليجرام ومنصة X.', 'Copy the clean promo URL or pre-written ad text and post directly to Facebook, WhatsApp, Instagram, TikTok, Telegram & X.')}
+              </p>
+            </div>
+          </div>
+
+          {/* Clean Promo URL Copy Box */}
+          <div className="bg-white/10 backdrop-blur rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 border border-white/15">
+            <span className="font-mono text-xs sm:text-sm text-emerald-300 truncate" dir="ltr">
+              {promoUrl}
+            </span>
+            <button
+              onClick={handleCopyUrl}
+              className="px-4 py-2 rounded-xl bg-white text-blue-700 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedLink ? t('تم النسخ ✓', 'Copied ✓') : t('نسخ الرابط الترويجي', 'Copy Promo Link')}
+            </button>
+          </div>
+
+          {/* Direct Social Share Buttons */}
+          <div className="flex flex-wrap gap-2.5 text-xs">
+            <a
+              href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(promoUrl)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2.5 rounded-xl bg-[#1877F2] hover:opacity-95 text-white font-extrabold inline-flex items-center gap-1.5"
+            >
+              📘 مشاركة على فيسبوك
+            </a>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(socialAdCopy)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2.5 rounded-xl bg-[#25D366] hover:opacity-95 text-slate-950 font-black inline-flex items-center gap-1.5"
+            >
+              💬 نشر عبر واتساب
+            </a>
+            <a
+              href={`https://t.me/share/url?url=${encodeURIComponent(promoUrl)}&text=${encodeURIComponent('نظام المغربي كلاود — شهر تجريبي مجاني (30 يوم) لإدارة الكاشير والمبيعات والمخزون والمتجر الإلكتروني!')}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2.5 rounded-xl bg-[#229ED9] hover:opacity-95 text-white font-extrabold inline-flex items-center gap-1.5"
+            >
+              ✈️ نشر على تيليجرام
+            </a>
+            <a
+              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent('أدر مشروعك بالكامل مع المغربي كلاود — شهر مجاني (30 يوم)!')}&url=${encodeURIComponent(promoUrl)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2.5 rounded-xl bg-black hover:bg-slate-800 text-white font-extrabold inline-flex items-center gap-1.5 border border-white/20"
+            >
+              𝕏 نشر على منصة X
+            </a>
+            <button
+              onClick={handleCopyAdText}
+              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {copiedPost ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedPost ? 'تم نسخ نص الإعلان ✓' : 'نسخ نص بوست السوشيال ميديا جاهز'}
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* FAQ Accordion */}
-      <section id="faq" className="max-w-3xl mx-auto px-4 sm:px-6 py-14">
+      <section id="faq" className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
         <h2 className="text-3xl font-black text-center text-slate-900 mb-8">
           {t('لديك بعض الأسئلة؟', 'Frequently Asked Questions')}
         </h2>
@@ -330,14 +562,36 @@ export function LandingPage({ onNavigate }) {
               {t('جميع الحقوق محفوظة © ELMGHRABI — المغربي كلاود 2026', 'All rights reserved © ELMGHRABI Cloud 2026')}
             </span>
           </div>
-          <button
-            onClick={() => onNavigate('login')}
-            className="px-4 py-2 rounded-full gradient-brand text-white text-xs font-bold cursor-pointer"
-          >
-            {t('دخول النظام', 'Open App')}
-          </button>
+          <div className="flex items-center gap-2">
+            <a
+              href="https://wa.me/201124158545"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              01124158545
+            </a>
+            <button
+              onClick={() => onNavigate(isLoggedIn ? 'dashboard' : 'login')}
+              className="px-4 py-2 rounded-full gradient-brand text-white text-xs font-bold cursor-pointer"
+            >
+              {isLoggedIn ? t('لوحة التحكم', 'Open Dashboard') : t('دخول النظام', 'Open App')}
+            </button>
+          </div>
         </div>
       </footer>
+
+      {/* Floating WhatsApp Direct Sales Button */}
+      <a
+        href={`https://wa.me/201124158545?text=${encodeURIComponent('مرحباً، أرغب في تجربة والاشتراك في نظام المغربي كلاود!')}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="fixed bottom-5 start-5 z-40 px-4 py-3 rounded-full bg-[#25D366] hover:scale-105 text-slate-950 font-black text-xs shadow-2xl inline-flex items-center gap-2 transition"
+      >
+        <MessageCircle className="w-4 h-4" />
+        <span className="hidden sm:inline">{t('تواصل واتساب مباشر', 'WhatsApp Us')}</span>
+      </a>
     </div>
   );
 }

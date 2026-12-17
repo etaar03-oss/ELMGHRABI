@@ -20,10 +20,14 @@ import {
   Trash2,
   MessageCircle,
   Edit3,
+  Share2,
+  ExternalLink,
+  Copy,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
+import { buildCleanPromoUrl } from '../utils/cleanRoutes';
 
 export function SuperAdminPage() {
   const {
@@ -39,6 +43,7 @@ export function SuperAdminPage() {
     adminSavePlans,
     adminSaveAnnouncement,
     adminSaveTutorials,
+    showToast,
     t,
   } = useApp();
 
@@ -443,6 +448,28 @@ export function SuperAdminPage() {
               'Full control over all tenants, subscriptions, activations, plans, pricing, and platform announcements.'
             )}
           </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <a
+            href={buildCleanPromoUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black shadow-md"
+          >
+            <ExternalLink className="w-4 h-4" />
+            {t('فتح الصفحة الترويجية للسوشيال', 'Open Promo Page')}
+          </a>
+          <button
+            onClick={() => {
+              const url = buildCleanPromoUrl();
+              navigator.clipboard?.writeText(url);
+              showToast?.(t('تم نسخ رابط الصفحة الترويجية للنشر على السوشيال ميديا!', 'Promo URL copied!'));
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black border border-white/20 cursor-pointer"
+          >
+            <Copy className="w-4 h-4" />
+            {t('نسخ رابط الإعلان', 'Copy Promo Link')}
+          </button>
         </div>
       </div>
 
