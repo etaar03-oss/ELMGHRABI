@@ -129,7 +129,10 @@ export function InventoryOpsPage({ mode, onSelectTab }) {
     useForRepair: false,
   });
 
-  // 5. Price Update & Imports
+  // 5. Quick Inline Category Publish + Price Update & Imports
+  const [quickCatName, setQuickCatName] = useState('');
+  const [quickCatCode, setQuickCatCode] = useState('');
+  const [quickCatDesc, setQuickCatDesc] = useState('');
   const [showInstructions, setShowInstructions] = useState(false);
   const [importingBusy, setImportingBusy] = useState(false);
 
@@ -806,7 +809,7 @@ export function InventoryOpsPage({ mode, onSelectTab }) {
         subtitle: 'إدارة مجموعات الاصناف الخاصة بك',
         icon: FolderTree,
         modalTitle: 'إضافة مجموعة أصناف',
-        cols: ['اسم المجموعة', 'رمز المجموعة (HSN)', 'الوصف', 'خيار'],
+        cols: ['اسم المجموعة', 'رمز المجموعة (HSN)', 'عدد الأصناف', 'الوصف', 'الحالة / النشر', 'خيار'],
       },
       'price-groups': {
         collection: 'price_groups',
@@ -842,6 +845,23 @@ export function InventoryOpsPage({ mode, onSelectTab }) {
       showToast(t('تم الحفظ بنجاح', 'Saved successfully'));
     };
 
+    const handleQuickPublishCategory = async (e) => {
+      e.preventDefault();
+      if (!quickCatName.trim()) return;
+      const catName = quickCatName.trim();
+      await saveAddonRecord('categories', {
+        id: `categories-${Date.now()}`,
+        name: catName,
+        code: quickCatCode.trim(),
+        description: quickCatDesc.trim(),
+        published: true,
+      });
+      setQuickCatName('');
+      setQuickCatCode('');
+      setQuickCatDesc('');
+      showToast(t(`تم حفظ ونشر مجموعة "${catName}" في منسدل الأصناف بنجاح`, `Category "${catName}" saved & published`));
+    };
+
     return (
       <div className="space-y-4">
         {renderNavStrip()}
@@ -853,20 +873,107 @@ export function InventoryOpsPage({ mode, onSelectTab }) {
             </h1>
             <p className="text-xs text-slate-500">{cfg.subtitle}</p>
           </div>
-          {canCreate && (
-            <button
-              onClick={() => {
-                setEditingMetaId(null);
-                setMetaForm({ name: '', shortName: '', allowDecimal: 'لا', hasSubUnit: false, baseMultiplier: '1', baseUnit: '', code: '', description: '', useForRepair: false });
-                setMetaModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              {t('إضافة', 'Add')}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {mode === 'categories' && (
+              <>
+                <ExcelToolbar
+                  compact
+                  filename={`ELMGHRABI-Categories-${todayIso}.xlsx`}
+                  headers={['اسم المجموعة', 'رمز المجموعة', 'الوصف']}
+                  rows={rows.map((r) => [r.name, r.code || '', r.description || ''])}
+                  templateHeaders={['اسم المجموعة', 'رمز المجموعة', 'الوصف']}
+                  templateSampleRow={['مشروبات باردة', 'CAT-01', 'قسم المشروبات والعصائر']}
+                  onImportRows={async (parsed) => {
+                    let count = 0;
+                    for (const r of parsed) {
+                      const nm = String(r['اسم المجموعة'] || r._cols?.[0] || '').trim();
+                      if (!nm) continue;
+                      await saveAddonRecord('categories', {
+                        id: `categories-${Date.now()}-${count}`,
+                        name: nm,
+                        code: String(r['رمز المجموعة'] || r._cols?.[1] || '').trim(),
+                        description: String(r['الوصف'] || r._cols?.[2] || '').trim(),
+                        published: true,
+                      });
+                      count++;
+                    }
+                    return count;
+                  }}
+                />
+                {onSelectTab && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('products-create')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-extrabold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {t('الذهاب لإضافة صنف', 'Add Product')}
+                  </button>
+                )}
+              </>
+            )}
+            {canCreate && (
+              <button
+                onClick={() => {
+                  setEditingMetaId(null);
+                  setMetaForm({ name: '', shortName: '', allowDecimal: 'لا', hasSubUnit: false, baseMultiplier: '1', baseUnit: '', code: '', description: '', useForRepair: false });
+                  setMetaModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                {t('إضافة', 'Add')}
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Fast Inline Category Publish Form on /categories */}
+        {mode === 'categories' && canCreate && (
+          <form
+            onSubmit={handleQuickPublishCategory}
+            className="bg-white rounded-2xl border border-emerald-200/80 p-4 shadow-xs grid sm:grid-cols-12 gap-3 items-end text-xs"
+          >
+            <div className="sm:col-span-4">
+              <label className="block font-extrabold text-slate-700 mb-1">
+                {t('إضافة مجموعة رئيسية جديدة (تظهر فوراً في منسدل الأصناف) *', 'New Main Category Name *')}
+              </label>
+              <input
+                required
+                placeholder={t('اكتب اسم المجموعة (مثال: ملابس رجالي، أجهزة كهربائية)...', 'Category name...')}
+                value={quickCatName}
+                onChange={(e) => setQuickCatName(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 font-bold outline-none"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-bold text-slate-600 mb-1">{t('رمز المجموعة (HSN)', 'Code')}</label>
+              <input
+                placeholder="CAT-01"
+                value={quickCatCode}
+                onChange={(e) => setQuickCatCode(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-mono outline-none"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label className="block font-bold text-slate-600 mb-1">{t('وصف المجموعة (اختياري)', 'Description')}</label>
+              <input
+                placeholder={t('وصف مختصر...', 'Description...')}
+                value={quickCatDesc}
+                onChange={(e) => setQuickCatDesc(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 outline-none"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <button
+                type="submit"
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow-xs cursor-pointer"
+              >
+                {t('حفظ ونشر', 'Save & Publish')}
+              </button>
+            </div>
+          </form>
+        )}
 
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
           <table className="w-full text-xs">
@@ -893,7 +1000,15 @@ export function InventoryOpsPage({ mode, onSelectTab }) {
                     {mode === 'categories' && (
                       <>
                         <td className="px-4 py-3 font-mono text-blue-600">{r.code || '—'}</td>
+                        <td className="px-4 py-3 font-black text-slate-700">
+                          {products.filter((p) => (p.category || 'عام') === r.name).length} صنف
+                        </td>
                         <td className="px-4 py-3 text-slate-500">{r.description || '—'}</td>
+                        <td className="px-4 py-3">
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black">
+                            ✓ منشورة في المنسدل والمتجر
+                          </span>
+                        </td>
                       </>
                     )}
                     {(mode === 'price-groups' || mode === 'brands') && (

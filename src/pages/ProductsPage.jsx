@@ -16,6 +16,7 @@ import {
   Layers,
   Printer,
   MoreVertical,
+  FolderTree,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -127,6 +128,10 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
   const [quickUnitModal, setQuickUnitModal] = useState(false);
   const [quickUnitName, setQuickUnitName] = useState('');
   const [quickUnitShort, setQuickUnitShort] = useState('');
+  const [quickCatModal, setQuickCatModal] = useState(false);
+  const [quickCatName, setQuickCatName] = useState('');
+  const [quickCatCode, setQuickCatCode] = useState('');
+  const [quickCatDesc, setQuickCatDesc] = useState('');
 
   // Inspect / Opening Stock / History states
   const [viewProd, setViewProd] = useState(null);
@@ -470,16 +475,38 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">{t('المجموعة الرئيسية:', 'Category:')}</label>
-              <input
-                list="prod-cats-list"
-                value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold"
-              />
-              <datalist id="prod-cats-list">
-                {categoriesList.map((c) => <option key={c} value={c} />)}
-              </datalist>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-bold text-slate-700">{t('المجموعة الرئيسية:*', 'Main Category:*')}</label>
+                {onSelectTab && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('categories')}
+                    className="inline-flex items-center gap-1 text-[11px] font-extrabold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    <FolderTree className="w-3 h-3" />
+                    {t('صفحة المجموعات', 'Manage Categories')}
+                  </button>
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <select
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold outline-none focus:border-blue-500"
+                >
+                  {categoriesList.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setQuickCatModal(true)}
+                  className="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-black text-sm cursor-pointer"
+                  title={t('إضافة مجموعة سريعة', 'Quick Add Category')}
+                >
+                  +
+                </button>
+              </div>
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">{t('الماركة:', 'Brand:')}</label>
@@ -681,6 +708,88 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
               >
                 {t('حفظ الوحدة', 'Save Unit')}
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Quick Add Main Category Modal */}
+        {quickCatModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-3">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+                <h3 className="font-black text-sm flex items-center gap-1.5">
+                  <FolderTree className="w-4 h-4 text-emerald-600" />
+                  {t('إضافة مجموعة رئيسية ونشرها', 'Quick Add Main Category')}
+                </h3>
+                <button onClick={() => setQuickCatModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('اسم المجموعة الرئيسية *', 'Category Name *')}</label>
+                <input
+                  placeholder={t('مثال: إلكترونيات، مشروبات، ملابس...', 'e.g. Electronics, Drinks...')}
+                  value={quickCatName}
+                  onChange={(e) => setQuickCatName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('رمز المجموعة (اختياري)', 'Code (Optional)')}</label>
+                <input
+                  placeholder="CAT-01"
+                  value={quickCatCode}
+                  onChange={(e) => setQuickCatCode(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('الوصف (اختياري)', 'Description (Optional)')}</label>
+                <input
+                  placeholder={t('وصف مختصر للمجموعة...', 'Short description...')}
+                  value={quickCatDesc}
+                  onChange={(e) => setQuickCatDesc(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!quickCatName.trim()) {
+                      showToast(t('يرجى كتابة اسم المجموعة', 'Please enter category name'));
+                      return;
+                    }
+                    const catName = quickCatName.trim();
+                    await saveAddonRecord('categories', {
+                      id: `categories-${Date.now()}`,
+                      name: catName,
+                      code: quickCatCode.trim(),
+                      description: quickCatDesc.trim(),
+                      published: true,
+                    });
+                    setForm({ ...form, category: catName });
+                    setQuickCatName('');
+                    setQuickCatCode('');
+                    setQuickCatDesc('');
+                    setQuickCatModal(false);
+                    showToast(t(`تم حفظ ونشر المجموعة "${catName}" واختيارها للصنف`, `Category "${catName}" saved & selected`));
+                  }}
+                  className="flex-1 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+                >
+                  {t('حفظ ونشر واختيار', 'Save & Select')}
+                </button>
+                {onSelectTab && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickCatModal(false);
+                      onSelectTab('categories');
+                    }}
+                    className="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold cursor-pointer"
+                  >
+                    {t('صفحة المجموعات', 'All Categories')}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
