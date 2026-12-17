@@ -21,6 +21,7 @@ import { CURRENCIES } from '../data/seedData';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { useApp } from '../context/AppContext';
 import { db } from '../firebase';
+import { buildCleanStoreUrl, resolveStoreSlug } from '../utils/cleanRoutes';
 
 export function AddonsCommerceHrCrmPage({ moduleId }) {
   const {
@@ -37,17 +38,22 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
   } = useApp();
 
   const storeId = (user?.businessId || user?.uid || 'elmghrabi-main').replace(/[^a-zA-Z0-9_-]/g, '');
-  const liveStoreUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}?store=${encodeURIComponent(storeId)}`
-      : `https://etaar03-oss.github.io/ELMGHRABI/?store=${encodeURIComponent(storeId)}`;
+  const savedCfgSlug = ((addonData.store_config || [])[0] || {}).storeSlug;
+  const storeSlug = resolveStoreSlug(
+    { ...(addonData.ecommerce || {}), storeSlug: savedCfgSlug },
+    settings,
+    storeId
+  );
+  const liveStoreUrl = buildCleanStoreUrl(storeSlug);
 
   const syncPublicStore = async (customEcom) => {
     const cfg = customEcom || addonData.ecommerce || {};
     const hidden = new Set(cfg.hiddenIds || []);
     const currObj = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
+    const activeSlug = resolveStoreSlug({ ...cfg, storeSlug: savedCfgSlug }, settings, storeId);
     const payload = {
       storeId,
+      storeSlug: activeSlug,
       storeName: cfg.storeName || settings.businessName || 'متجر المغربي',
       address: settings.address || '',
       whatsapp: cfg.whatsapp || settings.phone || '01124158545',
@@ -68,9 +74,15 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
         })),
     };
     try {
-      localStorage.setItem(`elmghrabi_public_store_${storeId}`, JSON.stringify(payload));
+      const serialized = JSON.stringify(payload);
+      localStorage.setItem(`elmghrabi_public_store_${storeId}`, serialized);
+      localStorage.setItem(`elmghrabi_public_store_slug_${activeSlug}`, serialized);
       if (db) {
-        await setDoc(doc(db, 'publicCustomerPortals', `store_${storeId}`), JSON.parse(JSON.stringify(payload)));
+        const cleanDoc = JSON.parse(serialized);
+        await Promise.all([
+          setDoc(doc(db, 'publicCustomerPortals', `store_${storeId}`), cleanDoc),
+          setDoc(doc(db, 'publicCustomerPortals', `slug_${activeSlug}`), cleanDoc),
+        ]);
       }
     } catch {
       // ignore offline sync errors

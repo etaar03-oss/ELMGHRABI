@@ -34,6 +34,7 @@ import {
 } from '../data/seedData';
 import { SEED_ROLES } from '../data/permissionsSchema';
 import { playSaveSound, playAlertSound } from '../utils/soundEffects';
+import { buildCleanPortalUrl } from '../utils/cleanRoutes';
 
 const AppContext = createContext(null);
 const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
@@ -877,12 +878,7 @@ export function AppProvider({ children }) {
   const getCustomerPortalUrl = useCallback(
     (inv) => {
       const portalId = getCustomerPortalId(inv);
-      const base =
-        typeof window !== 'undefined'
-          ? window.location.origin + window.location.pathname
-          : 'https://etaar03-oss.github.io/ELMGHRABI/';
-      const cleanBase = base.endsWith('/') ? base : `${base}/`;
-      return `${cleanBase}?portal=${encodeURIComponent(portalId)}`;
+      return buildCleanPortalUrl(portalId);
     },
     [getCustomerPortalId]
   );

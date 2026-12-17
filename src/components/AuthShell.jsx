@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { useApp } from '../context/AppContext';
+import { getAppBasePath } from '../utils/cleanRoutes';
 
 export function AuthShell({ mode = 'login', onNavigate, wideCard = false, children }) {
   const { lang, setLang, t } = useApp();
@@ -24,7 +25,7 @@ export function AuthShell({ mode = 'login', onNavigate, wideCard = false, childr
   const [showStartModal, setShowStartModal] = useState(false);
   const [helpQuery, setHelpQuery] = useState('');
 
-  const heroSrc = `${import.meta.env.BASE_URL}login-hero.jpg`;
+  const heroSrc = `${getAppBasePath()}login-hero.jpg`;
 
   const faqs = [
     {

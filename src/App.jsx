@@ -42,6 +42,7 @@ import { BranchesAndPrintersPage } from './pages/BranchesAndPrintersPage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { PublicStorefrontPage } from './pages/PublicStorefrontPage';
+import { parseInitialCleanRoute, syncBrowserPageUrl } from './utils/cleanRoutes';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
 
 const INVENTORY_OPS_TABS = new Set([
@@ -257,10 +258,10 @@ const PAGE_TITLES = {
   'addon-woocommerce': ['ربط متجر ووكومرس', 'WooCommerce Sync'],
 };
 
-function AppRouter() {
+function AppRouter({ initialTab = 'index', initialPublicPage = 'login' }) {
   const { user, authLoading, isSuperAdmin, accountLockState, logout, lang } = useApp();
-  const [publicPage, setPublicPage] = useState('login');
-  const [activeTab, setActiveTab] = useState('index');
+  const [publicPage, setPublicPage] = useState(initialPublicPage);
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [blockPopup, setBlockPopup] = useState({ open: false, pageName: '' });
 
   const guardedSelectTab = (nextTab) => {
@@ -285,7 +286,10 @@ function AppRouter() {
     const pageLabel = entry ? (lang === 'ar' ? entry[0] : entry[1]) : key;
     const brandLabel = 'المغــــــربي كلاود';
     document.title = `${pageLabel} - ${brandLabel}`;
-  }, [user, publicPage, activeTab, lang]);
+    if (!authLoading) {
+      syncBrowserPageUrl(key, PAGE_TITLES);
+    }
+  }, [user, authLoading, publicPage, activeTab, lang]);
 
   // If account becomes locked while on POS or another page, immediately pull out of POS
   useEffect(() => {
@@ -474,23 +478,29 @@ function AppRouter() {
   );
 }
 
-export default function App() {
-  const params =
-    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const portalId = params ? params.get('portal') : null;
-  const storeId = params ? params.get('store') : null;
+const INITIAL_CLEAN_ROUTE = parseInitialCleanRoute(PAGE_TITLES);
 
-  if (storeId) {
-    return <PublicStorefrontPage storeId={storeId} />;
+export default function App() {
+  if (INITIAL_CLEAN_ROUTE.mode === 'store') {
+    return (
+      <PublicStorefrontPage
+        storeId={INITIAL_CLEAN_ROUTE.storeKey}
+        initialTrack={INITIAL_CLEAN_ROUTE.trackOrder}
+        initialContact={INITIAL_CLEAN_ROUTE.contactOpen}
+      />
+    );
   }
 
-  if (portalId) {
-    return <CustomerPortalPage portalId={portalId} />;
+  if (INITIAL_CLEAN_ROUTE.mode === 'portal') {
+    return <CustomerPortalPage portalId={INITIAL_CLEAN_ROUTE.portalId} />;
   }
 
   return (
     <AppProvider>
-      <AppRouter />
+      <AppRouter
+        initialTab={INITIAL_CLEAN_ROUTE.initialTab}
+        initialPublicPage={INITIAL_CLEAN_ROUTE.initialPublicPage}
+      />
     </AppProvider>
   );
 }

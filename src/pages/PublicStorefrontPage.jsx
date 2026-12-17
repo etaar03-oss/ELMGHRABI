@@ -24,8 +24,9 @@ import {
 } from 'lucide-react';
 import { db } from '../firebase';
 import { playSaveSound, playNotifySound } from '../utils/soundEffects';
+import { buildCleanStoreUrl } from '../utils/cleanRoutes';
 
-export function PublicStorefrontPage({ storeId }) {
+export function PublicStorefrontPage({ storeId, initialTrack = '', initialContact = false }) {
   const [storeData, setStoreData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -54,7 +55,8 @@ export function PublicStorefrontPage({ storeId }) {
     }
   });
   const initialTrackParam =
-    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('track') || '' : '';
+    initialTrack ||
+    (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('track') || '' : '');
   const [trackOpen, setTrackOpen] = useState(Boolean(initialTrackParam));
   const [trackQuery, setTrackQuery] = useState(initialTrackParam);
 
@@ -87,7 +89,8 @@ export function PublicStorefrontPage({ storeId }) {
     return { name: '', phone: '', email: '' };
   })();
   const [contactOpen, setContactOpen] = useState(
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('contact') === '1'
+    Boolean(initialContact) ||
+      (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('contact') === '1')
   );
   const [contactTab, setContactTab] = useState('send'); // 'send' | 'history'
   const [contactForm, setContactForm] = useState({
@@ -127,7 +130,9 @@ export function PublicStorefrontPage({ storeId }) {
 
     const loadFromLocalFallback = () => {
       try {
-        const cached = localStorage.getItem(`elmghrabi_public_store_${storeId}`);
+        const cached =
+          localStorage.getItem(`elmghrabi_public_store_slug_${storeId}`) ||
+          localStorage.getItem(`elmghrabi_public_store_${storeId}`);
         if (cached) {
           applyStorePayload(JSON.parse(cached));
           return true;
@@ -142,9 +147,18 @@ export function PublicStorefrontPage({ storeId }) {
       setLoading(true);
       setError('');
       if (db) {
-        const ref = doc(db, 'publicCustomerPortals', `store_${storeId}`);
+        const slugRef = doc(db, 'publicCustomerPortals', `slug_${storeId}`);
+        const uidRef = doc(db, 'publicCustomerPortals', `store_${storeId}`);
+        let activeRef = slugRef;
         try {
-          const snap = await getDoc(ref);
+          let snap = await getDoc(slugRef);
+          if (!snap.exists()) {
+            const uidSnap = await getDoc(uidRef);
+            if (uidSnap.exists()) {
+              snap = uidSnap;
+              activeRef = uidRef;
+            }
+          }
           if (active && snap.exists()) {
             applyStorePayload(snap.data());
           } else if (active && !loadFromLocalFallback()) {
@@ -159,7 +173,7 @@ export function PublicStorefrontPage({ storeId }) {
         }
         // Subscribe to live Firestore updates so order status updates appear in real time
         unsub = onSnapshot(
-          ref,
+          activeRef,
           (snap) => {
             if (active && snap.exists()) {
               applyStorePayload(snap.data());
@@ -178,7 +192,11 @@ export function PublicStorefrontPage({ storeId }) {
     };
 
     const handleStorage = (e) => {
-      if (e.key === `elmghrabi_public_store_${storeId}` && e.newValue) {
+      if (
+        (e.key === `elmghrabi_public_store_${storeId}` ||
+          e.key === `elmghrabi_public_store_slug_${storeId}`) &&
+        e.newValue
+      ) {
         try {
           applyStorePayload(JSON.parse(e.newValue));
         } catch {
@@ -341,7 +359,8 @@ export function PublicStorefrontPage({ storeId }) {
       replyNote: '',
     };
     try {
-      const qKey = `elmghrabi_incoming_messages_${storeId}`;
+      const targetBizId = storeData?.storeId || storeId;
+      const qKey = `elmghrabi_incoming_messages_${targetBizId}`;
       const existingQ = JSON.parse(localStorage.getItem(qKey) || '[]');
       localStorage.setItem(qKey, JSON.stringify([msgObj, ...existingQ]));
 
@@ -382,10 +401,10 @@ export function PublicStorefrontPage({ storeId }) {
     e.preventDefault();
     if (!custName.trim() || !custPhone.trim() || cart.length === 0) return;
     const orderNo = `ORD-${String(Date.now()).slice(-5)}`;
-    const trackUrl =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}${window.location.pathname}?store=${encodeURIComponent(storeId)}&track=${encodeURIComponent(orderNo)}`
-        : '';
+    const trackUrl = buildCleanStoreUrl(
+      storeData?.storeSlug || storeId,
+      `/track/${encodeURIComponent(orderNo)}`
+    );
     const lines = cart.map((c) => `• ${c.name} × ${c.qty} = ${fmt(c.price * c.qty)}`).join('\n');
     const msg = encodeURIComponent(
       `🛍️ *طلب جديد من المتجر الإلكتروني*\n` +
@@ -430,7 +449,8 @@ export function PublicStorefrontPage({ storeId }) {
       notes: custNote.trim(),
     };
     try {
-      const qKey = `elmghrabi_incoming_orders_${storeId}`;
+      const targetBizId = storeData?.storeId || storeId;
+      const qKey = `elmghrabi_incoming_orders_${targetBizId}`;
       const existingQ = JSON.parse(localStorage.getItem(qKey) || '[]');
       localStorage.setItem(qKey, JSON.stringify([orderObj, ...existingQ]));
 

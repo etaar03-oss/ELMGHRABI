@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>المغــــــربي كلاود</title>
+    <script>
+      (function () {
+        var loc = window.location;
+        var base = loc.pathname.indexOf('/ELMGHRABI') === 0 ? '/ELMGHRABI' : '';
+        var rel = loc.pathname.slice(base.length).replace(/^\/+/, '');
+        var target =
+          loc.protocol +
+          '//' +
+          loc.host +
+          base +
+          '/?__spa=' +
+          encodeURIComponent(rel) +
+          (loc.search ? '&' + loc.search.slice(1) : '') +
+          (loc.hash || '');
+        loc.replace(target);
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

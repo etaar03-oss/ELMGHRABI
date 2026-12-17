@@ -38,6 +38,7 @@ import { db } from '../firebase';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
+import { buildCleanStoreUrl, resolveStoreSlug, slugifyTitle } from '../utils/cleanRoutes';
 
 const STORE_TABS = [
   { id: 'orders', label: 'الطلبات', icon: ShoppingCart },
@@ -104,12 +105,8 @@ export function StoreDashboardPage({ onSelectTab }) {
     return () => window.removeEventListener('elmghrabi-store-tab', onSwitchStoreTab);
   }, []);
 
-  // Store ID & Live Public Store URL
+  // Store ID, Human-Readable Slug & Clean Live Store URL (no raw UID in URL!)
   const storeId = (user?.businessId || user?.uid || 'elmghrabi-main').replace(/[^a-zA-Z0-9_-]/g, '');
-  const liveStoreUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}?store=${encodeURIComponent(storeId)}`
-      : `https://etaar03-oss.github.io/ELMGHRABI/?store=${encodeURIComponent(storeId)}`;
 
   const branchesList = useMemo(() => {
     const s = new Set([settings.branchName || 'الفرع الرئيسي']);
@@ -148,6 +145,8 @@ export function StoreDashboardPage({ onSelectTab }) {
     qrShowLogo: true,
   };
   const [cfg, setCfg] = useState(savedCfg);
+  const storeSlug = resolveStoreSlug(cfg, settings, storeId);
+  const liveStoreUrl = buildCleanStoreUrl(storeSlug);
 
   useEffect(() => {
     if ((addonData.store_config || [])[0]) {
@@ -312,8 +311,10 @@ export function StoreDashboardPage({ onSelectTab }) {
       replyNote: m.replyNote || '',
       updatedAt: m.updatedAt || m.date || '',
     }));
+    const activeSlug = resolveStoreSlug(overrideCfg, settings, storeId);
     const payload = {
       storeId,
+      storeSlug: activeSlug,
       storeName: overrideCfg.storeName || settings.businessName || 'متجر المغربي',
       address: settings.address || '',
       whatsapp: overrideCfg.whatsappNumber || settings.phone || '01124158545',
@@ -348,9 +349,15 @@ export function StoreDashboardPage({ onSelectTab }) {
         })),
     };
     try {
-      localStorage.setItem(`elmghrabi_public_store_${storeId}`, JSON.stringify(payload));
+      const serialized = JSON.stringify(payload);
+      localStorage.setItem(`elmghrabi_public_store_${storeId}`, serialized);
+      localStorage.setItem(`elmghrabi_public_store_slug_${activeSlug}`, serialized);
       if (db) {
-        await setDoc(doc(db, 'publicCustomerPortals', `store_${storeId}`), JSON.parse(JSON.stringify(payload)));
+        const cleanDoc = JSON.parse(serialized);
+        await Promise.all([
+          setDoc(doc(db, 'publicCustomerPortals', `store_${storeId}`), cleanDoc),
+          setDoc(doc(db, 'publicCustomerPortals', `slug_${activeSlug}`), cleanDoc),
+        ]);
       }
     } catch {
       // ignore offline sync error
@@ -496,7 +503,7 @@ export function StoreDashboardPage({ onSelectTab }) {
     showToast(t('تم تحويل طلب المتجر إلى فاتورة مبيعات فعلية وخصم المخزون بنجاح', 'Order converted to invoice & stock deducted'));
   };
 
-  const getOrderTrackUrl = (ord) => `${liveStoreUrl}&track=${encodeURIComponent(ord?.orderNo || '')}`;
+  const getOrderTrackUrl = (ord) => buildCleanStoreUrl(storeSlug, `/track/${encodeURIComponent(ord?.orderNo || '')}`);
 
   const handleSendOrderWhatsApp = (ord) => {
     const trackUrl = getOrderTrackUrl(ord);
@@ -985,6 +992,16 @@ export function StoreDashboardPage({ onSelectTab }) {
             {compSubTab === 'identity' && (
               <div className="space-y-3">
                 <div><label className="block font-bold text-slate-600 mb-1">اسم المتجر الظاهر للعملاء:</label><input value={cfg.storeName} onChange={(e) => setCfg({ ...cfg, storeName: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" /></div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">الاسم المختصر في الرابط (Clean Link Slug):</label>
+                  <input
+                    value={cfg.storeSlug ?? ''}
+                    placeholder={storeSlug}
+                    onChange={(e) => setCfg({ ...cfg, storeSlug: slugifyTitle(e.target.value, '') })}
+                    className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-blue-50/40 font-mono text-blue-700 font-bold"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-1 font-mono truncate" dir="ltr">{liveStoreUrl}</div>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className="block font-bold text-slate-600 mb-1">اللون الأساسي:</label><input type="color" value={cfg.primaryColor} onChange={(e) => setCfg({ ...cfg, primaryColor: e.target.value })} className="w-full h-10 rounded-xl border border-slate-200 cursor-pointer" /></div>
                   <div><label className="block font-bold text-slate-600 mb-1">اللون الثانوي:</label><input type="color" value={cfg.accentColor} onChange={(e) => setCfg({ ...cfg, accentColor: e.target.value })} className="w-full h-10 rounded-xl border border-slate-200 cursor-pointer" /></div>
@@ -1232,7 +1249,7 @@ export function StoreDashboardPage({ onSelectTab }) {
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => {
-                    navigator.clipboard?.writeText(`${liveStoreUrl}&contact=1`);
+                    navigator.clipboard?.writeText(buildCleanStoreUrl(storeSlug, '/contact'));
                     showToast('تم نسخ رابط صفحة تواصل العملاء في المتجر');
                   }}
                   className="px-3.5 py-2 rounded-xl bg-blue-50 text-blue-700 font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
