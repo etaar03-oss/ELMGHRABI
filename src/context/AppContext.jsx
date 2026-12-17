@@ -37,6 +37,7 @@ import { playSaveSound, playAlertSound } from '../utils/soundEffects';
 import { buildCleanPortalUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
 import { resolveStoreSlug } from '../utils/cleanRoutes';
+import { DEFAULT_QUICK_LINKS } from '../components/QuickLinksStrip';
 
 const AppContext = createContext(null);
 const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
@@ -144,6 +145,9 @@ export function AppProvider({ children }) {
   );
   const [trialSettings, setTrialSettings] = useState(() =>
     loadLocal('trialSettings', DEFAULT_TRIAL_SETTINGS)
+  );
+  const [quickLinksConfig, setQuickLinksConfig] = useState(() =>
+    loadLocal('quickLinksConfig', DEFAULT_QUICK_LINKS)
   );
   const trialLabels = useMemo(() => buildTrialLabels(trialSettings), [trialSettings]);
 
@@ -297,6 +301,11 @@ export function AppProvider({ children }) {
           setTrialSettings(nextTS);
           saveLocal('trialSettings', nextTS);
         }
+        if (data.quickLinksConfig && typeof data.quickLinksConfig === 'object') {
+          const nextQL = { ...DEFAULT_QUICK_LINKS, ...data.quickLinksConfig };
+          setQuickLinksConfig(nextQL);
+          saveLocal('quickLinksConfig', nextQL);
+        }
       }
     } catch {
       // ignore offline fallback
@@ -324,6 +333,11 @@ export function AppProvider({ children }) {
             setTrialSettings(nextTS);
             saveLocal('trialSettings', nextTS);
           }
+          if (data.quickLinksConfig && typeof data.quickLinksConfig === 'object') {
+            const nextQL = { ...DEFAULT_QUICK_LINKS, ...data.quickLinksConfig };
+            setQuickLinksConfig(nextQL);
+            saveLocal('quickLinksConfig', nextQL);
+          }
         }
       },
       () => {}
@@ -343,6 +357,16 @@ export function AppProvider({ children }) {
           const parsed = JSON.parse(e.newValue);
           if (parsed && typeof parsed === 'object') {
             setTrialSettings({ ...DEFAULT_TRIAL_SETTINGS, ...parsed });
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (e.key === `${LOCAL_PREFIX}quickLinksConfig` && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed && typeof parsed === 'object') {
+            setQuickLinksConfig({ ...DEFAULT_QUICK_LINKS, ...parsed });
           }
         } catch {
           // ignore
@@ -517,6 +541,7 @@ export function AppProvider({ children }) {
       saveLocal('globalAnnouncement', globalAnnouncement);
       saveLocal('tutorialVideos', tutorialVideos);
       saveLocal('trialSettings', trialSettings);
+      saveLocal('quickLinksConfig', quickLinksConfig);
     }
   }, [
     authMode,
@@ -536,6 +561,7 @@ export function AppProvider({ children }) {
     globalAnnouncement,
     tutorialVideos,
     trialSettings,
+    quickLinksConfig,
   ]);
 
   // Initialize a brand-new company with ZERO fake/demo business data (100% clean workspace!)
@@ -1890,6 +1916,17 @@ export function AppProvider({ children }) {
     return cleaned;
   };
 
+  const adminSaveQuickLinks = async (nextLinks) => {
+    const cleaned = { ...DEFAULT_QUICK_LINKS, ...(nextLinks || {}) };
+    setQuickLinksConfig(cleaned);
+    saveLocal('quickLinksConfig', cleaned);
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'platform', 'config'), { quickLinksConfig: cleaned }, { merge: true }).catch(() => {});
+    }
+    showToast(lang === 'ar' ? 'تم حفظ وتحديث الروابط السريعة على جميع الحسابات!' : 'Quick links saved platform-wide!');
+    return cleaned;
+  };
+
   const loadSampleData = async () => {
     if (authMode === 'firebase' && db && user?.uid) {
       await seedFirebaseForUser(user.uid, settings);
@@ -1994,6 +2031,7 @@ export function AppProvider({ children }) {
         globalAnnouncement,
         tutorialVideos,
         trialSettings,
+        quickLinksConfig,
         trialLabels,
         currencyInfo,
         formatMoney,
@@ -2041,6 +2079,7 @@ export function AppProvider({ children }) {
         adminSaveAnnouncement,
         adminSaveTutorials,
         adminSaveTrialSettings,
+        adminSaveQuickLinks,
         loadSampleData,
       }}
     >

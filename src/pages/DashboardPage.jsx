@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { QuickLinksStrip } from '../components/QuickLinksStrip';
 
 // Lightweight Interactive SVG Line Chart (Highcharts-style with circular point markers, gridlines & tooltips)
 function HighchartsStyleLineChart({ data, yLabel, branchLabel, formatMoney }) {
@@ -903,6 +904,9 @@ export function DashboardPage({ onSelectTab }) {
           </table>
         </div>
       </div>
+
+      {/* Live Quick Links at bottom of Dashboard */}
+      <QuickLinksStrip onSelectTab={onSelectTab} />
     </div>
   );
 }

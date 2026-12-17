@@ -29,6 +29,7 @@ import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
 import { buildCleanPromoUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
+import { DEFAULT_QUICK_LINKS } from '../components/QuickLinksStrip';
 
 export function SuperAdminPage() {
   const {
@@ -38,6 +39,7 @@ export function SuperAdminPage() {
     globalAnnouncement,
     tutorialVideos,
     trialSettings,
+    quickLinksConfig,
     adminUpdateTenantSubscription,
     adminApproveRequest,
     adminRejectRequest,
@@ -46,6 +48,7 @@ export function SuperAdminPage() {
     adminSaveAnnouncement,
     adminSaveTutorials,
     adminSaveTrialSettings,
+    adminSaveQuickLinks,
     showToast,
     t,
   } = useApp();
@@ -91,6 +94,13 @@ export function SuperAdminPage() {
   useEffect(() => {
     setTrialDraft({ ...DEFAULT_TRIAL_SETTINGS, ...(trialSettings || {}) });
   }, [trialSettings]);
+  const [quickLinksDraft, setQuickLinksDraft] = useState(() => ({
+    ...DEFAULT_QUICK_LINKS,
+    ...(quickLinksConfig || {}),
+  }));
+  useEffect(() => {
+    setQuickLinksDraft({ ...DEFAULT_QUICK_LINKS, ...(quickLinksConfig || {}) });
+  }, [quickLinksConfig]);
   const previewTrialLabels = buildTrialLabels(trialDraft);
   const activeTrialDays = Math.max(1, Number(trialSettings?.trialDays || 30));
   const [previewReceipt, setPreviewReceipt] = useState(null);
@@ -552,6 +562,7 @@ export function SuperAdminPage() {
           },
           { id: 'plans', icon: Sliders, label: t('التحكم في الباقات والأسعار', 'Plans & Pricing') },
           { id: 'trial-settings', icon: Clock, label: t('إعدادات الفترة التجريبية', 'Trial Settings') },
+          { id: 'quick-links', icon: ExternalLink, label: t('الروابط السريعة', 'Quick Links') },
           { id: 'tutorials', icon: PlayCircle, label: t('فيديوهات الشرح (كيف أبدأ؟)', 'Tutorial Videos') },
           { id: 'broadcast', icon: Megaphone, label: t('إشعار عام للمنصة', 'Global Announcement') },
         ].map((tab) => (
@@ -1621,6 +1632,66 @@ export function SuperAdminPage() {
                 </span>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: Live Quick Links Manager */}
+      {activeSubTab === 'quick-links' && (
+        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs max-w-3xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                <ExternalLink className="w-5 h-5 text-blue-600" />
+                {t('إدارة الروابط السريعة الحية أسفل لوحة التحكم', 'Manage Live Quick Links (Bottom of Dashboard)')}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {t('تظهر هذه الروابط الحية في قسم «روابط سريعة» أسفل الصفحة الرئيسية ولوحة المتابعة لجميع المستخدمين.', 'Shown live under Quick Links at the bottom of Home & Dashboard.')}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3 text-xs">
+            {[
+              { key: 'appleStoreUrl', label: 'Apple Store (iOS)' },
+              { key: 'googlePlayUrl', label: 'Google Play (Android)' },
+              { key: 'windowsUrl', label: 'Windows App URL' },
+              { key: 'macUrl', label: 'Mac App URL' },
+              { key: 'anyDeskUrl', label: 'Any Desk Remote Support URL' },
+              { key: 'tutorialsUrl', label: 'شروحات (YouTube / Video Playlist)' },
+              { key: 'supportWhatsappUrl', label: 'دعم فني (WhatsApp / Helpdesk)' },
+              { key: 'subscriptionUrl', label: 'الاشتراك (اتركه فارغاً لفتح صفحة الاشتراكات داخل التطبيق)' },
+            ].map((fld) => (
+              <div key={fld.key}>
+                <label className="block font-extrabold text-slate-700 mb-1">{fld.label}</label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={quickLinksDraft[fld.key] || ''}
+                  onChange={(e) => setQuickLinksDraft((p) => ({ ...p, [fld.key]: e.target.value }))}
+                  placeholder="https://..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-[11px] outline-none focus:border-blue-500"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => adminSaveQuickLinks(quickLinksDraft)}
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              {t('حفظ وتطبيق الروابط الحية الآن', 'Save Live Quick Links')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuickLinksDraft({ ...DEFAULT_QUICK_LINKS })}
+              className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              {t('استعادة الروابط الافتراضية', 'Reset Defaults')}
+            </button>
           </div>
         </div>
       )}

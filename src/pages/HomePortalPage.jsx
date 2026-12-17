@@ -21,13 +21,9 @@ import {
   ShieldCheck,
   TrendingUp,
   Clock,
-  Headphones,
-  CreditCard,
-  GraduationCap,
-  Monitor,
-  Smartphone,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { QuickLinksStrip } from '../components/QuickLinksStrip';
 
 export function HomePortalPage({ onSelectTab }) {
   const { user, isSuperAdmin, t } = useApp();
@@ -98,17 +94,6 @@ export function HomePortalPage({ onSelectTab }) {
     },
   ];
 
-  const quickLinks = [
-    { label: 'Apple Store', icon: Smartphone, color: 'text-slate-700', action: () => onSelectTab('apps') },
-    { label: 'Google Play', icon: Smartphone, color: 'text-emerald-600', action: () => onSelectTab('apps') },
-    { label: 'Windows', icon: Monitor, color: 'text-blue-600', action: () => onSelectTab('apps') },
-    { label: 'Mac', icon: Monitor, color: 'text-sky-600', action: () => onSelectTab('apps') },
-    { label: t('لوحة المدير', 'Super Admin'), icon: ShieldCheck, color: 'text-amber-600', action: () => onSelectTab(isSuperAdmin ? 'superadmin' : 'subscription') },
-    { label: t('شروحات', 'Guides'), icon: GraduationCap, color: 'text-emerald-600', action: () => onSelectTab('dashboard') },
-    { label: t('الاشتراك', 'Subscription'), icon: CreditCard, color: 'text-blue-600', action: () => onSelectTab('subscription') },
-    { label: t('دعم فني', 'Support'), icon: Headphones, color: 'text-teal-600', href: 'https://wa.me/201124158545' },
-  ];
-
   return (
     <div className="space-y-6 py-1">
       {/* Centered Welcome Header matching cashcl.com/index */}
@@ -159,39 +144,8 @@ export function HomePortalPage({ onSelectTab }) {
         ))}
       </div>
 
-      {/* Quick Links Horizontal Strip (روابط سريعة) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
-        <div className="flex items-center gap-3 mb-4">
-          <span className="h-px flex-1 bg-slate-200" />
-          <span className="text-xs font-black text-blue-600">{t('روابط سريعة', 'Quick Links')}</span>
-          <span className="h-px flex-1 bg-slate-200" />
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-          {quickLinks.map((lnk, idx) =>
-            lnk.href ? (
-              <a
-                key={idx}
-                href={lnk.href}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-xl border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-blue-300 hover:shadow-xs py-3.5 px-2 flex flex-col items-center justify-center gap-2 transition"
-              >
-                <lnk.icon className={`w-5 h-5 ${lnk.color}`} />
-                <span className="text-xs font-extrabold text-slate-700">{lnk.label}</span>
-              </a>
-            ) : (
-              <button
-                key={idx}
-                onClick={lnk.action}
-                className="rounded-xl border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-blue-300 hover:shadow-xs py-3.5 px-2 flex flex-col items-center justify-center gap-2 transition cursor-pointer"
-              >
-                <lnk.icon className={`w-5 h-5 ${lnk.color}`} />
-                <span className="text-xs font-extrabold text-slate-700">{lnk.label}</span>
-              </button>
-            )
-          )}
-        </div>
-      </div>
+      {/* Quick Links Horizontal Strip (روابط سريعة — روابط حية مباشرة) */}
+      <QuickLinksStrip onSelectTab={onSelectTab} />
 
       {/* Footer Tagline */}
       <div className="text-center text-xs font-bold text-slate-400 pt-2">
