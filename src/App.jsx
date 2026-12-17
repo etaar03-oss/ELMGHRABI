@@ -446,7 +446,11 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
   }
 
   // Exact Cash Cloud /pos/create & /pos/create?sub_type=repair Full-Screen POS mode
-  if ((activeTab === 'pos' || activeTab === 'pos-repair') && !accountLockState?.isLocked) {
+  if (
+    (activeTab === 'pos' || activeTab === 'pos-repair') &&
+    !accountLockState?.isLocked &&
+    planAccess.checkTabAccess(activeTab).allowed
+  ) {
     return (
       <PosPage
         subType={activeTab === 'pos-repair' ? 'repair' : 'default'}

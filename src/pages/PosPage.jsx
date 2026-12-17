@@ -42,6 +42,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     products,
     contacts,
     invoices,
+    expenses,
     settings,
     addonData,
     saveAddonRecord,
@@ -81,6 +82,178 @@ export function PosPage({ onExitPos, subType = 'default' }) {
   const [scannerEnabled, setScannerEnabled] = useState(true);
   const [lastScannedCode, setLastScannedCode] = useState('');
   const [receiptInvoice, setReceiptInvoice] = useState(null);
+
+  // =========================================================================
+  // SHIFT MOVEMENT & CASH INVENTORY ON POS START (حركة الشفت والنقدية بالجرد)
+  // =========================================================================
+  const shifts = addonData?.pos_shifts || [];
+  const openShift = useMemo(() => shifts.find((s) => s.status === 'open') || null, [shifts]);
+  const lastClosedShift = useMemo(() => shifts.find((s) => s.status === 'closed') || null, [shifts]);
+  const [shiftPromptDismissed, setShiftPromptDismissed] = useState(false);
+  const [forceOpenShiftModal, setForceOpenShiftModal] = useState(false);
+
+  const branchesForShift = useMemo(() => {
+    if (user && !user.isOwner && user.accessAllBranches === false && Array.isArray(user.allowedBranches) && user.allowedBranches.length > 0) {
+      return user.allowedBranches;
+    }
+    const list = [settings.branchName || 'الفرع الرئيسي (BL0001)'];
+    (addonData?.branches || []).forEach((b) => {
+      if (b?.name && !list.includes(b.name)) list.push(b.name);
+    });
+    return list;
+  }, [user, settings.branchName, addonData?.branches]);
+
+  const [shiftStartForm, setShiftStartForm] = useState({
+    shiftType: 'الشيفت الصباحي',
+    branch: '',
+    openingCash: '0',
+    notes: '',
+  });
+  const [showDenoms, setShowDenoms] = useState(false);
+  const [denomCounts, setDenomCounts] = useState({
+    200: '',
+    100: '',
+    50: '',
+    20: '',
+    10: '',
+    5: '',
+  });
+  const [closingShiftCash, setClosingShiftCash] = useState('');
+  const [closingShiftNote, setClosingShiftNote] = useState('');
+  const [showCloseShiftBox, setShowCloseShiftBox] = useState(false);
+
+  const updateDenomCount = (valKey, qtyStr) => {
+    const next = { ...denomCounts, [valKey]: qtyStr };
+    setDenomCounts(next);
+    const summed = Object.entries(next).reduce(
+      (s, [bill, count]) => s + Number(bill) * Math.max(0, Number(count || 0)),
+      0
+    );
+    setShiftStartForm((p) => ({ ...p, openingCash: String(summed) }));
+  };
+
+  const activeShiftMetrics = useMemo(() => {
+    if (!openShift) {
+      return {
+        shiftInvoices: [],
+        shiftExpenses: [],
+        cashSales: 0,
+        cardSales: 0,
+        creditSales: 0,
+        totalSales: 0,
+        totalExpenses: 0,
+        expectedCash: 0,
+      };
+    }
+    const startIso = openShift.openedAt || `${openShift.date}T00:00:00`;
+    const startDate = startIso.slice(0, 10);
+    const todayDate = new Date().toISOString().slice(0, 10);
+
+    const shiftInvoices = invoices.filter((inv) => {
+      if (inv.status === 'returned' || inv.status === 'quotation') return false;
+      if (inv.shiftId && inv.shiftId === openShift.id) return true;
+      const d = (inv.date || '').slice(0, 10);
+      return d >= startDate && d <= todayDate;
+    });
+    const shiftExpenses = (expenses || []).filter((ex) => {
+      const d = (ex.date || '').slice(0, 10);
+      return d >= startDate && d <= todayDate;
+    });
+
+    const cashSales = shiftInvoices
+      .filter((i) => !i.paymentMethod || i.paymentMethod === 'نقدي')
+      .reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+    const cardSales = shiftInvoices
+      .filter((i) => i.paymentMethod && i.paymentMethod !== 'نقدي' && i.paymentMethod !== 'آجل')
+      .reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+    const creditSales = shiftInvoices.reduce(
+      (s, i) => s + Math.max(0, Number(i.total || 0) - Number(i.paidAmount || 0)),
+      0
+    );
+    const totalSales = shiftInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
+    const totalExpenses = shiftExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+    const expectedCash =
+      Math.round((Number(openShift.openingCash || 0) + cashSales - totalExpenses) * 100) / 100;
+
+    return {
+      shiftInvoices,
+      shiftExpenses,
+      cashSales,
+      cardSales,
+      creditSales,
+      totalSales,
+      totalExpenses,
+      expectedCash,
+    };
+  }, [openShift, invoices, expenses]);
+
+  const handleStartNewPosShift = async (e) => {
+    e.preventDefault();
+    const now = new Date();
+    const nextShift = {
+      id: `sh-${Date.now()}`,
+      shiftNo: `SH-${String(shifts.length + 101)}`,
+      date: now.toISOString().slice(0, 10),
+      openedAt: now.toISOString(),
+      openedTimeLabel: now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      closedAt: '',
+      closedTimeLabel: '',
+      status: 'open',
+      cashierUid: user?.uid || '',
+      cashierName: user?.displayName || user?.username || user?.email || 'الكاشير',
+      shiftType: shiftStartForm.shiftType,
+      branch: shiftStartForm.branch || branchesForShift[0] || settings.branchName || 'الفرع الرئيسي',
+      openingCash: Number(shiftStartForm.openingCash || 0),
+      notes: shiftStartForm.notes,
+    };
+    await saveAddonRecord('pos_shifts', nextShift);
+    setForceOpenShiftModal(false);
+    setShiftPromptDismissed(true);
+    showToast(
+      t(
+        `تم بدء ${nextShift.shiftType} (${nextShift.shiftNo}) وتسجيل النقدية الافتتاحية ${formatMoney(nextShift.openingCash)}`,
+        `Shift ${nextShift.shiftNo} started`
+      )
+    );
+  };
+
+  const handleClosePosShift = async (e) => {
+    e.preventDefault();
+    if (!openShift) return;
+    const now = new Date();
+    const actualCash = Number(closingShiftCash !== '' ? closingShiftCash : activeShiftMetrics.expectedCash);
+    const variance = Math.round((actualCash - activeShiftMetrics.expectedCash) * 100) / 100;
+    const closedRec = {
+      ...openShift,
+      status: 'closed',
+      closedAt: now.toISOString(),
+      closedTimeLabel: now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      invoiceCount: activeShiftMetrics.shiftInvoices.length,
+      cashSales: activeShiftMetrics.cashSales,
+      cardSales: activeShiftMetrics.cardSales,
+      creditSales: activeShiftMetrics.creditSales,
+      totalSales: activeShiftMetrics.totalSales,
+      totalExpenses: activeShiftMetrics.totalExpenses,
+      expectedCash: activeShiftMetrics.expectedCash,
+      actualCash,
+      variance,
+      closeNote: closingShiftNote,
+    };
+    await saveAddonRecord('pos_shifts', closedRec);
+    setShowCloseShiftBox(false);
+    setShowRegisterModal(false);
+    setClosingShiftCash('');
+    setClosingShiftNote('');
+    setShiftPromptDismissed(false);
+    showToast(
+      t(
+        `تم إغلاق وجرد الشيفت ${closedRec.shiftNo} — الفعلي: ${formatMoney(actualCash)}`,
+        `Shift ${closedRec.shiftNo} closed`
+      )
+    );
+  };
+
+  const showNewShiftPrompt = forceOpenShiftModal || (!openShift && !shiftPromptDismissed);
 
   // Repair POS Mode (/pos/create?sub_type=repair) State
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -454,12 +627,23 @@ export function PosPage({ onExitPos, subType = 'default' }) {
           )}
           <button
             type="button"
-            onClick={() => setShowRegisterModal(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
-            title={t('تفاصيل الوردية وسجل الكاشير', 'Register Details')}
+            onClick={() => {
+              if (!openShift) {
+                setForceOpenShiftModal(true);
+              } else {
+                setShowCloseShiftBox(false);
+                setShowRegisterModal(true);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+            title={t('حركة الشفت والنقدية بالجرد', 'Shift Movement & Cash Inventory')}
           >
             <Clock className="w-4 h-4" />
-            <span className="hidden lg:inline">{t('سجل الكاشير', 'Register')}</span>
+            <span className="hidden lg:inline">
+              {openShift
+                ? `${openShift.shiftNo} • ${formatMoney(activeShiftMetrics.expectedCash)}`
+                : t('بدء شفت جديد بالجرد', 'Start Shift & Count')}
+            </span>
           </button>
 
           <button
@@ -1154,17 +1338,293 @@ export function PosPage({ onExitPos, subType = 'default' }) {
         </div>
       )}
 
-      {/* REGISTER SHIFT SUMMARY MODAL */}
-      {showRegisterModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-3 text-xs">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-2.5">
-              <h3 className="font-black text-sm">{t('ملخص مناوبة الكاشير الحالية', 'Current Shift Register')}</h3>
-              <button onClick={() => setShowRegisterModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+      {/* REGISTER SHIFT MOVEMENT & CASH INVENTORY MODAL (حركة الشفت والنقدية بالجرد) */}
+      {showRegisterModal && openShift && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-3.5 text-xs max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-black text-sm text-slate-900 flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-emerald-600" />
+                  {t('حركة الشفت والنقدية بالجرد', 'Shift Movement & Cash Inventory')}
+                </h3>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  {openShift.shiftNo} • {openShift.cashierName} • {openShift.branch} ({openShift.openedTimeLabel})
+                </div>
+              </div>
+              <button onClick={() => setShowRegisterModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
-            <div className="flex justify-between"><span>{t('عدد الفواتير:', 'Total Invoices:')}</span><b>{invoices.length}</b></div>
-            <div className="flex justify-between"><span>{t('إجمالي المحصّل:', 'Total Collected:')}</span><b className="text-emerald-700">{formatMoney(invoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0))}</b></div>
+
+            <div className="space-y-2 bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80">
+              <div className="flex justify-between"><span>{t('العهدة الافتتاحية بالدرج:', 'Opening Cash:')}</span><b>{formatMoney(openShift.openingCash)}</b></div>
+              <div className="flex justify-between"><span>{t('عدد فواتير الشفت:', 'Shift Invoices:')}</span><b>{activeShiftMetrics.shiftInvoices.length}</b></div>
+              <div className="flex justify-between"><span>{t('مبيعات نقدي (كاش):', 'Cash Sales:')}</span><b className="text-emerald-700">+{formatMoney(activeShiftMetrics.cashSales)}</b></div>
+              <div className="flex justify-between"><span>{t('مبيعات بطاقة / تحويل:', 'Card / Bank Sales:')}</span><b className="text-blue-700">{formatMoney(activeShiftMetrics.cardSales)}</b></div>
+              <div className="flex justify-between"><span>{t('مبيعات آجل:', 'Credit Sales:')}</span><b className="text-amber-700">{formatMoney(activeShiftMetrics.creditSales)}</b></div>
+              <div className="flex justify-between"><span>{t('مصروفات خلال الشفت:', 'Shift Expenses:')}</span><b className="text-rose-600">-{formatMoney(activeShiftMetrics.totalExpenses)}</b></div>
+              <div className="flex justify-between border-t border-slate-200 pt-2 font-black text-sm">
+                <span>{t('النقدية المتوقعة بالدرج (الجرد):', 'Expected Drawer Cash:')}</span>
+                <span className="text-emerald-700">{formatMoney(activeShiftMetrics.expectedCash)}</span>
+              </div>
+            </div>
+
+            {!showCloseShiftBox ? (
+              <div className="flex justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  {t('متابعة البيع', 'Continue Selling')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClosingShiftCash(String(activeShiftMetrics.expectedCash));
+                    setShowCloseShiftBox(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer"
+                >
+                  {t('إغلاق وجرد الشفت الآن', 'Close & Reconcile Shift')}
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleClosePosShift} className="space-y-2.5 border-t border-slate-100 pt-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {t('النقدية الفعلية بالدرج بعد الجرد *', 'Actual Counted Cash in Drawer *')}
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={closingShiftCash}
+                    onChange={(e) => setClosingShiftCash(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-emerald-400 bg-white text-sm font-black text-emerald-700 text-center outline-none"
+                  />
+                </div>
+                {closingShiftCash !== '' && (
+                  <div className={`p-2 rounded-xl font-black text-center ${
+                    Number(closingShiftCash) - activeShiftMetrics.expectedCash === 0
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : Number(closingShiftCash) - activeShiftMetrics.expectedCash > 0
+                      ? 'bg-blue-50 text-blue-700'
+                      : 'bg-rose-50 text-rose-700'
+                  }`}>
+                    {t('الفرق (عجز / زيادة):', 'Variance:')}{' '}
+                    {formatMoney(Math.round((Number(closingShiftCash) - activeShiftMetrics.expectedCash) * 100) / 100)}
+                  </div>
+                )}
+                <input
+                  value={closingShiftNote}
+                  onChange={(e) => setClosingShiftNote(e.target.value)}
+                  placeholder={t('ملاحظات جرد وإغلاق الشفت...', 'Closing count note...')}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setShowCloseShiftBox(false)} className="px-3.5 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">
+                    {t('رجوع', 'Back')}
+                  </button>
+                  <button type="submit" className="px-5 py-2 rounded-xl bg-rose-600 text-white font-extrabold cursor-pointer">
+                    {t('تأكيد الإغلاق والجرد', 'Confirm Close')}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
+        </div>
+      )}
+
+      {/* NEW SHIFT START & CASH INVENTORY PROMPT MODAL (رسالة حركة الشفت والنقدية بالجرد عند بدء شفت جديد) */}
+      {showNewShiftPrompt && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <form
+            onSubmit={handleStartNewPosShift}
+            className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-t-4 border-t-emerald-600 space-y-4 text-xs max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black mb-1">
+                  <Banknote className="w-3 h-3" />
+                  {t('بداية شفت جديد للكاشير', 'New Cashier Shift Setup')}
+                </span>
+                <h3 className="font-black text-base text-slate-900">
+                  {t('رسالة حركة الشفت والنقدية بالجرد', 'Shift Movement & Cash Opening Inventory')}
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {t(
+                    'راجع رصيد الصندوق واستلم العهدة الافتتاحية بالجرد قبل بدء عمليات الكاشير.',
+                    'Review last shift handover & count opening cash inventory before starting POS sales.'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setForceOpenShiftModal(false);
+                  setShiftPromptDismissed(true);
+                }}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer"
+                title={t('إغلاق', 'Close')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Handover Summary from Last Closed Shift */}
+            {lastClosedShift && (
+              <div className="rounded-2xl bg-blue-50/70 border border-blue-200/80 p-3.5 space-y-2">
+                <div className="flex items-center justify-between font-black text-blue-900">
+                  <span>{t('ملخص آخر شفت مغلق (استلام العهدة بالجرد):', 'Last Closed Shift Handover:')}</span>
+                  <span className="font-mono text-[11px]">{lastClosedShift.shiftNo} • {lastClosedShift.date}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  <div className="bg-white rounded-xl p-2 border border-blue-100">
+                    <span className="text-slate-400 block">{t('الكاشير السابق', 'Last Cashier')}</span>
+                    <b className="text-slate-800 truncate block">{lastClosedShift.cashierName}</b>
+                  </div>
+                  <div className="bg-white rounded-xl p-2 border border-blue-100">
+                    <span className="text-slate-400 block">{t('مبيعات النقدي', 'Cash Sales')}</span>
+                    <b className="text-emerald-700">{formatMoney(lastClosedShift.cashSales || 0)}</b>
+                  </div>
+                  <div className="bg-white rounded-xl p-2 border border-blue-100">
+                    <span className="text-slate-400 block">{t('المتوقع بالجرد', 'Expected')}</span>
+                    <b className="text-blue-700">{formatMoney(lastClosedShift.expectedCash || 0)}</b>
+                  </div>
+                  <div className="bg-white rounded-xl p-2 border border-blue-100">
+                    <span className="text-slate-400 block">{t('الفعلي المستلم', 'Actual Counted')}</span>
+                    <b className="text-slate-900">{formatMoney(lastClosedShift.actualCash || 0)}</b>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[11px] font-bold text-slate-600">
+                    {t('فرق الجرد السابق:', 'Previous Variance:')}{' '}
+                    <b className={(lastClosedShift.variance || 0) < 0 ? 'text-rose-600' : 'text-emerald-700'}>
+                      {formatMoney(lastClosedShift.variance || 0)}
+                    </b>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShiftStartForm((p) => ({
+                        ...p,
+                        openingCash: String(lastClosedShift.actualCash ?? lastClosedShift.expectedCash ?? 0),
+                      }))
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[10px] font-black cursor-pointer"
+                  >
+                    {t('استلام نفس الرصيد الفعلي كعهدة افتتاحية', 'Carry Over Actual Cash')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Cashier Info & Shift Options */}
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">{t('الكاشير / الموظف:', 'Cashier:')}</label>
+                <input
+                  readOnly
+                  value={user?.displayName || user?.username || 'الكاشير'}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-black text-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">{t('فترة الشفت:', 'Shift Type:')}</label>
+                <select
+                  value={shiftStartForm.shiftType}
+                  onChange={(e) => setShiftStartForm((p) => ({ ...p, shiftType: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold bg-white"
+                >
+                  <option>الشيفت الصباحي</option>
+                  <option>الشيفت المسائي</option>
+                  <option>الشيفت الليلي</option>
+                </select>
+              </div>
+              {branchesForShift.length > 1 && (
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-600 mb-1">{t('الفرع / نقطة البيع:', 'Branch / Register:')}</label>
+                  <select
+                    value={shiftStartForm.branch || branchesForShift[0]}
+                    onChange={(e) => setShiftStartForm((p) => ({ ...p, branch: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold bg-white"
+                  >
+                    {branchesForShift.map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* Opening Cash Amount + Optional Cash Denominations Counter */}
+            <div className="space-y-2 rounded-2xl bg-emerald-50/60 border border-emerald-200 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-black text-emerald-900">
+                  {t('النقدية الافتتاحية بالدرج عند بدء الشفت (بالجرد) *', 'Opening Cash in Drawer (Counted) *')}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowDenoms((p) => !p)}
+                  className="text-[11px] font-black text-blue-700 hover:underline cursor-pointer"
+                >
+                  {showDenoms ? t('إخفاء حاسبة الفئات ▲', 'Hide Bills ▲') : t('جرد بالفئات النقدية (200/100/50...) ▼', 'Count by Cash Bills ▼')}
+                </button>
+              </div>
+              <input
+                required
+                type="number"
+                min="0"
+                step="any"
+                autoFocus
+                value={shiftStartForm.openingCash}
+                onChange={(e) => setShiftStartForm((p) => ({ ...p, openingCash: e.target.value }))}
+                className="w-full px-4 py-2.5 rounded-xl border-2 border-emerald-400 bg-white text-lg font-black text-emerald-700 text-center outline-none"
+              />
+
+              {showDenoms && (
+                <div className="grid grid-cols-3 gap-2 pt-2">
+                  {[200, 100, 50, 20, 10, 5].map((bill) => (
+                    <div key={bill} className="bg-white rounded-xl border border-emerald-200 p-2 flex items-center justify-between gap-1.5">
+                      <span className="font-black text-slate-700">{bill} ×</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={denomCounts[bill]}
+                        onChange={(e) => updateDenomCount(bill, e.target.value)}
+                        placeholder="0"
+                        className="w-14 px-1.5 py-1 rounded-lg border border-slate-200 text-center font-mono font-bold"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <input
+              value={shiftStartForm.notes}
+              onChange={(e) => setShiftStartForm((p) => ({ ...p, notes: e.target.value }))}
+              placeholder={t('ملاحظات استلام الصندوق والجرد (اختياري)...', 'Opening handover notes (optional)...')}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => onExitPos?.('index')}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold cursor-pointer"
+              >
+                {t('العودة للنظام', 'Back to System')}
+              </button>
+              <button
+                type="submit"
+                className="px-6 py-2.5 rounded-xl gradient-brand-rtl text-white font-black shadow-md cursor-pointer"
+              >
+                {t('تأكيد الجرد وبدء الشفت الآن', 'Confirm Inventory & Start Shift')}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
