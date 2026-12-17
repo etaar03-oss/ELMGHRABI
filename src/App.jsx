@@ -457,15 +457,15 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
       case 'sales-create':
         return <CreateInvoicePage onSelectTab={guardedSelectTab} />;
       case 'installments':
-        return <InstallmentsPage initialView="sheet" />;
+        return <InstallmentsPage initialView="sheet" onSelectTab={guardedSelectTab} />;
       case 'installment-plans':
-        return <InstallmentsPage initialView="plans" />;
+        return <InstallmentsPage initialView="plans" onSelectTab={guardedSelectTab} />;
       case 'installment-sells':
-        return <InstallmentsPage initialView="sells" />;
+        return <InstallmentsPage initialView="sells" onSelectTab={guardedSelectTab} />;
       case 'installment-customers':
-        return <InstallmentsPage initialView="customers" />;
+        return <InstallmentsPage initialView="customers" onSelectTab={guardedSelectTab} />;
       case 'installment-report':
-        return <InstallmentsPage initialView="report" />;
+        return <InstallmentsPage initialView="report" onSelectTab={guardedSelectTab} />;
       case 'bookings':
         return <BookingsPage />;
       case 'emenu':

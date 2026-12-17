@@ -1,8 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CalendarClock,
   CheckCircle2,
-  AlertTriangle,
   Plus,
   MessageCircle,
   Printer,
@@ -17,11 +17,20 @@ import {
   User,
   Clock,
   Banknote,
-  MoreVertical,
+  Eye,
+  Package,
+  Truck,
+  Copy,
+  RotateCcw,
+  ExternalLink,
+  Bell,
+  ChevronDown,
+  Save,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { QrCodeSvg } from '../components/QrCodeSvg';
+import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
 
 const DEFAULT_INSTALLMENT_SYSTEMS = [
   {
@@ -85,7 +94,7 @@ function calcInstallmentMath({ principal, count, period, unit, benefitPct, benef
   return { totalInterest, totalPay, perInstallment, principalPer, interestPer };
 }
 
-export function InstallmentsPage({ initialView = 'sheet' }) {
+export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
   const {
     installments,
     invoices,
@@ -96,6 +105,13 @@ export function InstallmentsPage({ initialView = 'sheet' }) {
     saveInstallmentPlan,
     collectInstallmentRow,
     removeInstallmentPlan,
+    createInvoice,
+    updateInvoice,
+    updateInvoiceStatus,
+    removeInvoice,
+    hasPermission,
+    getCustomerPortalUrl,
+    syncPublicCustomerPortal,
     settings,
     user,
     formatMoney,
@@ -184,7 +200,116 @@ export function InstallmentsPage({ initialView = 'sheet' }) {
   const [sellPayStatus, setSellPayStatus] = useState('all');
   const [sellSearch, setSellSearch] = useState('');
   const [openSellMenuId, setOpenSellMenuId] = useState(null);
+  const sellTriggerRef = useRef(null);
+  const sellMenuRef = useRef(null);
+  const [sellMenuPos, setSellMenuPos] = useState({ left: 16, top: 80, openUp: false, maxHeight: 380 });
   const [addInstModal, setAddInstModal] = useState(null);
+  const [inspectSaleInv, setInspectSaleInv] = useState(null);
+  const [editingSaleInv, setEditingSaleInv] = useState(null);
+  const [shippingModalInv, setShippingModalInv] = useState(null);
+  const [paymentsModalInv, setPaymentsModalInv] = useState(null);
+  const [addVoucherOpen, setAddVoucherOpen] = useState(false);
+  const [voucherForm, setVoucherForm] = useState({
+    amount: '',
+    paymentMethod: 'نقدا',
+    paidOn: todayIso,
+    account: 'الخزينة الرئيسية',
+    notes: '',
+  });
+
+  const repositionSellMenu = useCallback(() => {
+    const trigger = sellTriggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = 224;
+    const margin = 10;
+    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const spaceAbove = rect.top - margin;
+    const openUp = spaceBelow < 310 && spaceAbove > spaceBelow;
+    const avail = Math.max(180, (openUp ? spaceAbove : spaceBelow) - 8);
+    const left = Math.max(margin, Math.min(rect.left, window.innerWidth - menuWidth - margin));
+    const top = openUp ? Math.max(margin, rect.top - avail - 4) : rect.bottom + 4;
+    setSellMenuPos({ left, top, openUp, maxHeight: Math.min(430, avail) });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!openSellMenuId) return;
+    repositionSellMenu();
+  }, [openSellMenuId, repositionSellMenu]);
+
+  useEffect(() => {
+    if (!openSellMenuId) return;
+    const handleOutside = (e) => {
+      if (sellMenuRef.current?.contains(e.target) || sellTriggerRef.current?.contains(e.target)) return;
+      setOpenSellMenuId(null);
+    };
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') setOpenSellMenuId(null);
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('touchstart', handleOutside);
+    window.addEventListener('keydown', handleEscape);
+    window.addEventListener('resize', repositionSellMenu);
+    window.addEventListener('scroll', repositionSellMenu, true);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('touchstart', handleOutside);
+      window.removeEventListener('keydown', handleEscape);
+      window.removeEventListener('resize', repositionSellMenu);
+      window.removeEventListener('scroll', repositionSellMenu, true);
+    };
+  }, [openSellMenuId, repositionSellMenu]);
+
+  const printPackingSlip = (inv) => {
+    const w = window.open('', '_blank', 'width=820,height=720');
+    if (!w) return;
+    w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>ورقة التغليف ${inv.invoiceNumber}</title>
+    <style>
+      body { font-family: Tahoma, Arial, sans-serif; padding: 24px; color: #111; font-size: 13px; }
+      .hdr { display:flex; justify-content:space-between; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 16px; }
+      table { width:100%; border-collapse:collapse; margin-top: 12px; }
+      th, td { border: 1px solid #cbd5e1; padding: 8px; text-align:right; }
+      th { background:#f8fafc; }
+    </style></head><body>
+      <div class="hdr">
+        <div><h2 style="margin:0">${settings.businessName || 'المغربي كلاود'} — قسيمة التغليف والشحن</h2><div>${inv.branch || settings.branchName || ''}</div></div>
+        <div><b>رقم الفاتورة: ${inv.invoiceNumber}</b><div>التاريخ: ${inv.date}</div></div>
+      </div>
+      <div><b>اسم العميل:</b> ${inv.customerName || 'عميل نقدي'} &nbsp;|&nbsp; <b>رقم الاتصال:</b> ${inv.customerPhone || '—'}</div>
+      <div style="margin-top:6px"><b>عنوان التسليم:</b> ${inv.shippingAddress || '—'} &nbsp;|&nbsp; <b>حالة الشحن:</b> ${inv.shippingStatus || 'تم الطلب'}</div>
+      <table>
+        <thead><tr><th>#</th><th>الصنف</th><th>الكمية</th><th>ملاحظة التغليف</th></tr></thead>
+        <tbody>
+          ${(inv.items || []).map((it, idx) => `<tr><td>${idx + 1}</td><td>${it.name}</td><td><b>${it.qty || 1}</b></td><td>تم الفحص والتغليف ☐</td></tr>`).join('')}
+        </tbody>
+      </table>
+      <script>setTimeout(()=>window.print(),250)</script>
+    </body></html>`);
+    w.document.close();
+  };
+
+  const shareInvoiceWhatsApp = async (inv, modeType = 'new_sale') => {
+    await syncPublicCustomerPortal(inv);
+    const portalUrl = getCustomerPortalUrl(inv);
+    const matchedCust = (contacts || []).find((c) => c.id === inv.customerId || c.name === inv.customerName);
+    const phoneClean = (matchedCust?.phone || inv.customerPhone || '').replace(/[^0-9]/g, '');
+    const due = Math.max(0, Number(inv.total || 0) - Number(inv.paidAmount ?? inv.total ?? 0));
+    const header =
+      modeType === 'payment_received'
+        ? `✅ إشعار استلام دفعة للفاتورة (${inv.invoiceNumber})`
+        : modeType === 'payment_reminder'
+        ? `⏰ تذكير بدفع المستحق على الفاتورة (${inv.invoiceNumber})`
+        : `🧾 فاتورة مبيعات جديدة رقم (${inv.invoiceNumber})`;
+    const msg = encodeURIComponent(
+      `${header}\n` +
+        `العميل: ${inv.customerName || 'عميلنا العزيز'}\n` +
+        `إجمالي الفاتورة: ${formatMoney(inv.total)}\n` +
+        `المدفوع: ${formatMoney(inv.paidAmount ?? inv.total)}\n` +
+        `المتبقي: ${formatMoney(due)}\n` +
+        `رابط الفاتورة وكشف الحساب:\n${portalUrl}`
+    );
+    window.open(phoneClean ? `https://wa.me/${phoneClean}?text=${msg}` : `https://wa.me/?text=${msg}`, '_blank', 'noopener,noreferrer');
+  };
 
   // Page 3: عملاء التقسيط
   const [custFilterName, setCustFilterName] = useState('all');
@@ -751,15 +876,22 @@ export function InstallmentsPage({ initialView = 'sheet' }) {
                           <td className="px-3 py-2.5 text-center relative no-print">
                             <button
                               type="button"
-                              onClick={() => openAddInstallmentForSale(inv)}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
-                                alreadyPlanned
-                                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                  : 'bg-blue-600 text-white hover:bg-blue-700'
+                              onClick={(e) => {
+                                if (openSellMenuId === inv.id) {
+                                  setOpenSellMenuId(null);
+                                  return;
+                                }
+                                sellTriggerRef.current = e.currentTarget;
+                                setOpenSellMenuId(inv.id);
+                              }}
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer border transition ${
+                                openSellMenuId === inv.id
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
                               }`}
                             >
-                              <Banknote className="w-3 h-3" />
-                              {alreadyPlanned ? 'تقسيط إضافي' : 'تقسيط الفاتورة'}
+                              <span>{t('خيارات', 'Actions')}</span>
+                              <ChevronDown className="w-3 h-3" />
                             </button>
                           </td>
                           <td className="px-3 py-2.5 font-mono">{inv.date}</td>
@@ -1631,6 +1763,574 @@ export function InstallmentsPage({ initialView = 'sheet' }) {
           </div>
         </div>
       )}
+      {/* =================================================================== */}
+      {/* FLOATING PORTAL 12-ITEM CASH CLOUD ACTIONS MENU (/installment/sells)*/}
+      {/* =================================================================== */}
+      {openSellMenuId && (() => {
+        const inv = invoices.find((x) => x.id === openSellMenuId);
+        if (!inv) return null;
+        const menuItemCls =
+          'w-full px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 text-start cursor-pointer transition';
+        return createPortal(
+          <div
+            ref={sellMenuRef}
+            style={{
+              position: 'fixed',
+              top: sellMenuPos.top,
+              left: sellMenuPos.left,
+              maxHeight: sellMenuPos.maxHeight,
+            }}
+            dir="rtl"
+            className="z-[120] w-56 bg-white rounded-2xl shadow-2xl border border-slate-200 py-1.5 overflow-y-auto text-xs font-bold"
+          >
+            {/* 1. تقسيط الفاتورة */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenSellMenuId(null);
+                openAddInstallmentForSale(inv);
+              }}
+              className="w-full px-3.5 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 font-extrabold text-start cursor-pointer"
+            >
+              <Banknote className="w-3.5 h-3.5 text-emerald-600" />
+              {t('تقسيط الفاتورة', 'Installment on Invoice')}
+            </button>
+
+            {/* 2. فحص */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenSellMenuId(null);
+                setInspectSaleInv(inv);
+              }}
+              className={menuItemCls}
+            >
+              <Eye className="w-3.5 h-3.5 text-blue-600" />
+              {t('فحص', 'View')}
+            </button>
+
+            {/* 3. تعديل */}
+            {hasPermission('sell.update') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenSellMenuId(null);
+                  setEditingSaleInv({
+                    ...inv,
+                    items: (inv.items || []).map((l) => ({ ...l })),
+                  });
+                }}
+                className={menuItemCls}
+              >
+                <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
+                {t('تعديل', 'Edit')}
+              </button>
+            )}
+
+            {/* 4. حذف */}
+            {hasPermission('sell.delete') && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setOpenSellMenuId(null);
+                  if (!window.confirm(t(`هل أنت متأكد من حذف الفاتورة ${inv.invoiceNumber}؟`, 'Delete this invoice?'))) return;
+                  await removeInvoice(inv.id);
+                }}
+                className="w-full px-3.5 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 text-start cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {t('حذف', 'Delete')}
+              </button>
+            )}
+
+            {/* 5. طباعة الفاتورة */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenSellMenuId(null);
+                printThermalHtml({ invoice: inv, settings, formatMoney });
+              }}
+              className={menuItemCls}
+            >
+              <Printer className="w-3.5 h-3.5 text-slate-600" />
+              {t('طباعة الفاتورة', 'Print Invoice')}
+            </button>
+
+            {/* 6. التغليف */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenSellMenuId(null);
+                printPackingSlip(inv);
+              }}
+              className={menuItemCls}
+            >
+              <Package className="w-3.5 h-3.5 text-amber-600" />
+              {t('التغليف', 'Packing Slip')}
+            </button>
+
+            {/* 7. تعديل الشحن والتوصيل */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenSellMenuId(null);
+                setShippingModalInv({
+                  ...inv,
+                  shippingStatus: inv.shippingStatus || 'تم الطلب',
+                  shippingAddress: inv.shippingAddress || '',
+                  shippingDetails: inv.shippingDetails || '',
+                  deliveredTo: inv.deliveredTo || inv.customerName || '',
+                  shipping: inv.shipping || 0,
+                });
+              }}
+              className={menuItemCls}
+            >
+              <Truck className="w-3.5 h-3.5 text-cyan-600" />
+              {t('تعديل الشحن والتوصيل', 'Edit Shipping')}
+            </button>
+
+            {/* 8. سند القبض */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenSellMenuId(null);
+                setPaymentsModalInv(inv);
+              }}
+              className="w-full px-3.5 py-2 hover:bg-blue-50 flex items-center gap-2 text-blue-700 text-start cursor-pointer border-t border-slate-100"
+            >
+              <Receipt className="w-3.5 h-3.5 text-blue-600" />
+              {t('سند القبض', 'View Payments / Voucher')}
+            </button>
+
+            {/* 9. مبيعة مكررة */}
+            <button
+              type="button"
+              onClick={async () => {
+                setOpenSellMenuId(null);
+                const { id: _oldId, ...rest } = inv;
+                await createInvoice({
+                  ...rest,
+                  date: todayIso,
+                  invoiceNumber: `INV-${String(Date.now()).slice(-6)}`,
+                });
+                showToast(t('تم إنشاء مبيعة مكررة من الفاتورة بنجاح', 'Sale duplicated'));
+              }}
+              className={menuItemCls}
+            >
+              <Copy className="w-3.5 h-3.5 text-teal-600" />
+              {t('مبيعة مكررة', 'Duplicate Sell')}
+            </button>
+
+            {/* 10. مرجع المبيعات */}
+            <button
+              type="button"
+              onClick={async () => {
+                setOpenSellMenuId(null);
+                await updateInvoiceStatus(inv, 0, 'returned');
+                onSelectTab?.('sell-return');
+              }}
+              className={menuItemCls}
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-orange-600" />
+              {t('مرجع المبيعات', 'Sell Return')}
+            </button>
+
+            {/* 11. عرض رابط الفاتورة */}
+            <button
+              type="button"
+              onClick={async () => {
+                setOpenSellMenuId(null);
+                await syncPublicCustomerPortal(inv);
+                const url = getCustomerPortalUrl(inv);
+                navigator.clipboard?.writeText(url);
+                showToast(t('تم فتح ونسخ رابط الفاتورة بنجاح', 'Invoice link opened & copied'));
+                window.open(url, '_blank', 'noopener,noreferrer');
+              }}
+              className={menuItemCls}
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+              {t('عرض رابط الفاتورة', 'View Invoice URL')}
+            </button>
+
+            {/* 12. إشعار بيع جديد */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenSellMenuId(null);
+                shareInvoiceWhatsApp(inv, 'new_sale');
+              }}
+              className="w-full px-3.5 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 text-start cursor-pointer border-t border-slate-100"
+            >
+              <Bell className="w-3.5 h-3.5 text-emerald-600" />
+              {t('إشعار بيع جديد', 'New Sale Notification')}
+            </button>
+          </div>,
+          document.body
+        );
+      })()}
+
+      {/* =================================================================== */}
+      {/* MODAL A: فحص الفاتورة (InvoiceReceiptModal)                         */}
+      {/* =================================================================== */}
+      {inspectSaleInv && (
+        <InvoiceReceiptModal invoice={inspectSaleInv} onClose={() => setInspectSaleInv(null)} />
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL B: تعديل الفاتورة (Edit Sale Modal)                           */}
+      {/* =================================================================== */}
+      {editingSaleInv && (
+        <div className="fixed inset-0 z-[96] bg-slate-900/55 flex items-center justify-center p-4 no-print">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const subtotal = (editingSaleInv.items || []).reduce(
+                (s, l) => s + Number(l.qty || 0) * Number(l.price || 0),
+                0
+              );
+              const discount = Math.max(0, Number(editingSaleInv.discount || 0));
+              const shipping = Math.max(0, Number(editingSaleInv.shipping || 0));
+              const vatAmount = Math.max(0, Number(editingSaleInv.vatAmount || 0));
+              const total = Math.max(0, Math.round((subtotal - discount + vatAmount + shipping) * 100) / 100);
+              const paidAmount = Math.max(0, Math.min(total, Number(editingSaleInv.paidAmount || 0)));
+              const status = total - paidAmount <= 0.01 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
+              await updateInvoice({
+                ...editingSaleInv,
+                subtotal,
+                discount,
+                shipping,
+                vatAmount,
+                total,
+                paidAmount,
+                status,
+              });
+              setEditingSaleInv(null);
+            }}
+            className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-black text-sm text-slate-900">تعديل الفاتورة — {editingSaleInv.invoiceNumber}</h3>
+              <button type="button" onClick={() => setEditingSaleInv(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">اسم العميل:</label>
+                <input
+                  value={editingSaleInv.customerName || ''}
+                  onChange={(e) => setEditingSaleInv({ ...editingSaleInv, customerName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">المدفوع:</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editingSaleInv.paidAmount ?? 0}
+                  onChange={(e) => setEditingSaleInv({ ...editingSaleInv, paidAmount: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-emerald-700"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">الخصم:</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editingSaleInv.discount ?? 0}
+                  onChange={(e) => setEditingSaleInv({ ...editingSaleInv, discount: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">الشحن والتوصيل:</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editingSaleInv.shipping ?? 0}
+                  onChange={(e) => setEditingSaleInv({ ...editingSaleInv, shipping: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                />
+              </div>
+            </div>
+            <div className="max-h-44 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+              {(editingSaleInv.items || []).map((it, idx) => (
+                <div key={idx} className="p-2.5 flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800 truncate flex-1">{it.name}</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={it.qty || 1}
+                    onChange={(e) => {
+                      const next = editingSaleInv.items.map((row, rIdx) =>
+                        rIdx === idx ? { ...row, qty: Number(e.target.value || 1) } : row
+                      );
+                      setEditingSaleInv({ ...editingSaleInv, items: next });
+                    }}
+                    className="w-16 px-2 py-1 rounded border border-slate-200 text-center font-mono"
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={it.price || 0}
+                    onChange={(e) => {
+                      const next = editingSaleInv.items.map((row, rIdx) =>
+                        rIdx === idx ? { ...row, price: Number(e.target.value || 0) } : row
+                      );
+                      setEditingSaleInv({ ...editingSaleInv, items: next });
+                    }}
+                    className="w-24 px-2 py-1 rounded border border-slate-200 text-end font-mono"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setEditingSaleInv(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">إغلاق</button>
+              <button type="submit" className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1 cursor-pointer">
+                <Save className="w-3.5 h-3.5" />حفظ التعديلات
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL C: تعديل الشحن والتوصيل                                       */}
+      {/* =================================================================== */}
+      {shippingModalInv && (
+        <div className="fixed inset-0 z-[96] bg-slate-900/55 flex items-center justify-center p-4 no-print">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await updateInvoice({
+                ...shippingModalInv,
+                shipping: Number(shippingModalInv.shipping || 0),
+              });
+              setShippingModalInv(null);
+              showToast('تم تحديث بيانات الشحن والتوصيل بنجاح');
+            }}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-black text-sm text-slate-900">تعديل الشحن والتوصيل — {shippingModalInv.invoiceNumber}</h3>
+              <button type="button" onClick={() => setShippingModalInv(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">حالة الشحن:</label>
+                <select
+                  value={shippingModalInv.shippingStatus || 'تم الطلب'}
+                  onChange={(e) => setShippingModalInv({ ...shippingModalInv, shippingStatus: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value="تم الطلب">تم الطلب</option>
+                  <option value="مغلفة">مغلفة</option>
+                  <option value="شحنت">شحنت</option>
+                  <option value="تم التوصيل">تم التوصيل</option>
+                  <option value="ألغيت">ألغيت</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">عنوان الشحن:</label>
+                <input
+                  value={shippingModalInv.shippingAddress || ''}
+                  onChange={(e) => setShippingModalInv({ ...shippingModalInv, shippingAddress: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">تفاصيل الشحن / المندوب:</label>
+                <input
+                  value={shippingModalInv.shippingDetails || ''}
+                  onChange={(e) => setShippingModalInv({ ...shippingModalInv, shippingDetails: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">تم التسليم إلى:</label>
+                <input
+                  value={shippingModalInv.deliveredTo || ''}
+                  onChange={(e) => setShippingModalInv({ ...shippingModalInv, deliveredTo: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setShippingModalInv(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">إغلاق</button>
+              <button type="submit" className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">تحديث</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL D: سند القبض (/payments/{id} — View Payments & + سند قبض)     */}
+      {/* =================================================================== */}
+      {paymentsModalInv && (() => {
+        const liveInv = invoices.find((x) => x.id === paymentsModalInv.id) || paymentsModalInv;
+        const tot = Number(liveInv.total || 0);
+        const paid = Number(liveInv.paidAmount ?? tot);
+        const due = Math.max(0, tot - paid);
+        const invPayments = Array.isArray(liveInv.payments) && liveInv.payments.length > 0
+          ? liveInv.payments
+          : paid > 0
+          ? [{ id: 'p-init', date: liveInv.date, refNo: `PAY-${liveInv.invoiceNumber}`, amount: paid, method: liveInv.paymentMethod || 'نقدا', note: '', account: 'الخزينة الرئيسية' }]
+          : [];
+        return (
+          <div className="fixed inset-0 z-[96] bg-slate-900/55 flex items-center justify-center p-4 no-print">
+            <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900">سند القبض (الفاتورة رقم: {liveInv.invoiceNumber})</h3>
+                <button type="button" onClick={() => { setPaymentsModalInv(null); setAddVoucherOpen(false); }} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
+                <div><div className="text-slate-500">اسم الشركة:</div><div className="font-black">{settings.businessName || 'المغربي كلاود'}</div></div>
+                <div><div className="text-slate-500">زبون:</div><div className="font-black">{liveInv.customerName || 'عميل نقدي'}</div></div>
+                <div>
+                  <div className="text-slate-500">الفاتورة رقم. / التاريخ / الحالة:</div>
+                  <div className="font-black text-blue-700">{liveInv.invoiceNumber} — {due <= 0.01 ? 'مدفوع' : paid > 0 ? 'جزئي' : 'مستحق'}</div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => shareInvoiceWhatsApp(liveInv, 'payment_received')}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    إرسال إشعار استلام الدفع
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shareInvoiceWhatsApp(liveInv, 'payment_reminder')}
+                    className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    إرسال تذكير الدفع
+                  </button>
+                </div>
+                {due > 0.01 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVoucherForm({ amount: String(due), paymentMethod: 'نقدا', paidOn: todayIso, account: 'الخزينة الرئيسية', notes: '' });
+                      setAddVoucherOpen((p) => !p);
+                    }}
+                    className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    + سند قبض
+                  </button>
+                )}
+              </div>
+
+              {addVoucherOpen && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const addAmt = Number(voucherForm.amount || 0);
+                    if (addAmt <= 0) return;
+                    const newPaid = Math.min(tot, paid + addAmt);
+                    const newEntry = {
+                      id: `pay-${Date.now()}`,
+                      date: voucherForm.paidOn || todayIso,
+                      refNo: `PAY-${String(Date.now()).slice(-6)}`,
+                      amount: addAmt,
+                      method: voucherForm.paymentMethod,
+                      note: voucherForm.notes,
+                      account: voucherForm.account,
+                    };
+                    await updateInvoice({
+                      ...liveInv,
+                      paidAmount: newPaid,
+                      paymentMethod: voucherForm.paymentMethod,
+                      status: newPaid >= tot - 0.01 ? 'paid' : 'partial',
+                      payments: [...invPayments, newEntry],
+                    });
+                    setAddVoucherOpen(false);
+                    showToast('تم حفظ سند القبض وتحديث دفعات الفاتورة بنجاح');
+                  }}
+                  className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 space-y-3"
+                >
+                  <div className="font-black text-blue-900">دفعات العملاء - قبض (إضافة سند قبض)</div>
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">المبلغ المدفوع:*</label>
+                      <input type="number" step="0.01" required value={voucherForm.amount} onChange={(e) => setVoucherForm((p) => ({ ...p, amount: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono font-black text-emerald-700" />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">طريقة الدفع:*</label>
+                      <select value={voucherForm.paymentMethod} onChange={(e) => setVoucherForm((p) => ({ ...p, paymentMethod: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                        <option value="نقدا">نقدا</option>
+                        <option value="بطاقة">بطاقة</option>
+                        <option value="شيك بنكي">شيك بنكي</option>
+                        <option value="تحويل بنكي">تحويل بنكي</option>
+                        <option value="مدفوع مقدماً">مدفوع مقدماً</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">المدفوعة على:*</label>
+                      <input type="date" required value={voucherForm.paidOn} onChange={(e) => setVoucherForm((p) => ({ ...p, paidOn: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">حساب:</label>
+                      <input value={voucherForm.account} onChange={(e) => setVoucherForm((p) => ({ ...p, account: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-700 mb-1">ملاحظات:</label>
+                      <input value={voucherForm.notes} onChange={(e) => setVoucherForm((p) => ({ ...p, notes: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setAddVoucherOpen(false)} className="px-4 py-1.5 rounded-xl bg-white border border-slate-200 font-bold cursor-pointer">إغلاق</button>
+                    <button type="submit" className="px-5 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold cursor-pointer">حفظ</button>
+                  </div>
+                </form>
+              )}
+
+              <div className="border border-slate-200 rounded-2xl overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2.5 text-start">تاريخ</th>
+                      <th className="px-3 py-2.5 text-start">الرقم المرجعي</th>
+                      <th className="px-3 py-2.5 text-end">القيمة</th>
+                      <th className="px-3 py-2.5 text-center">طريقة الدفع</th>
+                      <th className="px-3 py-2.5 text-start">ملاحظة</th>
+                      <th className="px-3 py-2.5 text-start">حساب</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {invPayments.length === 0 ? (
+                      <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400 font-bold">لا توجد مدفوعات مسجلة حتى الآن</td></tr>
+                    ) : (
+                      invPayments.map((pm, idx) => (
+                        <tr key={pm.id || idx}>
+                          <td className="px-3 py-2 font-mono">{pm.date}</td>
+                          <td className="px-3 py-2 font-mono font-bold text-blue-700">{pm.refNo}</td>
+                          <td className="px-3 py-2 text-end font-black text-emerald-700">{formatMoney(pm.amount)}</td>
+                          <td className="px-3 py-2 text-center font-bold">{pm.method}</td>
+                          <td className="px-3 py-2 text-slate-500">{pm.note || '—'}</td>
+                          <td className="px-3 py-2">{pm.account || 'الخزينة'}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" onClick={() => printThermalHtml({ invoice: liveInv, settings, formatMoney })} className="px-4 py-2 rounded-xl bg-blue-50 text-blue-700 font-extrabold inline-flex items-center gap-1 cursor-pointer">
+                  <Printer className="w-3.5 h-3.5" />طباعة
+                </button>
+                <button type="button" onClick={() => { setPaymentsModalInv(null); setAddVoucherOpen(false); }} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">إغلاق</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
