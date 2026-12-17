@@ -144,6 +144,7 @@ export function SuperAdminPage() {
   const [activateDays, setActivateDays] = useState('30');
   const [activateBranches, setActivateBranches] = useState('3');
   const [activateUsers, setActivateUsers] = useState('5');
+  const [activatePos, setActivatePos] = useState('3');
   const [quotaDraft, setQuotaDraft] = useState({ maxUsers: 3, maxBranches: 1, maxPos: 1 });
 
   useEffect(() => {
@@ -852,6 +853,7 @@ export function SuperAdminPage() {
                               setActivateDays('30');
                               setActivateBranches(String(ten.subscription?.maxBranches ?? defPlan?.maxBranches ?? 3));
                               setActivateUsers(String(ten.subscription?.maxUsers ?? defPlan?.maxUsers ?? 5));
+                              setActivatePos(String(ten.subscription?.maxPos ?? defPlan?.maxPos ?? 3));
                               setActivateTrialModal(true);
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg gradient-brand-rtl text-white font-extrabold cursor-pointer shadow-2xs"
@@ -2515,6 +2517,7 @@ export function SuperAdminPage() {
                       const chosen = plans.find((p) => p.id === pid);
                       if (chosen?.maxBranches != null) setActivateBranches(String(chosen.maxBranches));
                       if (chosen?.maxUsers != null) setActivateUsers(String(chosen.maxUsers));
+                      if (chosen?.maxPos != null) setActivatePos(String(chosen.maxPos));
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
                   >
@@ -2539,7 +2542,7 @@ export function SuperAdminPage() {
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div>
                   <label className="block font-bold text-slate-600 mb-1">مدة التفعيل (أيام)</label>
                   <input
@@ -2570,6 +2573,16 @@ export function SuperAdminPage() {
                     className="w-full px-3 py-2 rounded-xl border border-blue-300 font-mono font-black text-blue-700"
                   />
                 </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">نقاط البيع POS (0=∞)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={activatePos}
+                    onChange={(e) => setActivatePos(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-amber-300 font-mono font-black text-amber-700"
+                  />
+                </div>
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -2595,7 +2608,7 @@ export function SuperAdminPage() {
                     planNameEn: pObj.nameEn || pObj.nameAr,
                     maxBranches: customBranches,
                     maxUsers: customUsers,
-                    maxPos: Number(pObj.maxPos || 1),
+                    maxPos: Math.max(0, Number(activatePos ?? pObj.maxPos ?? 1)),
                     customQuotasLocked: true,
                     allowedModules: nextAllowed,
                     enabledModules: nextAllowed,

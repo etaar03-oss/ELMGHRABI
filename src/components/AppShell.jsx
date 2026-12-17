@@ -269,6 +269,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               { id: 'sales', label: t('كل المبيعات', 'All Sales') },
               { id: 'pos-register', label: t('إدارة وتقرير الشيفتات', 'Shifts & POS Register') },
               { id: 'pos', label: t('الكاشير', 'POS') },
+              { id: 'pos-terminals', label: t('نقاط البيع السريعة (POS)', 'POS Terminals') },
               { id: 'quotations', label: t('عروض الاسعار', 'Quotations') },
               { id: 'sell-return', label: t('مرجع المبيعات', 'Sales Return') },
               { id: 'shipments', label: t('الشحن والتوصيل', 'Shipments') },

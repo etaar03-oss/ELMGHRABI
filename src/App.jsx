@@ -42,6 +42,7 @@ import { SalesOpsSuitePage } from './pages/SalesOpsSuitePage';
 import { PurchasesExpensesContactsSuitePage } from './pages/PurchasesExpensesContactsSuitePage';
 import { BranchesAndPrintersPage } from './pages/BranchesAndPrintersPage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
+import { PosTerminalsPage } from './pages/PosTerminalsPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { PublicStorefrontPage } from './pages/PublicStorefrontPage';
 import { parseInitialCleanRoute, syncBrowserPageUrl } from './utils/cleanRoutes';
@@ -160,6 +161,7 @@ const PAGE_TITLES = {
   index: ['الرئيسية', 'Home'],
   dashboard: ['لوحة المتابعة', 'Dashboard'],
   pos: ['الكاشير (POS)', 'POS Cashier'],
+  'pos-terminals': ['نقاط البيع السريعة (POS)', 'Express POS Terminals'],
   'pos-repair': ['إضافة فاتورة صيانة (POS)', 'POS Repair'],
   'pos-register': ['إدارة وتقرير حركة الشيفتات', 'Shift Management & Z-Report'],
   'sales-create': ['إضافة مبيعات', 'Add Sale'],
@@ -564,6 +566,8 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
         return <DashboardPage onSelectTab={guardedSelectTab} />;
       case 'pos':
         return <PosPage />;
+      case 'pos-terminals':
+        return <PosTerminalsPage onSelectTab={guardedSelectTab} />;
       case 'products':
       case 'products-create':
         return <ProductsPage mode={activeTab} onSelectTab={guardedSelectTab} />;

@@ -27,6 +27,7 @@ import {
   ChevronUp,
   ChevronDown,
   Wrench,
+  Monitor,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
@@ -44,6 +45,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     invoices,
     expenses,
     settings,
+    plans,
     addonData,
     saveAddonRecord,
     staffMembers,
@@ -258,7 +260,9 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       cashierUid: user?.uid || '',
       cashierName: user?.displayName || user?.username || user?.email || 'الكاشير',
       shiftType: shiftStartForm.shiftType,
-      branch: shiftStartForm.branch || branchesForShift[0] || settings.branchName || 'الفرع الرئيسي',
+      branch: shiftStartForm.branch || activePosTerminal?.branch || branchesForShift[0] || settings.branchName || 'الفرع الرئيسي',
+      posTerminalId: activePosTerminal?.id || '',
+      posTerminalName: activePosTerminal?.name || '',
       openingCash: Number(shiftStartForm.openingCash || 0),
       notes: shiftStartForm.notes,
     };
@@ -349,8 +353,49 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     return () => clearInterval(id);
   }, []);
 
+  const activePlanForPos = plans.find((p) => p.id === settings.subscription?.planId);
+  const maxPosAllowed = Number(settings.subscription?.maxPos ?? activePlanForPos?.maxPos ?? 1);
+  const allowedPosTerminals = useMemo(() => {
+    const stored = Array.isArray(addonData?.pos_terminals) ? addonData.pos_terminals : [];
+    const baseList =
+      stored.length > 0
+        ? stored
+        : [
+            {
+              id: 'pos-main-1',
+              code: 'POS-01',
+              name: t('نقطة البيع السريعة الرئيسية (كاشير 1)', 'Main Express POS (Cashier 1)'),
+              branch: settings.branchName || 'الفرع الرئيسي (BL0001)',
+              paperWidth: settings.thermalPaperWidth || '80mm',
+              priceGroup: 'default',
+              active: true,
+              isPrimary: true,
+            },
+          ];
+    const activeOnly = baseList.filter((pt) => pt.active !== false);
+    const pool = activeOnly.length > 0 ? activeOnly : [baseList[0]];
+    if (isSuperAdmin || maxPosAllowed === 0) return pool;
+    return pool.slice(0, Math.max(1, maxPosAllowed));
+  }, [addonData?.pos_terminals, settings.branchName, settings.thermalPaperWidth, isSuperAdmin, maxPosAllowed, t]);
+
+  const [selectedPosId, setSelectedPosId] = useState(
+    () => localStorage.getItem('elmghrabi_active_pos_id') || ''
+  );
+  const activePosTerminal = useMemo(
+    () => allowedPosTerminals.find((p) => p.id === selectedPosId) || allowedPosTerminals[0] || null,
+    [allowedPosTerminals, selectedPosId]
+  );
+
+  useEffect(() => {
+    if (!activePosTerminal) return;
+    localStorage.setItem('elmghrabi_active_pos_id', activePosTerminal.id);
+    if (activePosTerminal.priceGroup && ['default', 'wholesale', 'vip'].includes(activePosTerminal.priceGroup)) {
+      setPriceGroup(activePosTerminal.priceGroup);
+    }
+  }, [activePosTerminal?.id]);
+
   const paperWidth =
-    settings.thermalPaperWidth || localStorage.getItem('elmghrabi_paper_width') || '80mm';
+    activePosTerminal?.paperWidth || settings.thermalPaperWidth || localStorage.getItem('elmghrabi_paper_width') || '80mm';
 
   const categories = useMemo(() => {
     const set = new Set(products.map((p) => p.category).filter(Boolean));
@@ -489,13 +534,15 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       : null;
 
     const resolvedPosBranch =
-      openShift?.branch || shiftStartForm.branch || branchesForShift[0] || settings.branchName || 'الفرع الرئيسي (BL0001)';
+      openShift?.branch || shiftStartForm.branch || activePosTerminal?.branch || branchesForShift[0] || settings.branchName || 'الفرع الرئيسي (BL0001)';
     const created = await createInvoice({
       customerId,
       customerName: customer ? customer.name : t('عميل نقدي (Walk-In)', 'Walk-In Customer'),
       branch: resolvedPosBranch,
       branchName: resolvedPosBranch,
       shiftId: openShift?.id || '',
+      posTerminalId: activePosTerminal?.id || openShift?.posTerminalId || '',
+      posTerminalName: activePosTerminal?.name || openShift?.posTerminalName || '',
       cashierUid: user?.uid || '',
       cashierName: openShift?.cashierName || user?.displayName || user?.username || 'الكاشير',
       items: cart,
@@ -671,7 +718,31 @@ export function PosPage({ onExitPos, subType = 'default' }) {
                 {t('إدارة قسم الصيانة', 'Repair POS')}
               </span>
             )}
-            <span>{settings.branchName || 'الفرع الرئيسي (BL0001)'}</span>
+            <div className="inline-flex items-center gap-1 bg-white/15 px-2 py-0.5 rounded-lg">
+              <Monitor className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <select
+                value={activePosTerminal?.id || ''}
+                onChange={(e) => {
+                  if (e.target.value === '__manage__') {
+                    onExitPos?.('pos-terminals');
+                    return;
+                  }
+                  setSelectedPosId(e.target.value);
+                  localStorage.setItem('elmghrabi_active_pos_id', e.target.value);
+                }}
+                aria-label={t('نقطة البيع النشطة', 'Active POS Terminal')}
+                className="bg-transparent text-white font-extrabold text-[11px] outline-none cursor-pointer [&>option]:text-slate-900"
+              >
+                {allowedPosTerminals.map((pt) => (
+                  <option key={pt.id} value={pt.id}>
+                    {pt.code ? `${pt.code} - ` : ''}{pt.name}
+                  </option>
+                ))}
+                <option value="__manage__">⚙ {t('إدارة نقاط البيع السريعة...', 'Manage Express POS...')}</option>
+              </select>
+            </div>
+            <span className="opacity-50">|</span>
+            <span>{activePosTerminal?.branch || settings.branchName || 'الفرع الرئيسي (BL0001)'}</span>
             <span className="opacity-50">|</span>
             <span className="font-mono">{new Date().toLocaleDateString('en-GB').replace(/\//g, '-')} • {nowTime}</span>
           </div>

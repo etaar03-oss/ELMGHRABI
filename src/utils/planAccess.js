@@ -11,6 +11,7 @@ export const TAB_ACCESS_RULES = {
 
   // Sales & POS
   pos: { groupId: 'group-sales', rolePermsAny: ['pos.view', 'pos.create'], labelAr: 'الكاشير (POS)', labelEn: 'POS' },
+  'pos-terminals': { groupId: 'group-sales', rolePermsAny: ['pos.view', 'pos.create', 'branches.view', 'settings.business'], labelAr: 'نقاط البيع السريعة (POS)', labelEn: 'Express POS Terminals' },
   'pos-repair': { groupId: 'group-sales', moduleId: 'maintenance', rolePermsAny: ['repair.access', 'module.maintenance', 'pos.create'], labelAr: 'إدارة قسم الصيانة (POS)', labelEn: 'POS Repair' },
   'sales-create': { groupId: 'group-sales', rolePermsAny: ['sell.create', 'pos.create'], labelAr: 'إضافة مبيعات', labelEn: 'Add Sale' },
   sales: { groupId: 'group-sales', rolePermsAny: ['sell.view_all', 'sell.view_own', 'pos.view'], labelAr: 'كل المبيعات', labelEn: 'All Sales' },
