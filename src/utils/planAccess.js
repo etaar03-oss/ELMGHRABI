@@ -66,6 +66,8 @@ export const TAB_ACCESS_RULES = {
   'sales-rep-report': { groupId: 'group-users', rolePermsAny: ['report.sales_rep'], labelAr: 'تقرير مندوبي المبيعات', labelEn: 'Sales Rep Report' },
 
   // Accounting & Finance
+  treasury: { groupId: 'group-accounts', moduleId: 'treasury', rolePermsAny: ['treasury.access', 'module.treasury', 'account.enable'], labelAr: 'الخزينة والتوريدات', labelEn: 'Treasury & Remittances' },
+  'treasury-report': { groupId: 'group-accounts', moduleId: 'treasury', rolePermsAny: ['treasury.report', 'treasury.access', 'module.treasury', 'account.enable'], labelAr: 'تقرير توريدات وتصفية الموظفين', labelEn: 'Staff Treasury Settlement' },
   'accounts-chart': { groupId: 'group-accounts', rolePermsAny: ['account.enable', 'account.edit_tx'], labelAr: 'قائمة الحسابات', labelEn: 'Chart of Accounts' },
   'profit-loss': { groupId: 'group-accounts', rolePermsAny: ['report.profit_loss', 'account.enable'], labelAr: 'الدخل (الربح / الخسارة)', labelEn: 'Profit & Loss' },
   'trading-report': { groupId: 'group-accounts', rolePermsAny: ['report.profit_loss', 'account.enable'], labelAr: 'تقرير المتاجرة', labelEn: 'Trading Report' },
@@ -122,6 +124,7 @@ const MODULE_ROLE_PERMS = {
   projects: ['projects.access', 'module.projects'],
   multi_branches: ['branches.view', 'branches.create', 'module.multi_branches'],
   multi_printers: ['printers.view', 'printers.create', 'module.multi_printers'],
+  treasury: ['treasury.access', 'treasury.report', 'module.treasury'],
 };
 
 export function resolveTabAccessRule(tabId) {

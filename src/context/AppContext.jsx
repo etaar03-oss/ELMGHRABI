@@ -138,7 +138,21 @@ export function AppProvider({ children }) {
   }, [addonData]);
 
   // Platform / Super Admin SaaS state
-  const [plans, setPlans] = useState(() => loadLocal('plans', PRICING_PLANS));
+const normalizeLoadedPlans = (rawPlans) => {
+  if (!Array.isArray(rawPlans) || rawPlans.length === 0) return PRICING_PLANS;
+  const anyExplicit = rawPlans.some((p) => p?._treasuryConfigured || (p.allowedModules || []).includes('treasury'));
+  if (anyExplicit) return rawPlans;
+  return rawPlans.map((p) =>
+    p.id === 'expansion'
+      ? {
+          ...p,
+          allowedModules: Array.from(new Set([...(p.allowedModules || []), 'treasury'])),
+        }
+      : p
+  );
+};
+
+  const [plans, setPlans] = useState(() => normalizeLoadedPlans(loadLocal('plans', PRICING_PLANS)));
   const [allTenants, setAllTenants] = useState(() => loadLocal('allTenants', SEED_TENANTS));
   const [subscriptionRequests, setSubscriptionRequests] = useState(() =>
     loadLocal('subscriptionRequests', SEED_SUBSCRIPTION_REQUESTS)
@@ -327,8 +341,9 @@ export function AppProvider({ children }) {
       if (snap?.exists()) {
         const data = snap.data();
         if (Array.isArray(data.plans) && data.plans.length > 0) {
-          setPlans(data.plans);
-          saveLocal('plans', data.plans);
+          const nextPlans = normalizeLoadedPlans(data.plans);
+          setPlans(nextPlans);
+          saveLocal('plans', nextPlans);
         }
         if (typeof data.announcement === 'string') setGlobalAnnouncement(data.announcement);
         if (Array.isArray(data.tutorialVideos) && data.tutorialVideos.length > 0) {
@@ -359,8 +374,9 @@ export function AppProvider({ children }) {
         if (snap.exists()) {
           const data = snap.data();
           if (Array.isArray(data.plans) && data.plans.length > 0) {
-            setPlans(data.plans);
-            saveLocal('plans', data.plans);
+            const nextPlans = normalizeLoadedPlans(data.plans);
+            setPlans(nextPlans);
+            saveLocal('plans', nextPlans);
           }
           if (typeof data.announcement === 'string') setGlobalAnnouncement(data.announcement);
           if (Array.isArray(data.tutorialVideos) && data.tutorialVideos.length > 0) {
@@ -385,7 +401,7 @@ export function AppProvider({ children }) {
       if (e.key === `${LOCAL_PREFIX}plans` && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed) && parsed.length > 0) setPlans(parsed);
+          if (Array.isArray(parsed) && parsed.length > 0) setPlans(normalizeLoadedPlans(parsed));
         } catch {
           // ignore
         }
@@ -2245,6 +2261,7 @@ export function AppProvider({ children }) {
         'stock_transfers',
         'stock_adjustments',
         'store_orders',
+        'treasury_remittances',
       ];
       branchAddonKeys.forEach((k) => {
         if (Array.isArray(latest[k])) {
@@ -2771,6 +2788,7 @@ export function AppProvider({ children }) {
           maxPos: p.maxPos != null ? Number(p.maxPos) : 1,
           allowedModules: Array.isArray(p.allowedModules) ? p.allowedModules : [],
           restrictedGroups: Array.isArray(p.restrictedGroups) ? p.restrictedGroups : [],
+          _treasuryConfigured: true,
           featuresAr: Array.isArray(p.featuresAr)
             ? p.featuresAr.map((f) => String(f || '').trim()).filter(Boolean)
             : [],

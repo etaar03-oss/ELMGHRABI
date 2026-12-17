@@ -166,6 +166,7 @@ export const PRICING_PLANS = [
       'api',
       'multi_branches',
       'multi_printers',
+      'treasury',
     ],
     popular: false,
     featuresAr: [
@@ -174,6 +175,7 @@ export const PRICING_PLANS = [
       'تعدد العملات والأقساط والشيكات',
       'إدارة الموارد البشرية والمشاريع و CRM',
       'متجر إلكتروني متزامن مع المخزون',
+      'الخزينة وتقرير مستحقات وتصفية الموظفين',
       'صلاحيات متقدمة ومراجعة شاملة',
     ],
   },
@@ -197,6 +199,7 @@ export const MARKETPLACE_MODULES = [
   { id: 'api', nameAr: 'الربط البرمجي (API Integration)', priceUsd: 15, category: 'تقني', desc: 'ربط ELMGHRABI مع متاجرك وتطبيقاتك الخارجية عبر REST API.', icon: '🔌' },
   { id: 'multi_branches', nameAr: 'إضافة وإدارة الفروع والمخازن المتعددة', priceUsd: 10, category: 'نظام', desc: 'إضافة فروع ومخازن متعددة مع إعدادات الفاتورة وطرق الدفع والحسابات لكل فرع.', icon: '🏢' },
   { id: 'multi_printers', nameAr: 'إدارة الطابعات المتعددة (كاشير / مطبخ / شبكة)', priceUsd: 10, category: 'نظام', desc: 'توصيل وإدارة عدة طابعات إيصالات حرارية (Network / Windows / Linux) مع اختيار الطابعة عند الطباعة.', icon: '🖨️' },
+  { id: 'treasury', nameAr: 'الخزينة وتوريدات وتصفية الموظفين', priceUsd: 15, category: 'مالية', desc: 'صفحة الخزينة، ربط التوريدات، تقرير المبالغ المستحق توريدها لكل موظف حسب الفرع، وتصفية عهدة وتوريدات الموظفين.', icon: '🏦' },
 ];
 
 export const SEED_TENANTS = [

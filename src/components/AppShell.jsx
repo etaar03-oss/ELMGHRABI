@@ -361,6 +361,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             icon: Wallet,
             label: t('إدارة الحسابات', 'Accounting'),
             children: [
+              { id: 'treasury', label: t('الخزينة والتوريدات', 'Treasury & Remittances') },
+              { id: 'treasury-report', label: t('تقرير توريدات وتصفية الموظفين', 'Staff Treasury Settlement') },
               { id: 'accounts-chart', label: t('عرض قائمة الحسابات', 'Chart of Accounts') },
               { id: 'profit-loss', label: t('الدخل (الربح / الخسارة)', 'Profit & Loss') },
               { id: 'trading-report', label: t('تقرير المتاجرة', 'Trading Report') },
@@ -427,7 +429,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               mod.id === 'hr' ||
               mod.id === 'multi_branches' ||
               mod.id === 'multi_printers' ||
-              mod.id === 'installments'
+              mod.id === 'installments' ||
+              mod.id === 'treasury'
             ) {
               return false;
             }

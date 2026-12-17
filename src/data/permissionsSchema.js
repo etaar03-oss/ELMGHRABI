@@ -367,11 +367,12 @@ export const PERMISSION_GROUPS = [
       { id: 'module.api', label: 'الربط البرمجي (API Integration)' },
       { id: 'module.multi_branches', label: 'إضافة وإدارة الفروع والمخازن المتعددة' },
       { id: 'module.multi_printers', label: 'إدارة الطابعات المتعددة (كاشير / مطبخ / شبكة)' },
+      { id: 'module.treasury', label: 'الخزينة وتوريدات وتصفية الموظفين (خطة التوسع)' },
     ],
   },
   {
     id: 'specialized_modules_perms',
-    title: 'صلاحيات الأقسام المتخصصة (الفنادق / الصيانة / المهام / المشاريع / الأقساط / الموظفين)',
+    title: 'صلاحيات الأقسام المتخصصة (الفنادق / الصيانة / المهام / المشاريع / الأقساط / الموظفين / الخزينة)',
     hasSelectAll: true,
     items: [
       { id: 'hms.access', label: 'الوصول لإدارة السياحة والفنادق والغرف والحجوزات' },
@@ -380,6 +381,9 @@ export const PERMISSION_GROUPS = [
       { id: 'tasks.access', label: 'الوصول لإدارة المهام والأرشيف والملاحظات والتذكير' },
       { id: 'projects.access', label: 'الوصول لإدارة المشاريع ومهام الفريق' },
       { id: 'repair.access', label: 'الوصول لإدارة قسم الصيانة وطلبات الصيانة' },
+      { id: 'treasury.access', label: 'الوصول لصفحة الخزينة وتسجيل التوريدات' },
+      { id: 'treasury.report', label: 'عرض تقرير المستحقات بالخزينة وتصفية الموظفين' },
+      { id: 'treasury.settle', label: 'تنفيذ تصفية حساب وعهدة الموظف بالخزينة' },
     ],
   },
   {

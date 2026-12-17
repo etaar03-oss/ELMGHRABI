@@ -33,6 +33,7 @@ import { HrPayrollPage } from './pages/HrPayrollPage';
 import { AuditReconciliationReportPage } from './pages/AuditReconciliationReportPage';
 import { EquityPartnersPage } from './pages/EquityPartnersPage';
 import { AccountingSuitePage } from './pages/AccountingSuitePage';
+import { TreasuryPage } from './pages/TreasuryPage';
 import { VouchersAndChequesPage } from './pages/VouchersAndChequesPage';
 import { InventoryOpsPage } from './pages/InventoryOpsPage';
 import { UsersManagementSuitePage } from './pages/UsersManagementSuitePage';
@@ -210,6 +211,9 @@ const PAGE_TITLES = {
   'sales-commission-agents': ['مندوبي المبيعات', 'Sales Agents'],
   roles: ['الأدوار والصلاحيات', 'Roles & Permissions'],
   'accounts-chart': ['دليل الحسابات', 'Chart of Accounts'],
+  treasury: ['الخزينة والتوريدات', 'Treasury & Remittances'],
+  'treasury-report': ['تقرير توريدات وتصفية الموظفين بالخزينة', 'Staff Treasury Due & Settlement'],
+  'addon-treasury': ['الخزينة وتوريدات وتصفية الموظفين', 'Treasury & Staff Settlement'],
   'profit-loss': ['قائمة الدخل (الربح والخسارة)', 'Profit & Loss'],
   'trading-report': ['تقرير المتاجرة', 'Trading Report'],
   'trial-balance': ['ميزان المراجعة', 'Trial Balance'],
@@ -500,6 +504,9 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
       );
     }
 
+    if (activeTab === 'treasury' || activeTab === 'treasury-report' || activeTab === 'addon-treasury') {
+      return <TreasuryPage initialView={activeTab === 'treasury-report' ? 'staff-report' : 'vault'} onSelectTab={guardedSelectTab} />;
+    }
     if (activeTab.startsWith('addon-')) {
       return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} onSelectTab={guardedSelectTab} />;
     }
