@@ -31,6 +31,7 @@ import { db } from '../firebase';
 import { playSaveSound, playNotifySound } from '../utils/soundEffects';
 import { buildCleanStoreUrl } from '../utils/cleanRoutes';
 import { resolveProductImage } from '../utils/productImageResolver';
+import { SmartAiAssistant } from '../components/SmartAiAssistant';
 
 export function PublicStorefrontPage({
   storeId,
@@ -1591,6 +1592,22 @@ export function PublicStorefrontPage({
           </div>
         </div>
       )}
+
+      {/* Floating AI Smart Inquiries & Product Assistant for Storefront */}
+      <SmartAiAssistant
+        mode="storefront"
+        lang="ar"
+        storeData={storeData}
+        products={products}
+        formatPrice={fmt}
+        onOpenTrack={() => setTrackOpen(true)}
+        onOpenContact={() => {
+          setContactTab('send');
+          setContactOpen(true);
+        }}
+        onSelectProduct={(prod) => addToCart(prod)}
+        whatsappNumber={storeData?.whatsapp || '201124158545'}
+      />
     </div>
   );
 }

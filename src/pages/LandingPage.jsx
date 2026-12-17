@@ -24,6 +24,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { SmartAiAssistant } from '../components/SmartAiAssistant';
 import { CURRENCIES, SECTORS_DATA, FAQ_ITEMS } from '../data/seedData';
 import { useApp } from '../context/AppContext';
 import { buildCleanPromoUrl, buildCleanDownloadUrl, getAppBasePath } from '../utils/cleanRoutes';
@@ -591,6 +592,16 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
         <MessageCircle className="w-4 h-4" />
         <span className="hidden sm:inline">{t('تواصل واتساب مباشر', 'WhatsApp Us')}</span>
       </a>
+
+      {/* Floating AI Smart Reply & Inquiries Assistant */}
+      <SmartAiAssistant
+        mode="website"
+        lang={lang}
+        plans={plans}
+        trialLabels={trialLabels}
+        activeCurrency={activeCurrency}
+        onNavigate={onNavigate}
+      />
     </div>
   );
 }
