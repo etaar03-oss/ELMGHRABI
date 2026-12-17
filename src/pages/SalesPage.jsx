@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Printer,
   CheckCircle2,
@@ -35,9 +35,11 @@ export function SalesPage({ onSelectTab }) {
     getCustomerPortalUrl,
     syncPublicCustomerPortal,
     formatMoney,
+    showToast,
     t,
   } = useApp();
   const [search, setSearch] = useState('');
+  const searchInputRef = useRef(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [branchFilter, setBranchFilter] = useState('all');
@@ -162,8 +164,36 @@ export function SalesPage({ onSelectTab }) {
 
   const qLower = search.trim().toLowerCase();
   const isCrossShiftMatch = (inv) => {
-    if (!canCrossShiftLookup || qLower.length < 2) return false;
+    if (!canCrossShiftLookup || !qLower) return false;
     return (inv.invoiceNumber || '').toLowerCase().includes(qLower);
+  };
+
+  const handleInvoiceSearchSubmit = (e) => {
+    if (e) e.preventDefault();
+    const q = search.trim().toLowerCase();
+    if (!q) {
+      showToast(t('أدخل رقم الفاتورة أو اسم العميل ثم اضغط بحث', 'Enter invoice # or customer name to search'), 'info');
+      searchInputRef.current?.focus();
+      return;
+    }
+    const matches = filtered.length;
+    if (matches > 0) {
+      showToast(t(`تم العثور على ${matches} فاتورة مطابقة`, `Found ${matches} matching invoice(s)`));
+    } else {
+      const existsInOtherShift =
+        !isManagerView &&
+        !canCrossShiftLookup &&
+        invoices.some((i) => (i.invoiceNumber || '').toLowerCase().includes(q));
+      showToast(
+        existsInOtherShift
+          ? t(
+              'هذه الفاتورة مسجلة في شيفت أو فرع آخر وليس لديك صلاحية البحث عبر الشفتات',
+              'Invoice belongs to another shift/branch without cross-shift search permission'
+            )
+          : t(`لم يتم العثور على فاتورة مطابقة لـ "${search.trim()}"`, `No invoice matching "${search.trim()}"`),
+        'info'
+      );
+    }
   };
 
   const filtered = invoices.filter((inv) => {
@@ -250,7 +280,21 @@ export function SalesPage({ onSelectTab }) {
       {/* Exact Cash Cloud /sells Header + Collapsible Filter Card */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-black text-slate-900">{t('كل المبيعات والفواتير', 'All Sales & Invoices')}</h1>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              setShowFilters(true);
+              setTimeout(() => {
+                searchInputRef.current?.focus();
+                searchInputRef.current?.select();
+              }, 50);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs cursor-pointer transition"
+          >
+            <Search className="w-3.5 h-3.5" />
+            {t('بحث عن فاتورة', 'Search Invoice')}
+          </button>
           <button
             onClick={() => setShowFilters(!showFilters)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
@@ -300,19 +344,43 @@ export function SalesPage({ onSelectTab }) {
       {showFilters && (
         <div className={`bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs grid sm:grid-cols-3 ${isManagerView ? 'lg:grid-cols-5' : ''} gap-3`}>
           <div className="space-y-1.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={
-                  canCrossShiftLookup && !isManagerView
-                    ? t('بحث برقم الفاتورة (من أي شيفت) أو العميل...', 'Search invoice # (any shift) or customer...')
-                    : t('بحث برقم الفاتورة أو اسم العميل...', 'Search invoice # or customer...')
-                }
-                className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:border-blue-500"
-              />
-            </div>
+            <form onSubmit={handleInvoiceSearchSubmit} className="flex items-stretch gap-1.5">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                <input
+                  ref={searchInputRef}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={
+                    canCrossShiftLookup && !isManagerView
+                      ? t('بحث برقم الفاتورة (من أي شيفت) أو العميل...', 'Search invoice # (any shift) or customer...')
+                      : t('بحث برقم الفاتورة أو اسم العميل...', 'Search invoice # or customer...')
+                  }
+                  className="w-full ps-9 pe-7 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none focus:border-blue-500"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch('');
+                      setCrossShiftSearchOnly(false);
+                      searchInputRef.current?.focus();
+                    }}
+                    title={t('مسح البحث', 'Clear Search')}
+                    className="absolute top-1/2 -translate-y-1/2 end-2 text-slate-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition"
+              >
+                <Search className="w-3.5 h-3.5" />
+                {t('بحث', 'Search')}
+              </button>
+            </form>
             {!isManagerView && canCrossShiftLookup && (
               <button
                 type="button"
