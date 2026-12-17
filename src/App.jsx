@@ -508,6 +508,7 @@ export default function App() {
         storeId={INITIAL_CLEAN_ROUTE.storeKey}
         initialTrack={INITIAL_CLEAN_ROUTE.trackOrder}
         initialContact={INITIAL_CLEAN_ROUTE.contactOpen}
+        initialPageSlug={INITIAL_CLEAN_ROUTE.activePageSlug}
       />
     );
   }

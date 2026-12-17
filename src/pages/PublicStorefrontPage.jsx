@@ -21,18 +21,30 @@ import {
   Mail,
   Send,
   Bell,
+  FileText,
+  Copy,
+  Check,
+  ArrowRight,
+  Layers,
 } from 'lucide-react';
 import { db } from '../firebase';
 import { playSaveSound, playNotifySound } from '../utils/soundEffects';
 import { buildCleanStoreUrl } from '../utils/cleanRoutes';
 
-export function PublicStorefrontPage({ storeId, initialTrack = '', initialContact = false }) {
+export function PublicStorefrontPage({
+  storeId,
+  initialTrack = '',
+  initialContact = false,
+  initialPageSlug = '',
+}) {
   const [storeData, setStoreData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [search, setSearch] = useState('');
   const [activeCat, setActiveCat] = useState('الكل');
+  const [activePageSlug, setActivePageSlug] = useState(initialPageSlug || '');
+  const [copiedPageUrl, setCopiedPageUrl] = useState(false);
   const [cart, setCart] = useState([]);
   const [cartOpen, setCartOpen] = useState(false);
 
@@ -291,6 +303,45 @@ export function PublicStorefrontPage({ storeId, initialTrack = '', initialContac
 
   const currSym = storeData?.currencySymbol || 'ج.م';
   const fmt = (val) => `${Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currSym}`;
+
+  const publishedPages = useMemo(
+    () => (Array.isArray(storeData?.pages) ? storeData.pages.filter((p) => p.active !== false) : []),
+    [storeData?.pages]
+  );
+  const headerPages = useMemo(() => publishedPages.filter((p) => p.showHeader), [publishedPages]);
+  const categoryBarPages = useMemo(() => publishedPages.filter((p) => p.showCategoriesBar), [publishedPages]);
+  const homeBannerPages = useMemo(() => publishedPages.filter((p) => p.showHomeBanner), [publishedPages]);
+  const footerPages = useMemo(() => publishedPages.filter((p) => p.showFooter), [publishedPages]);
+  const activePageObj = useMemo(
+    () => publishedPages.find((p) => p.slug === activePageSlug || encodeURIComponent(p.slug || '') === activePageSlug) || null,
+    [publishedPages, activePageSlug]
+  );
+
+  const openStorePage = (pg) => {
+    if (!pg?.slug) return;
+    setActivePageSlug(pg.slug);
+    const activeSlug = storeData?.storeSlug || storeId;
+    try {
+      const nextUrl = buildCleanStoreUrl(activeSlug, `/page/${encodeURIComponent(pg.slug)}`);
+      const u = new URL(nextUrl);
+      window.history.replaceState(null, '', u.pathname);
+    } catch {
+      // ignore history errors
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const closeStorePage = () => {
+    setActivePageSlug('');
+    const activeSlug = storeData?.storeSlug || storeId;
+    try {
+      const nextUrl = buildCleanStoreUrl(activeSlug);
+      const u = new URL(nextUrl);
+      window.history.replaceState(null, '', u.pathname);
+    } catch {
+      // ignore history errors
+    }
+  };
 
   const addToCart = (prod) => {
     setCart((prev) => {
@@ -609,11 +660,116 @@ export function PublicStorefrontPage({ storeId, initialTrack = '', initialContac
             </button>
           </div>
         </div>
+
+        {/* Store Header Published Pages Nav Strip */}
+        {headerPages.length > 0 && (
+          <nav className="border-t border-white/15 bg-black/10">
+            <div className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-2 overflow-x-auto text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={closeStorePage}
+                className={`px-3 py-1 rounded-full shrink-0 cursor-pointer transition ${
+                  !activePageObj ? 'bg-white text-blue-700 shadow-2xs' : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                الرئيسية
+              </button>
+              {headerPages.map((pg) => {
+                const isCurr = activePageObj?.id === pg.id || activePageObj?.slug === pg.slug;
+                return (
+                  <button
+                    key={pg.id || pg.slug}
+                    type="button"
+                    onClick={() => openStorePage(pg)}
+                    className={`px-3 py-1 rounded-full shrink-0 cursor-pointer transition ${
+                      isCurr ? 'bg-white text-blue-700 shadow-2xs' : 'bg-white/10 text-white hover:bg-white/20'
+                    }`}
+                  >
+                    {pg.title}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
       </header>
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-5">
-        {storeData.theme?.heroTitle && (
+        {activePageObj && (
+          <article className="bg-white rounded-3xl border border-blue-200/80 shadow-md p-6 sm:p-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={closeStorePage}
+                    className="inline-flex items-center gap-1 text-xs font-black text-blue-600 hover:underline cursor-pointer"
+                  >
+                    <ArrowRight className="w-3.5 h-3.5" />
+                    العودة لمنتجات المتجر
+                  </button>
+                  <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-black">
+                    {activePageObj.pageType || 'صفحة المتجر'}
+                  </span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900">{activePageObj.title}</h2>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = buildCleanStoreUrl(storeData.storeSlug || storeId, `/page/${activePageObj.slug}`);
+                    navigator.clipboard?.writeText(url);
+                    setCopiedPageUrl(true);
+                    setTimeout(() => setCopiedPageUrl(false), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black cursor-pointer"
+                >
+                  {copiedPageUrl ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedPageUrl ? 'تم نسخ الرابط ✓' : 'مشاركة رابط الصفحة'}
+                </button>
+                <button
+                  type="button"
+                  onClick={closeStorePage}
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+                  title="إغلاق"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="text-sm text-slate-700 leading-relaxed whitespace-pre-line bg-slate-50/70 rounded-2xl p-5 border border-slate-100">
+              {activePageObj.content || `مرحباً بكم في صفحة ${activePageObj.title} الخاصة بمتجر ${storeData.storeName}.`}
+            </div>
+
+            {Array.isArray(activePageObj.targetCategories) && activePageObj.targetCategories.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-xs font-extrabold text-slate-500 flex items-center gap-1">
+                  <Layers className="w-3.5 h-3.5 text-emerald-600" />
+                  الأقسام المرتبطة بهذه الصفحة:
+                </span>
+                {activePageObj.targetCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => {
+                      setActiveCat(cat);
+                      closeStorePage();
+                    }}
+                    className="px-3 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-extrabold cursor-pointer"
+                  >
+                    تصفح قسم: {cat}
+                  </button>
+                ))}
+              </div>
+            )}
+          </article>
+        )}
+
+        {!activePageObj && storeData.theme?.heroTitle && (
           <div className="rounded-3xl p-6 text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${accentCol}, ${primaryCol})` }}>
             <h2 className="text-xl sm:text-2xl font-black">{storeData.theme.heroTitle}</h2>
             {storeData.theme?.heroSubtitle && <p className="text-xs sm:text-sm text-white/90 mt-1">{storeData.theme.heroSubtitle}</p>}
@@ -634,7 +790,10 @@ export function PublicStorefrontPage({ storeId, initialTrack = '', initialContac
             {categories.map((cat) => (
               <button
                 key={cat}
-                onClick={() => setActiveCat(cat)}
+                onClick={() => {
+                  setActiveCat(cat);
+                  if (activePageObj) closeStorePage();
+                }}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition ${
                   activeCat === cat ? 'gradient-brand-rtl text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
@@ -643,7 +802,61 @@ export function PublicStorefrontPage({ storeId, initialTrack = '', initialContac
               </button>
             ))}
           </div>
+
+          {/* Pages Published inside Categories Strip */}
+          {categoryBarPages.length > 0 && (
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="font-black text-slate-500 flex items-center gap-1">
+                <FileText className="w-3.5 h-3.5 text-blue-600" />
+                صفحات الأقسام:
+              </span>
+              {categoryBarPages.map((pg) => (
+                <button
+                  key={pg.id || pg.slug}
+                  type="button"
+                  onClick={() => openStorePage(pg)}
+                  className="px-3 py-1 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold cursor-pointer transition"
+                >
+                  {pg.title}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
+
+        {/* Pages Targeted to Active Category or Home Showcase */}
+        {(() => {
+          const matchingCatPages = publishedPages.filter((p) => {
+            const cats = Array.isArray(p.targetCategories) && p.targetCategories.length > 0 ? p.targetCategories : ['الكل'];
+            if (activeCat === 'الكل') return p.showHomeBanner;
+            return cats.includes(activeCat) || (cats.includes('الكل') && p.showHomeBanner);
+          });
+          const showcase = matchingCatPages.length > 0 ? matchingCatPages : activeCat === 'الكل' ? homeBannerPages : [];
+          if (showcase.length === 0 || activePageObj) return null;
+          return (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {showcase.map((pg) => (
+                <button
+                  key={pg.id || pg.slug}
+                  type="button"
+                  onClick={() => openStorePage(pg)}
+                  className="bg-white rounded-2xl border border-blue-200/70 hover:border-blue-400 p-4 text-start shadow-xs hover:shadow-sm transition flex items-start justify-between gap-3 cursor-pointer"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <span className="inline-block px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-black">
+                      {pg.pageType || 'صفحة القسم'} {activeCat !== 'الكل' ? `• ${activeCat}` : ''}
+                    </span>
+                    <div className="font-black text-sm text-slate-900 truncate">{pg.title}</div>
+                    {pg.content && <p className="text-[11px] text-slate-500 line-clamp-2">{pg.content}</p>}
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-black shrink-0">
+                    فتح ←
+                  </span>
+                </button>
+              ))}
+            </div>
+          );
+        })()}
 
         {/* Products Grid */}
         {filteredProducts.length === 0 ? (
@@ -731,6 +944,25 @@ export function PublicStorefrontPage({ storeId, initialTrack = '', initialContac
             )}
           </div>
         </div>
+
+        {/* Store Footer Pages Links */}
+        {footerPages.length > 0 && (
+          <footer className="bg-white rounded-3xl border border-slate-200/80 p-5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-xs">
+            <div className="font-black text-slate-800">{storeData.storeName}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              {footerPages.map((pg) => (
+                <button
+                  key={pg.id || pg.slug}
+                  type="button"
+                  onClick={() => openStorePage(pg)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-bold border border-slate-200/70 cursor-pointer transition"
+                >
+                  {pg.title}
+                </button>
+              ))}
+            </div>
+          </footer>
+        )}
       </main>
 
       {/* Cart & Checkout Drawer */}

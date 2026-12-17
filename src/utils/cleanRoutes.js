@@ -140,7 +140,9 @@ export function parseInitialCleanRoute(pageTitles = {}) {
     const sub = parts[2] || '';
     const trackOrder = sub === 'track' && parts[3] ? parts[3] : trackParam;
     const contactOpen = sub === 'contact' || contactParam;
-    return { mode: 'store', storeKey, trackOrder, contactOpen };
+    const pageParam = searchParams.get('page') || '';
+    const activePageSlug = sub === 'page' && parts[3] ? parts[3] : pageParam;
+    return { mode: 'store', storeKey, trackOrder, contactOpen, activePageSlug };
   }
   if (parts[0] === 'portal' && parts[1]) {
     return { mode: 'portal', portalId: parts[1] };

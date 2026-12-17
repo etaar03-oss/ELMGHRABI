@@ -31,6 +31,9 @@ import {
   Ban,
   Send,
   Search,
+  RefreshCw,
+  Layers,
+  Globe,
 } from 'lucide-react';
 import { CURRENCIES } from '../data/seedData';
 import { useApp } from '../context/AppContext';
@@ -257,9 +260,61 @@ export function StoreDashboardPage({ onSelectTab }) {
   // Tab 6: Store Components builder (7 sub-tabs)
   const [compSubTab, setCompSubTab] = useState('identity');
 
-  // Tab 7: Static CMS Pages modal
+  // Tab 7: Static CMS Pages modal (auto-slug + multi-position & multi-category publishing)
+  const defaultPageForm = {
+    title: '',
+    pageType: 'عن المتجر',
+    slug: '',
+    active: true,
+    showHeader: true,
+    showCategoriesBar: true,
+    showHomeBanner: false,
+    showFooter: true,
+    targetCategories: ['الكل'],
+    sortOrder: 1,
+    content: '',
+  };
   const [pageModal, setPageModal] = useState(false);
-  const [pForm, setPForm] = useState({ title: '', pageType: 'عن المتجر', slug: 'about', active: true, showFooter: true, showHeader: true, sortOrder: 1, content: '' });
+  const [editingPageId, setEditingPageId] = useState(null);
+  const [slugManual, setSlugManual] = useState(false);
+  const [pForm, setPForm] = useState(defaultPageForm);
+
+  const storeProductCategories = useMemo(
+    () => Array.from(new Set(['الكل', ...(products || []).map((p) => p.category || 'عام')])),
+    [products]
+  );
+
+  const openNewPageModal = () => {
+    setEditingPageId(null);
+    setSlugManual(false);
+    setPForm({ ...defaultPageForm, sortOrder: storePages.length + 1 });
+    setPageModal(true);
+  };
+
+  const openEditPageModal = (pg) => {
+    setEditingPageId(pg.id);
+    setSlugManual(true);
+    setPForm({
+      ...defaultPageForm,
+      ...pg,
+      targetCategories: Array.isArray(pg.targetCategories) && pg.targetCategories.length > 0 ? pg.targetCategories : ['الكل'],
+    });
+    setPageModal(true);
+  };
+
+  const toggleTargetCategory = (cat) => {
+    setPForm((prev) => {
+      const curr = Array.isArray(prev.targetCategories) ? prev.targetCategories : [];
+      if (cat === 'الكل') {
+        return { ...prev, targetCategories: ['الكل'] };
+      }
+      const withoutAll = curr.filter((c) => c !== 'الكل');
+      const next = withoutAll.includes(cat)
+        ? withoutAll.filter((c) => c !== cat)
+        : [...withoutAll, cat];
+      return { ...prev, targetCategories: next.length > 0 ? next : ['الكل'] };
+    });
+  };
 
   // Tab 8: Reviews filter
   const [revFilter, setRevFilter] = useState('all');
@@ -280,7 +335,7 @@ export function StoreDashboardPage({ onSelectTab }) {
   const [cForm, setCForm] = useState({ name: '', phone: '', email: '', address: '' });
 
   // Sync Storefront, Live Order Tracking & Customer Contact Replies to Public Firestore Doc (`publicCustomerPortals/store_${storeId}`)
-  const syncPublicStore = async (overrideCfg = cfg, overrideOrders = orders, overrideMsgs = contactMsgs) => {
+  const syncPublicStore = async (overrideCfg = cfg, overrideOrders = orders, overrideMsgs = contactMsgs, overridePages = storePages) => {
     const hidden = new Set(overrideCfg.hiddenIds || []);
     const currObj = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
     const trackedOrders = (overrideOrders || []).slice(0, 250).map((o) => ({
@@ -329,7 +384,7 @@ export function StoreDashboardPage({ onSelectTab }) {
         announcementBar: overrideCfg.announcementBar || '',
         footerText: overrideCfg.footerText || '',
       },
-      pages: storePages.filter((p) => p.active !== false),
+      pages: (overridePages || []).filter((p) => p.active !== false),
       reviews: storeReviews.filter((r) => r.status === 'معتمد'),
       trackedOrders,
       trackedMessages,
@@ -383,10 +438,21 @@ export function StoreDashboardPage({ onSelectTab }) {
     [contactMsgs, cfg.blockedMsgContacts]
   );
 
+  const pagesSig = useMemo(
+    () =>
+      storePages
+        .map(
+          (p) =>
+            `${p.id}:${p.slug}:${p.active ? 1 : 0}:${p.showHeader ? 1 : 0}:${p.showFooter ? 1 : 0}:${p.showCategoriesBar ? 1 : 0}:${p.showHomeBanner ? 1 : 0}:${(p.targetCategories || []).join(',')}:${p.title}`
+        )
+        .join('|'),
+    [storePages]
+  );
+
   useEffect(() => {
-    syncPublicStore(cfg, orders, contactMsgs);
+    syncPublicStore(cfg, orders, contactMsgs, storePages);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [products.length, ordersTrackingSig, msgsTrackingSig]);
+  }, [products.length, ordersTrackingSig, msgsTrackingSig, pagesSig]);
 
   // Absorb incoming orders & contact messages queued from PublicStorefrontPage
   useEffect(() => {
@@ -1070,43 +1136,158 @@ export function StoreDashboardPage({ onSelectTab }) {
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 7: الصفحات                                                        */}
+      {/* TAB 7: الصفحات (توليد رابط تلقائي + نشر على صفحات وأقسام متعددة)     */}
       {/* ===================================================================== */}
       {tab === 'pages' && (
-        <div className="space-y-3">
-          <div className="flex justify-end">
-            <button onClick={() => setPageModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
-              <Plus className="w-4 h-4" />إضافة صفحة جديدة
+        <div className="space-y-4">
+          <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-black text-blue-900 flex items-center gap-1.5">
+                <Globe className="w-4 h-4 text-blue-600" />
+                إدارة صفحات المتجر التلقائية والنشر متعدد الأقسام
+              </div>
+              <p className="text-[11px] text-blue-700">
+                عند إضافة أي صفحة يتم توليد رابطها النظيف تلقائياً، ويمكنك نشرها في الهيدر، شريط الأقسام، الرئيسية، الفوتر، وربطها بعدة أقسام منتجات معاً.
+              </p>
+            </div>
+            <button
+              onClick={openNewPageModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              إضافة صفحة جديدة
             </button>
           </div>
+
           <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
             <table className="w-full text-xs">
               <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <tr>
-                  <th className="px-3 py-3 text-start">العنوان</th>
-                  <th className="px-3 py-3 text-start">نوع الصفحة</th>
-                  <th className="px-3 py-3 text-start">رابط</th>
+                  <th className="px-3 py-3 text-start">العنوان والنوع</th>
+                  <th className="px-3 py-3 text-start">الرابط التلقائي المباشر</th>
+                  <th className="px-3 py-3 text-start">مواضع النشر والأقسام</th>
                   <th className="px-3 py-3 text-center">الحالة</th>
-                  <th className="px-3 py-3 text-center">الفوتر</th>
-                  <th className="px-3 py-3 text-center">الهيدر</th>
                   <th className="px-3 py-3 text-center">إجراءات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {storePages.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400 font-bold">لا توجد صفحات مخصصة مضافة بعد</td></tr>
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-400 font-bold">
+                      لا توجد صفحات مخصصة مضافة بعد — اضغط «إضافة صفحة جديدة» ليتم توليد الرابط تلقائياً ونشرها
+                    </td>
+                  </tr>
                 ) : (
-                  storePages.map((pg) => (
-                    <tr key={pg.id}>
-                      <td className="px-3 py-2.5 font-extrabold">{pg.title}</td>
-                      <td className="px-3 py-2.5">{pg.pageType}</td>
-                      <td className="px-3 py-2.5 font-mono text-blue-600">/{pg.slug}</td>
-                      <td className="px-3 py-2.5 text-center"><span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">نشط</span></td>
-                      <td className="px-3 py-2.5 text-center">{pg.showFooter ? '✓' : '—'}</td>
-                      <td className="px-3 py-2.5 text-center">{pg.showHeader ? '✓' : '—'}</td>
-                      <td className="px-3 py-2.5 text-center"><button onClick={() => removeAddonRecord('store_pages', pg.id)} className="text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button></td>
-                    </tr>
-                  ))
+                  storePages.map((pg) => {
+                    const cleanSlug = pg.slug || slugifyTitle(pg.title, pg.id);
+                    const fullUrl = buildCleanStoreUrl(storeSlug, `/page/${cleanSlug}`);
+                    const placements = [
+                      pg.showHeader && 'الهيدر',
+                      pg.showCategoriesBar && 'شريط الأقسام',
+                      pg.showHomeBanner && 'الرئيسية والعروض',
+                      pg.showFooter && 'الفوتر',
+                    ].filter(Boolean);
+                    const cats = Array.isArray(pg.targetCategories) && pg.targetCategories.length > 0
+                      ? pg.targetCategories
+                      : ['الكل'];
+
+                    return (
+                      <tr key={pg.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-3">
+                          <div className="font-black text-slate-900">{pg.title}</div>
+                          <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+                            {pg.pageType || 'صفحة'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span dir="ltr" className="font-mono text-[11px] text-blue-700 bg-blue-50 px-2 py-1 rounded-lg border border-blue-100">
+                              /page/{cleanSlug}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(fullUrl);
+                                showToast(`تم نسخ رابط الصفحة: ${fullUrl}`);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-black cursor-pointer"
+                              title="نسخ الرابط الكامل"
+                            >
+                              <Copy className="w-3 h-3" />
+                              نسخ الرابط
+                            </button>
+                            <a
+                              href={fullUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-black"
+                              title="فتح الصفحة بالمتجر"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              فتح
+                            </a>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 space-y-1">
+                          <div className="flex flex-wrap gap-1">
+                            {placements.length > 0 ? (
+                              placements.map((pl) => (
+                                <span key={pl} className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-extrabold">
+                                  {pl}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-[10px] text-slate-400">رابط مباشر فقط</span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {cats.map((c) => (
+                              <span key={c} className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                                قسم: {c}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-center">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextActive = pg.active === false;
+                              await saveAddonRecord('store_pages', { ...pg, active: nextActive });
+                              showToast(nextActive ? 'تم تفعيل ونشر الصفحة' : 'تم إخفاء الصفحة مؤقتاً');
+                            }}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-black cursor-pointer ${
+                              pg.active !== false
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {pg.active !== false ? 'نشط ومنشور' : 'مخفي'}
+                          </button>
+                        </td>
+                        <td className="px-3 py-3 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditPageModal(pg)}
+                              className="p-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer"
+                              title="تعديل الصفحة ومواضع النشر"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeAddonRecord('store_pages', pg.id)}
+                              className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                              title="حذف الصفحة"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1663,20 +1844,217 @@ export function StoreDashboardPage({ onSelectTab }) {
         </div>
       )}
 
-      {pageModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-3 text-xs">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-2"><h3 className="font-black text-base">إضافة صفحة ثابتة بالمتجر</h3><button onClick={() => setPageModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button></div>
-            <input required placeholder="عنوان الصفحة *" value={pForm.title} onChange={(e) => setPForm({ ...pForm, title: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-            <div className="grid grid-cols-2 gap-2">
-              <input placeholder="النوع (سياسة الاسترجاع)" value={pForm.pageType} onChange={(e) => setPForm({ ...pForm, pageType: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
-              <input placeholder="الرابط (return-policy)" value={pForm.slug} onChange={(e) => setPForm({ ...pForm, slug: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+      {pageModal && (() => {
+        const effectiveSlug = slugifyTitle(pForm.slug || pForm.title || 'page', `page-${Date.now().toString().slice(-4)}`);
+        const previewPageUrl = buildCleanStoreUrl(storeSlug, `/page/${effectiveSlug}`);
+        return (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-4 text-xs max-h-[92vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <h3 className="font-black text-base text-slate-900">
+                {editingPageId ? 'تعديل صفحة المتجر وإعدادات النشر' : 'إضافة صفحة جديدة وتوليد الرابط تلقائياً'}
+              </h3>
+              <button onClick={() => setPageModal(false)} className="p-1.5 rounded-full hover:bg-slate-100 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <textarea rows={3} placeholder="محتوى الصفحة..." value={pForm.content} onChange={(e) => setPForm({ ...pForm, content: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-            <button onClick={async () => { if (!pForm.title.trim()) return; await saveAddonRecord('store_pages', { id: `spg-${Date.now()}`, ...pForm, createdAt: todayIso }); setPageModal(false); showToast('تم حفظ الصفحة'); }} className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">حفظ الصفحة</button>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-extrabold text-slate-700 mb-1">عنوان الصفحة *</label>
+                <input
+                  required
+                  placeholder="مثال: عروض الصيف أو سياسة الاسترجاع"
+                  value={pForm.title}
+                  onChange={(e) => {
+                    const nextTitle = e.target.value;
+                    setPForm((prev) => ({
+                      ...prev,
+                      title: nextTitle,
+                      slug: slugManual ? prev.slug : slugifyTitle(nextTitle, 'page'),
+                    }));
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-blue-500 outline-none font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-extrabold text-slate-700 mb-1">تصنيف / نوع الصفحة</label>
+                <select
+                  value={pForm.pageType}
+                  onChange={(e) => setPForm({ ...pForm, pageType: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-bold outline-none"
+                >
+                  <option value="عن المتجر">عن المتجر</option>
+                  <option value="عروض وتخفيضات">عروض وتخفيضات</option>
+                  <option value="سياسة الاسترجاع">سياسة الاسترجاع</option>
+                  <option value="الشحن والتوصيل">الشحن والتوصيل</option>
+                  <option value="صفحة قسم مخصص">صفحة قسم مخصص</option>
+                  <option value="الضمان والصيانة">الضمان والصيانة</option>
+                  <option value="الشروط والأحكام">الشروط والأحكام</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Auto-Generated Slug + Full Clean Link Preview */}
+            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-extrabold text-slate-700">الرابط المختصر (Slug) — يتولد تلقائياً</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlugManual(false);
+                    setPForm((prev) => ({ ...prev, slug: slugifyTitle(prev.title, 'page') }));
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-black text-blue-600 hover:underline cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  توليد تلقائي من العنوان
+                </button>
+              </div>
+              <input
+                dir="ltr"
+                placeholder="auto-generated-link"
+                value={pForm.slug}
+                onChange={(e) => {
+                  setSlugManual(true);
+                  setPForm({ ...pForm, slug: slugifyTitle(e.target.value, '') });
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono text-xs outline-none focus:border-blue-500"
+              />
+              <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-blue-100 px-3 py-2">
+                <span dir="ltr" className="font-mono text-[11px] text-blue-700 truncate">
+                  {previewPageUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(previewPageUrl);
+                    showToast('تم نسخ رابط الصفحة التلقائي');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[10px] font-black shrink-0 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  نسخ الرابط
+                </button>
+              </div>
+            </div>
+
+            {/* Multi-Position Publishing Across Different Store Areas */}
+            <div className="rounded-2xl bg-blue-50/50 border border-blue-200/70 p-3.5 space-y-2.5">
+              <div className="font-black text-slate-900 flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-blue-600" />
+                أماكن النشر داخل المتجر (اختر صفحة أو أكثر):
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { key: 'showHeader', label: 'الهيدر العلوي (أعلى المتجر)' },
+                  { key: 'showCategoriesBar', label: 'شريط الأقسام والتنقل' },
+                  { key: 'showHomeBanner', label: 'الصفحة الرئيسية والعروض' },
+                  { key: 'showFooter', label: 'الفوتر السفلي (أسفل المتجر)' },
+                ].map((pos) => (
+                  <label
+                    key={pos.key}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border cursor-pointer transition font-bold ${
+                      pForm[pos.key]
+                        ? 'bg-white border-blue-400 text-blue-800 shadow-2xs'
+                        : 'bg-white/60 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={!!pForm[pos.key]}
+                      onChange={(e) => setPForm({ ...pForm, [pos.key]: e.target.checked })}
+                      className="rounded text-blue-600"
+                    />
+                    <span>{pos.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Multi-Category Target Publishing */}
+            <div className="rounded-2xl bg-emerald-50/50 border border-emerald-200/70 p-3.5 space-y-2">
+              <div className="font-black text-slate-900">
+                نشر الصفحة داخل أقسام متعددة بالمتجر (اختيار متعدد):
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {storeProductCategories.map((cat) => {
+                  const selected = (pForm.targetCategories || ['الكل']).includes(cat);
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => toggleTargetCategory(cat)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
+                        selected
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'bg-white text-slate-700 border border-slate-200 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {selected ? '✓ ' : '+ '}
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-extrabold text-slate-700 mb-1">محتوى وتفاصيل الصفحة</label>
+              <textarea
+                rows={4}
+                placeholder="اكتب محتوى الصفحة، تفاصيل العرض، أو التعليمات للعملاء..."
+                value={pForm.content}
+                onChange={(e) => setPForm({ ...pForm, content: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-blue-500 outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pForm.active !== false}
+                  onChange={(e) => setPForm({ ...pForm, active: e.target.checked })}
+                />
+                <span>نشر الصفحة مباشرة بالمتجر</span>
+              </label>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!pForm.title.trim()) {
+                    showToast('يرجى إدخال عنوان الصفحة أولاً');
+                    return;
+                  }
+                  const finalSlug = slugifyTitle(
+                    pForm.slug || pForm.title,
+                    `page-${Date.now().toString().slice(-4)}`
+                  );
+                  const record = {
+                    ...pForm,
+                    id: editingPageId || `spg-${Date.now()}`,
+                    slug: finalSlug,
+                    createdAt: pForm.createdAt || todayIso,
+                    updatedAt: new Date().toISOString(),
+                  };
+                  await saveAddonRecord('store_pages', record);
+                  const nextPages = editingPageId
+                    ? storePages.map((p) => (p.id === record.id ? record : p))
+                    : [record, ...storePages];
+                  await syncPublicStore(cfg, orders, contactMsgs, nextPages);
+                  setPageModal(false);
+                  showToast('تم حفظ الصفحة وتوليد الرابط ونشرها في الأقسام المختارة!');
+                }}
+                className="px-6 py-2.5 rounded-xl gradient-brand-rtl text-white font-black cursor-pointer shadow-sm"
+              >
+                {editingPageId ? 'حفظ التعديلات ومزامنة' : 'حفظ ونشر الصفحة'}
+              </button>
+            </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Reply & Add Contact Message Modals */}
       {replyMsgModal && (
