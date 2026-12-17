@@ -1644,6 +1644,7 @@ export function AppProvider({ children }) {
             maxBranches: sub.customQuotasLocked ? sub.maxBranches : p.maxBranches,
             maxUsers: sub.customQuotasLocked ? sub.maxUsers : p.maxUsers,
             maxPos: sub.customQuotasLocked ? sub.maxPos : p.maxPos,
+            allowedModules: sub.customModulesLocked ? sub.allowedModules : p.allowedModules,
           },
         };
       })
@@ -1656,9 +1657,10 @@ export function AppProvider({ children }) {
           ...prev.subscription,
           planName: myPlan.nameAr,
           planNameEn: myPlan.nameEn || myPlan.nameAr,
-          maxBranches: myPlan.maxBranches,
-          maxUsers: myPlan.maxUsers,
-          maxPos: myPlan.maxPos,
+          maxBranches: prev.subscription?.customQuotasLocked ? prev.subscription.maxBranches : myPlan.maxBranches,
+          maxUsers: prev.subscription?.customQuotasLocked ? prev.subscription.maxUsers : myPlan.maxUsers,
+          maxPos: prev.subscription?.customQuotasLocked ? prev.subscription.maxPos : myPlan.maxPos,
+          allowedModules: prev.subscription?.customModulesLocked ? prev.subscription.allowedModules : myPlan.allowedModules,
         },
       }));
     }
@@ -1681,6 +1683,7 @@ export function AppProvider({ children }) {
                     maxBranches: sub.customQuotasLocked ? sub.maxBranches : p.maxBranches,
                     maxUsers: sub.customQuotasLocked ? sub.maxUsers : p.maxUsers,
                     maxPos: sub.customQuotasLocked ? sub.maxPos : p.maxPos,
+                    allowedModules: sub.customModulesLocked ? sub.allowedModules : p.allowedModules,
                   })
                 ),
               },

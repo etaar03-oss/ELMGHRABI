@@ -1209,6 +1209,30 @@ export function SuperAdminPage() {
                   </div>
                 </div>
 
+                {/* Dedicated Multi-Branches Permission Toggle per Package */}
+                <label
+                  className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-xs font-extrabold cursor-pointer transition ${
+                    (plan.allowedModules || []).includes('multi_branches')
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-slate-50 border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={(plan.allowedModules || []).includes('multi_branches')}
+                      onChange={() => togglePlanModule(idx, 'multi_branches')}
+                      className="rounded text-emerald-600"
+                    />
+                    <span>{t('السماح بتعدد الفروع في هذه الباقة', 'Allow Multi-Branches')}</span>
+                  </div>
+                  <span className="text-[10px] font-black">
+                    {(plan.allowedModules || []).includes('multi_branches')
+                      ? t(`مفتوح حتى ${plan.maxBranches} فروع`, `Up to ${plan.maxBranches} branches`)
+                      : t('مغلق', 'Locked')}
+                  </span>
+                </label>
+
                 {/* Editable Features List + Add New Feature */}
                 <div className="pt-3 border-t border-slate-100 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
@@ -1444,6 +1468,7 @@ export function SuperAdminPage() {
           adminUpdateTenantSubscription(liveTenant.id, {
             allowedModules: nextAllowed,
             enabledModules: nextEnabled,
+            customModulesLocked: true,
           });
         };
 

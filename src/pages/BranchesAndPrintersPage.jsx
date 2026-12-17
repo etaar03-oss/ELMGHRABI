@@ -61,12 +61,13 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
   const maxBranches = Number(settings.subscription?.maxBranches ?? activePlanObj?.maxBranches ?? 1);
   const isModuleAllowed = (modId) => {
     if (isSuperAdmin) return true;
-    if (modId === 'multi_branches' && maxBranches > 1) return true;
-    if (!effectiveAllowedModules) return true;
+    const trialInfo = settings.subscription?.moduleTrials?.[modId];
+    if (trialInfo?.expiresAt && new Date(trialInfo.expiresAt).getTime() > Date.now()) return true;
+    if (!effectiveAllowedModules) return false;
     return effectiveAllowedModules.includes(modId);
   };
 
-  const branchesAllowed = isModuleAllowed('multi_branches') || maxBranches >= 1;
+  const branchesAllowed = isModuleAllowed('multi_branches');
   const printersAllowed = isModuleAllowed('multi_printers');
 
   const canCreateBranch = isSuperAdmin || hasPermission('branches.create') || hasPermission('settings.access');
@@ -329,7 +330,11 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
     });
 
     const handleOpenAddBranch = () => {
-      if (!isSuperAdmin && savedBranches.length >= maxBranches) {
+      if (!branchesAllowed) {
+        setBLimitModal(true);
+        return;
+      }
+      if (!isSuperAdmin && maxBranches > 0 && savedBranches.length >= maxBranches) {
         setBLimitModal(true);
         return;
       }
@@ -399,10 +404,10 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
               <span className="text-slate-500">
                 {t('الفروع المستخدمة:', 'Branches Used:')}
               </span>
-              <span className={`px-2.5 py-0.5 rounded-full font-black ${!isSuperAdmin && usedCount >= maxBranches ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}`}>
-                {usedCount} / {isSuperAdmin ? 'غير محدود' : `${maxBranches} فروع مسموحة لهذا النشاط`}
+              <span className={`px-2.5 py-0.5 rounded-full font-black ${!isSuperAdmin && maxBranches > 0 && usedCount >= maxBranches ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}`}>
+                {usedCount} / {isSuperAdmin || maxBranches === 0 ? 'غير محدود' : `${maxBranches} فروع مسموحة لباقتك`}
               </span>
-              {!isSuperAdmin && (
+              {!isSuperAdmin && maxBranches > 0 && (
                 <div className="w-24 h-2 rounded-full bg-slate-200 overflow-hidden">
                   <div className={`h-full rounded-full ${usedCount >= maxBranches ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${quotaPct}%` }} />
                 </div>
@@ -457,7 +462,7 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                 onImportRows={async (parsed) => {
                   let count = 0;
                   for (const row of parsed) {
-                    if (!isSuperAdmin && savedBranches.length + count >= maxBranches) break;
+                    if (!isSuperAdmin && maxBranches > 0 && savedBranches.length + count >= maxBranches) break;
                     const nm = String(row['الإسم'] || row['الاسم'] || row._cols?.[0] || '').trim();
                     if (!nm) continue;
                     const code = `BL${String(savedBranches.length + count + 1).padStart(4, '0')}`;
