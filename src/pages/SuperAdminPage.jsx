@@ -29,7 +29,7 @@ import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
 import { buildCleanPromoUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
-import { DEFAULT_QUICK_LINKS } from '../components/QuickLinksStrip';
+import { DEFAULT_QUICK_LINKS, sanitizeQuickLinks } from '../components/QuickLinksStrip';
 
 export function SuperAdminPage() {
   const {
@@ -94,12 +94,11 @@ export function SuperAdminPage() {
   useEffect(() => {
     setTrialDraft({ ...DEFAULT_TRIAL_SETTINGS, ...(trialSettings || {}) });
   }, [trialSettings]);
-  const [quickLinksDraft, setQuickLinksDraft] = useState(() => ({
-    ...DEFAULT_QUICK_LINKS,
-    ...(quickLinksConfig || {}),
-  }));
+  const [quickLinksDraft, setQuickLinksDraft] = useState(() =>
+    sanitizeQuickLinks(quickLinksConfig)
+  );
   useEffect(() => {
-    setQuickLinksDraft({ ...DEFAULT_QUICK_LINKS, ...(quickLinksConfig || {}) });
+    setQuickLinksDraft(sanitizeQuickLinks(quickLinksConfig));
   }, [quickLinksConfig]);
   const previewTrialLabels = buildTrialLabels(trialDraft);
   const activeTrialDays = Math.max(1, Number(trialSettings?.trialDays || 30));
@@ -1643,10 +1642,10 @@ export function SuperAdminPage() {
             <div>
               <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
                 <ExternalLink className="w-5 h-5 text-blue-600" />
-                {t('إدارة الروابط السريعة الحية أسفل لوحة التحكم', 'Manage Live Quick Links (Bottom of Dashboard)')}
+                {t('إدارة الروابط السريعة لتطبيق المغربي كلاود', 'Manage ELMGHRABI Quick Links')}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                {t('تظهر هذه الروابط الحية في قسم «روابط سريعة» أسفل الصفحة الرئيسية ولوحة المتابعة لجميع المستخدمين.', 'Shown live under Quick Links at the bottom of Home & Dashboard.')}
+                {t('تظهر هذه الروابط أسفل الصفحة الرئيسية ولوحة المتابعة. ترك رابط المتاجر أو الشروحات فارغاً يفتح التثبيت التلقائي / رمز QR / الشروحات الخاصة بتطبيق المغربي كلاود تلقائياً.', 'Leave App Store / Tutorials blank to launch built-in ELMGHRABI PWA install, QR, desktop shortcuts & built-in guides.')}
               </p>
             </div>
           </div>

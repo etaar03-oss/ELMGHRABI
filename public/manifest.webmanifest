@@ -1,0 +1,20 @@
+{
+  "name": "المغــــــربي كلاود — ELMGHRABI Cloud ERP & POS",
+  "short_name": "المغربي كلاود",
+  "description": "نظام المحاسبة والكاشير والمخزون والفروع والمتجر الإلكتروني السحابي",
+  "start_url": "/ELMGHRABI/",
+  "scope": "/ELMGHRABI/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#1868db",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/ELMGHRABI/login-hero.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

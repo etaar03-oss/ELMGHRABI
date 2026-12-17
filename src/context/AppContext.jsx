@@ -37,7 +37,7 @@ import { playSaveSound, playAlertSound } from '../utils/soundEffects';
 import { buildCleanPortalUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
 import { resolveStoreSlug } from '../utils/cleanRoutes';
-import { DEFAULT_QUICK_LINKS } from '../components/QuickLinksStrip';
+import { DEFAULT_QUICK_LINKS, sanitizeQuickLinks } from '../components/QuickLinksStrip';
 
 const AppContext = createContext(null);
 const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
@@ -147,7 +147,7 @@ export function AppProvider({ children }) {
     loadLocal('trialSettings', DEFAULT_TRIAL_SETTINGS)
   );
   const [quickLinksConfig, setQuickLinksConfig] = useState(() =>
-    loadLocal('quickLinksConfig', DEFAULT_QUICK_LINKS)
+    sanitizeQuickLinks(loadLocal('quickLinksConfig', DEFAULT_QUICK_LINKS))
   );
   const trialLabels = useMemo(() => buildTrialLabels(trialSettings), [trialSettings]);
 
@@ -302,7 +302,7 @@ export function AppProvider({ children }) {
           saveLocal('trialSettings', nextTS);
         }
         if (data.quickLinksConfig && typeof data.quickLinksConfig === 'object') {
-          const nextQL = { ...DEFAULT_QUICK_LINKS, ...data.quickLinksConfig };
+          const nextQL = sanitizeQuickLinks(data.quickLinksConfig);
           setQuickLinksConfig(nextQL);
           saveLocal('quickLinksConfig', nextQL);
         }
@@ -334,7 +334,7 @@ export function AppProvider({ children }) {
             saveLocal('trialSettings', nextTS);
           }
           if (data.quickLinksConfig && typeof data.quickLinksConfig === 'object') {
-            const nextQL = { ...DEFAULT_QUICK_LINKS, ...data.quickLinksConfig };
+            const nextQL = sanitizeQuickLinks(data.quickLinksConfig);
             setQuickLinksConfig(nextQL);
             saveLocal('quickLinksConfig', nextQL);
           }
@@ -366,7 +366,7 @@ export function AppProvider({ children }) {
         try {
           const parsed = JSON.parse(e.newValue);
           if (parsed && typeof parsed === 'object') {
-            setQuickLinksConfig({ ...DEFAULT_QUICK_LINKS, ...parsed });
+            setQuickLinksConfig(sanitizeQuickLinks(parsed));
           }
         } catch {
           // ignore
@@ -1917,7 +1917,7 @@ export function AppProvider({ children }) {
   };
 
   const adminSaveQuickLinks = async (nextLinks) => {
-    const cleaned = { ...DEFAULT_QUICK_LINKS, ...(nextLinks || {}) };
+    const cleaned = sanitizeQuickLinks(nextLinks);
     setQuickLinksConfig(cleaned);
     saveLocal('quickLinksConfig', cleaned);
     if (authMode === 'firebase' && db) {
