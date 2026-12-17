@@ -101,6 +101,29 @@ export function HrPayrollPage() {
   });
 
   const [payslipPreview, setPayslipPreview] = useState(null);
+  const [branchFilter, setBranchFilter] = useState('all');
+
+  const branchesList = useMemo(() => {
+    const list = [];
+    const seen = new Set();
+    const saved = Array.isArray(addonData?.branches) ? addonData.branches : [];
+    if (saved.length > 0) {
+      saved.forEach((b) => {
+        const nm = String(b?.name || '').trim();
+        if (nm && b?.active !== false && !seen.has(nm)) {
+          seen.add(nm);
+          list.push(nm);
+        }
+      });
+    }
+    if (list.length === 0) {
+      const mainNm = String(settings?.branchName || 'الفرع الرئيسي').trim();
+      if (mainNm) list.push(mainNm);
+    }
+    return list;
+  }, [addonData?.branches, settings?.branchName]);
+
+  const hasMultipleBranches = branchesList.length > 1;
 
   // --- Employee CRUD ---
   const openNewEmpModal = () => {
@@ -109,6 +132,7 @@ export function HrPayrollPage() {
       name: '',
       jobTitle: '',
       department: 'المبيعات',
+      branch: branchesList[0] || '',
       phone: '',
       nationalId: '',
       hireDate: todayStr,
@@ -126,6 +150,7 @@ export function HrPayrollPage() {
       name: emp.name || '',
       jobTitle: emp.jobTitle || '',
       department: emp.department || 'المبيعات',
+      branch: emp.branch || branchesList[0] || '',
       phone: emp.phone || '',
       nationalId: emp.nationalId || '',
       hireDate: emp.hireDate || todayStr,
@@ -140,9 +165,13 @@ export function HrPayrollPage() {
   const handleSaveEmployee = async (e) => {
     e.preventDefault();
     if (!empForm.name.trim()) return;
+    const resolvedBranch = hasMultipleBranches
+      ? empForm.branch || branchesList[0] || ''
+      : branchesList[0] || empForm.branch || '';
     const payload = {
       id: editingEmp?.id || `emp-${Date.now()}`,
       ...empForm,
+      branch: resolvedBranch,
       baseSalary: Number(empForm.baseSalary || 0),
     };
     await saveAddonRecord('hr_employees', payload);
@@ -161,12 +190,18 @@ export function HrPayrollPage() {
         (e) => (e.name || '').trim() === (st.name || '').trim() || (st.email && e.email === st.email)
       );
       if (!exists) {
+        const staffBranch =
+          (Array.isArray(st.allowedBranches) && st.allowedBranches[0]) ||
+          st.branch ||
+          branchesList[0] ||
+          '';
         await saveAddonRecord('hr_employees', {
           id: `emp-${st.id || Date.now()}-${count}`,
           name: st.name || st.email,
           email: st.email || '',
           jobTitle: st.roleName || 'موظف',
           department: 'التشغيل',
+          branch: staffBranch,
           phone: '',
           hireDate: todayStr,
           baseSalary: 5000,
@@ -996,9 +1031,23 @@ export function HrPayrollPage() {
       {activeTab === 'employees' && (
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-              <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('بحث باسم الموظف أو الوظيفة...', 'Search employees...')} className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200" />
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder={t('بحث باسم الموظف أو الوظيفة...', 'Search employees...')} className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200" />
+              </div>
+              {hasMultipleBranches && (
+                <select
+                  value={branchFilter}
+                  onChange={(e) => setBranchFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 font-bold text-slate-700 bg-white"
+                >
+                  <option value="all">{t('كل الفروع', 'All Branches')}</option>
+                  {branchesList.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <ExcelToolbar
@@ -1041,6 +1090,7 @@ export function HrPayrollPage() {
                 <tr>
                   <th className="px-3 py-3 text-start">{t('الاسم', 'Name')}</th>
                   <th className="px-3 py-3 text-start">{t('الوظيفة / القسم', 'Job / Dept')}</th>
+                  {hasMultipleBranches && <th className="px-3 py-3 text-center">{t('الفرع', 'Branch')}</th>}
                   <th className="px-3 py-3 text-start">{t('الهاتف', 'Phone')}</th>
                   <th className="px-3 py-3 text-center">{t('مواعيد العمل', 'Shift')}</th>
                   <th className="px-3 py-3 text-end">{t('الراتب الأساسي', 'Base Salary')}</th>
@@ -1050,11 +1100,25 @@ export function HrPayrollPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {employees
-                  .filter((e) => !searchQ.trim() || `${e.name} ${e.jobTitle} ${e.department}`.toLowerCase().includes(searchQ.trim().toLowerCase()))
+                  .filter((e) => {
+                    const matchQ =
+                      !searchQ.trim() ||
+                      `${e.name} ${e.jobTitle} ${e.department} ${e.branch || ''}`.toLowerCase().includes(searchQ.trim().toLowerCase());
+                    const matchBranch =
+                      !hasMultipleBranches || branchFilter === 'all' || (e.branch || branchesList[0]) === branchFilter;
+                    return matchQ && matchBranch;
+                  })
                   .map((emp) => (
                     <tr key={emp.id} className="hover:bg-slate-50">
                       <td className="px-3 py-2.5 font-black text-slate-900">{emp.name}</td>
                       <td className="px-3 py-2.5 text-slate-600 font-bold">{emp.jobTitle || '—'} ({emp.department})</td>
+                      {hasMultipleBranches && (
+                        <td className="px-3 py-2.5 text-center">
+                          <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-black">
+                            {emp.branch || branchesList[0]}
+                          </span>
+                        </td>
+                      )}
                       <td className="px-3 py-2.5 font-mono text-slate-500">{emp.phone || '—'}</td>
                       <td className="px-3 py-2.5 text-center font-mono">{emp.shiftStart} - {emp.shiftEnd}</td>
                       <td className="px-3 py-2.5 text-end font-black text-emerald-700">{formatMoney(emp.baseSalary)}</td>
@@ -1080,7 +1144,7 @@ export function HrPayrollPage() {
                     </tr>
                   ))}
                 {employees.length === 0 && (
-                  <tr><td colSpan={7} className="p-8 text-center text-slate-400 font-bold">{t('لا يوجد موظفون مضافون بعد', 'No employees yet')}</td></tr>
+                  <tr><td colSpan={hasMultipleBranches ? 8 : 7} className="p-8 text-center text-slate-400 font-bold">{t('لا يوجد موظفون مضافون بعد', 'No employees yet')}</td></tr>
                 )}
               </tbody>
             </table>
@@ -1194,6 +1258,25 @@ export function HrPayrollPage() {
                 <label className="block font-bold text-slate-600 mb-1">{t('القسم', 'Department')}</label>
                 <input value={empForm.department} onChange={(e) => setEmpForm((p) => ({ ...p, department: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
               </div>
+              {hasMultipleBranches && (
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-blue-700 mb-1">
+                    {t('الفرع التابع له الموظف *', 'Employee Branch *')}
+                  </label>
+                  <select
+                    required
+                    value={empForm.branch || branchesList[0] || ''}
+                    onChange={(e) => setEmpForm((p) => ({ ...p, branch: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-blue-300 bg-blue-50/40 font-black text-slate-800 outline-none focus:border-blue-500"
+                  >
+                    {Array.from(new Set([...branchesList, ...(empForm.branch ? [empForm.branch] : [])])).map((bName) => (
+                      <option key={bName} value={bName}>
+                        {bName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block font-bold text-slate-600 mb-1">{t('رقم الهاتف', 'Phone')}</label>
                 <input value={empForm.phone} onChange={(e) => setEmpForm((p) => ({ ...p, phone: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
