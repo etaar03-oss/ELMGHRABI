@@ -874,8 +874,12 @@ export function PublicStorefrontPage({
                   className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs hover:shadow-md transition flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-2">
-                    <div className="h-32 rounded-xl bg-gradient-to-br from-blue-50 to-emerald-50 flex items-center justify-center relative">
-                      <ShoppingBag className="w-10 h-10 text-blue-300" />
+                    <div className="h-36 rounded-xl bg-gradient-to-br from-blue-50 to-emerald-50 flex items-center justify-center relative overflow-hidden">
+                      {prod.image ? (
+                        <img src={prod.image} alt={prod.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <ShoppingBag className="w-10 h-10 text-blue-300" />
+                      )}
                       <span className="absolute top-2 start-2 px-2 py-0.5 rounded-full bg-white/90 text-[10px] font-bold text-slate-600">
                         {prod.category || 'عام'}
                       </span>

@@ -1125,6 +1125,11 @@ export function StoreDashboardPage({ onSelectTab }) {
             <div className="p-3 grid grid-cols-2 gap-2 bg-slate-50">
               {products.filter((p) => !(cfg.hiddenIds || []).includes(p.id)).slice(0, 4).map((p) => (
                 <div key={p.id} className="bg-white rounded-xl p-2 border border-slate-200 text-[11px]">
+                  {p.image && (
+                    <div className="w-full h-14 rounded-lg overflow-hidden mb-1.5 bg-slate-100">
+                      <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
+                    </div>
+                  )}
                   <div className="font-bold truncate">{p.name}</div>
                   <div className="font-black mt-1" style={{ color: cfg.primaryColor }}>{formatMoney(p.salePrice)}</div>
                 </div>

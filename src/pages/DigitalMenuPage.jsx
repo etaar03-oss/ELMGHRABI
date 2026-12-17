@@ -308,8 +308,12 @@ export function DigitalMenuPage() {
                   }`}
                 >
                   <div className={config.layout === 'grid' ? 'space-y-1' : 'flex items-center gap-2.5 min-w-0'}>
-                    <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-xl shrink-0">
-                      {item.menuEmoji}
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-xl shrink-0 overflow-hidden">
+                      {item.image ? (
+                        <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                      ) : (
+                        item.menuEmoji
+                      )}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">

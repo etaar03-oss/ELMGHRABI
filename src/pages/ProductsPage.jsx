@@ -17,6 +17,10 @@ import {
   Printer,
   MoreVertical,
   FolderTree,
+  ArrowRightLeft,
+  MapPin,
+  ImagePlus,
+  Upload,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -54,8 +58,39 @@ const EMPTY_PRODUCT_FORM = {
   costPrice: '',
   salePrice: '',
   stock: '',
+  image: '',
   active: true,
 };
+
+function compressImageToDataUrl(file, maxSize = 480) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read_failed'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve(String(reader.result || ''));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || maxSize) * scale));
+        const h = Math.max(1, Math.round((img.height || maxSize) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(String(reader.result || ''));
+        ctx.drawImage(img, 0, 0, w, h);
+        try {
+          const out = canvas.toDataURL('image/webp', 0.8);
+          resolve(out && out.startsWith('data:image/webp') ? out : canvas.toDataURL('image/jpeg', 0.78));
+        } catch {
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function ProductsPage({ mode = 'products', onSelectTab }) {
   const {
@@ -121,6 +156,10 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
   // Selection & Row Dropdown
   const [selectedIds, setSelectedIds] = useState([]);
   const [openMenuId, setOpenMenuId] = useState(null);
+  const [openMenuPos, setOpenMenuPos] = useState(null);
+  const [bulkTransferModal, setBulkTransferModal] = useState(null);
+  const [bulkLocationModal, setBulkLocationModal] = useState(null);
+  const [imageUploading, setImageUploading] = useState(false);
 
   // Create/Edit Product Form
   const [form, setForm] = useState({ ...EMPTY_PRODUCT_FORM, warehouse: settings.branchName || 'الفرع الرئيسي' });
@@ -555,6 +594,85 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
               </div>
             )}
           </div>
+
+          {/* Product Image Upload + URL Preview */}
+          <div className="pt-3 border-t border-slate-100">
+            <label className="block text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+              <ImagePlus className="w-4 h-4 text-blue-600" />
+              {t('صورة المنتج / الصنف:', 'Product Image:')}
+            </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="w-20 h-20 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0 relative">
+                {form.image ? (
+                  <>
+                    <img src={form.image} alt={form.name || 'product'} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, image: '' })}
+                      title={t('حذف الصورة', 'Remove Image')}
+                      className="absolute top-1 end-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </>
+                ) : (
+                  <ImagePlus className="w-7 h-7 text-slate-300" />
+                )}
+              </div>
+
+              <div className="flex-1 min-w-[220px] space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 text-xs font-extrabold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {imageUploading
+                      ? t('جاري ضغط الصورة...', 'Processing...')
+                      : form.image
+                        ? t('تغيير صورة الصنف', 'Change Product Image')
+                        : t('رفع صورة من الجهاز', 'Upload Image')}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          setImageUploading(true);
+                          const dataUrl = await compressImageToDataUrl(file, 480);
+                          setForm((prev) => ({ ...prev, image: dataUrl }));
+                          showToast(t('تم تجهيز صورة الصنف بنجاح', 'Product image attached'));
+                        } catch {
+                          showToast(t('تعذر قراءة الصورة المختارة', 'Failed to load image'), 'error');
+                        } finally {
+                          setImageUploading(false);
+                        }
+                      }}
+                    />
+                  </label>
+                  {form.image && (
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, image: '' })}
+                      className="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold cursor-pointer"
+                    >
+                      {t('إزالة الصورة', 'Remove')}
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  value={form.image && form.image.startsWith('data:') ? '' : (form.image || '')}
+                  onChange={(e) => setForm({ ...form, image: e.target.value })}
+                  placeholder={t('أو الصق رابط صورة مباشر (https://...)', 'Or paste image URL (https://...)')}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono outline-none focus:border-blue-500"
+                />
+                <p className="text-[11px] text-slate-400">
+                  {t('تظهر الصورة تلقائياً في جدول الأصناف والكاشير والمنيو والمتجر الإلكتروني.', 'Image displays automatically in Products, POS, Digital Menu & Online Store.')}
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Collapsible Gradient Accordion: خيارات اضافية */}
@@ -847,6 +965,160 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
     showToast(t('تم إلغاء تفعيل الأصناف المحددة', 'Selected products deactivated'));
   };
 
+  const openBulkTransferModal = (clickedProd = null) => {
+    if (!canEdit) return showToast(t('ليس لديك صلاحية نقل المخزون', 'No permission'), 'error');
+    let targetIds = [...selectedIds];
+    if (clickedProd) {
+      if (targetIds.length === 0) {
+        targetIds = [clickedProd.id];
+      } else if (!targetIds.includes(clickedProd.id)) {
+        targetIds = [clickedProd.id, ...targetIds];
+      }
+    }
+    const targetProducts = products.filter((p) => targetIds.includes(p.id));
+    if (targetProducts.length === 0) {
+      return showToast(t('اختر صنفاً واحداً على الأقل للنقل', 'Select at least one product to transfer'), 'error');
+    }
+    const firstFrom = targetProducts[0].warehouse || settings.branchName || 'الفرع الرئيسي';
+    const defaultTo = branchesList.find((b) => b !== firstFrom) || branchesList[0] || firstFrom;
+    setBulkTransferModal({
+      toBranch: defaultTo,
+      status: 'منجز',
+      shippingCost: '0',
+      notes: '',
+      items: targetProducts.map((p) => {
+        const avail = Number(p.stock || 0);
+        return {
+          productId: p.id,
+          name: p.name,
+          sku: p.sku || '',
+          unit: p.unit || 'قطعة',
+          fromBranch: p.warehouse || settings.branchName || 'الفرع الرئيسي',
+          stock: avail,
+          costPrice: Number(p.costPrice || 0),
+          qty: avail > 0 ? avail : 1,
+        };
+      }),
+    });
+  };
+
+  const handleConfirmBulkTransfer = async (e) => {
+    e.preventDefault();
+    if (!bulkTransferModal) return;
+    const { toBranch, status, shippingCost, notes, items } = bulkTransferModal;
+    if (!toBranch) return showToast(t('يرجى اختيار الفرع المنقول إليه', 'Select destination branch'), 'error');
+    const validItems = items.filter((it) => Number(it.qty) > 0);
+    if (validItems.length === 0) {
+      return showToast(t('أدخل كمية صحيحة أكبر من صفر للصنف المراد نقله', 'Enter a valid quantity > 0'), 'error');
+    }
+    for (const it of validItems) {
+      if (it.fromBranch === toBranch) {
+        return showToast(
+          t(`الصنف "${it.name}" موجود بالفعل في فرع "${toBranch}" — اختر فرع وجهة مختلف`, `"${it.name}" is already in "${toBranch}"`),
+          'error'
+        );
+      }
+      if (it.stock > 0 && Number(it.qty) > it.stock) {
+        return showToast(
+          t(`الكمية المنقولة للصنف "${it.name}" تتجاوز المخزون المتاح (${it.stock})`, `Qty exceeds available stock for "${it.name}"`),
+          'error'
+        );
+      }
+    }
+
+    // Group stock_transfers records by source branch
+    const groupedBySource = {};
+    validItems.forEach((it) => {
+      if (!groupedBySource[it.fromBranch]) groupedBySource[it.fromBranch] = [];
+      groupedBySource[it.fromBranch].push(it);
+    });
+
+    const sourceEntries = Object.entries(groupedBySource);
+    const totalShipping = Number(shippingCost || 0);
+    const perTransferShipping = sourceEntries.length > 0 ? totalShipping / sourceEntries.length : 0;
+
+    for (let i = 0; i < sourceEntries.length; i++) {
+      const [fromBranch, grpItems] = sourceEntries[i];
+      const subTotal = grpItems.reduce((s, it) => s + Number(it.qty) * Number(it.costPrice || 0), 0);
+      await saveAddonRecord('stock_transfers', {
+        id: `st-${Date.now()}-${i}`,
+        date: todayIso,
+        refNo: `ST-${String(Date.now()).slice(-5)}${sourceEntries.length > 1 ? `-${i + 1}` : ''}`,
+        status,
+        fromBranch,
+        toBranch,
+        shippingCost: perTransferShipping,
+        total: subTotal + perTransferShipping,
+        notes: notes || t('نقل إجمالي للمحدد من قائمة الأصناف', 'Bulk transfer from All Products'),
+        items: grpItems.map((it) => ({
+          productId: it.productId,
+          name: it.name,
+          qty: Number(it.qty),
+          costPrice: Number(it.costPrice || 0),
+        })),
+      });
+    }
+
+    // Update product warehouse / stock balances cleanly
+    for (const it of validItems) {
+      const orig = products.find((p) => p.id === it.productId);
+      if (!orig) continue;
+      const moveQty = Number(it.qty);
+      const avail = Number(orig.stock || 0);
+      if (avail <= 0 || moveQty >= avail) {
+        // Full transfer of product's stock to destination branch
+        await saveProduct({ ...orig, warehouse: toBranch });
+      } else {
+        // Partial transfer: deduct from source and credit destination branch copy
+        await saveProduct({ ...orig, stock: avail - moveQty });
+        const destExisting = products.find(
+          (p) =>
+            p.id !== orig.id &&
+            (p.warehouse || settings.branchName || 'الفرع الرئيسي') === toBranch &&
+            ((orig.sku && p.sku === orig.sku) || p.name === orig.name)
+        );
+        if (destExisting) {
+          await saveProduct({ ...destExisting, stock: Number(destExisting.stock || 0) + moveQty });
+        } else {
+          const { id: _ignoreId, ...rest } = orig;
+          await saveProduct({
+            ...rest,
+            warehouse: toBranch,
+            stock: moveQty,
+          });
+        }
+      }
+    }
+
+    setBulkTransferModal(null);
+    setSelectedIds([]);
+    showToast(t(`تم نقل ${validItems.length} صنف إلى "${toBranch}" وتسجيل النقل المخزني بنجاح`, `Transferred ${validItems.length} product(s) to "${toBranch}"`));
+  };
+
+  const handleConfirmBulkLocation = async (e) => {
+    e.preventDefault();
+    if (!bulkLocationModal || selectedIds.length === 0) return;
+    const { mode: locMode, branchName } = bulkLocationModal;
+    if (!branchName) return;
+    for (const id of selectedIds) {
+      const p = products.find((x) => x.id === id);
+      if (!p) continue;
+      if (locMode === 'add') {
+        await saveProduct({ ...p, warehouse: branchName });
+      } else if ((p.warehouse || settings.branchName || 'الفرع الرئيسي') === branchName) {
+        const fallbackBranch = branchesList.find((b) => b !== branchName) || 'غير محدد';
+        await saveProduct({ ...p, warehouse: fallbackBranch });
+      }
+    }
+    setBulkLocationModal(null);
+    setSelectedIds([]);
+    showToast(
+      locMode === 'add'
+        ? t(`تم إضافة الأصناف المحددة إلى فرع "${branchName}"`, `Added selected products to "${branchName}"`)
+        : t(`تمت إزالة الأصناف المحددة من فرع "${branchName}"`, `Removed selected products from "${branchName}"`)
+    );
+  };
+
   return (
     <div className="space-y-4">
       {renderNavStrip()}
@@ -1017,46 +1289,107 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
                       </td>
                       <td className="px-3 py-2.5 text-center relative no-print">
                         <button
-                          onClick={() => setOpenMenuId(openMenuId === p.id ? null : p.id)}
+                          type="button"
+                          onClick={(e) => {
+                            if (openMenuId === p.id) {
+                              setOpenMenuId(null);
+                              setOpenMenuPos(null);
+                              return;
+                            }
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const menuWidth = 216;
+                            const estimatedH = 315;
+                            const spaceBelow = window.innerHeight - rect.bottom;
+                            const top = spaceBelow < estimatedH && rect.top > estimatedH
+                              ? rect.top - estimatedH
+                              : rect.bottom + 4;
+                            const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+                            setOpenMenuPos({ top, left });
+                            setOpenMenuId(p.id);
+                          }}
                           className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <MoreVertical className="w-3 h-3" />
                           {t('خيارات', 'Actions')}
                         </button>
                         {openMenuId === p.id && (
-                          <div className="absolute start-3 top-9 z-40 w-48 bg-white rounded-2xl shadow-xl border border-slate-200 py-1.5 text-start text-xs font-bold">
-                            <button onClick={() => { setOpenMenuId(null); onSelectTab?.('barcode-labels'); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><Tag className="w-3.5 h-3.5 text-blue-600" />{t('الملصقات', 'Labels')}</button>
-                            <button onClick={() => { setOpenMenuId(null); setViewProd(p); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><Eye className="w-3.5 h-3.5 text-emerald-600" />{t('فحص', 'View')}</button>
-                            {canEdit && (
-                              <button onClick={() => { setOpenMenuId(null); setForm({ ...EMPTY_PRODUCT_FORM, ...p }); setSubView('create'); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><Pencil className="w-3.5 h-3.5 text-indigo-600" />{t('تعديل', 'Edit')}</button>
-                            )}
-                            {canEdit && (
-                              <button onClick={() => { setOpenMenuId(null); setOpeningStockProd(p); setOpeningQty(String(p.stock || 0)); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><PackagePlus className="w-3.5 h-3.5 text-purple-600" />{t('اضافة كمية افتتاحية', 'Opening Stock')}</button>
-                            )}
-                            <button onClick={() => { setOpenMenuId(null); setHistoryProdId(p.id); setSubView('history'); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><History className="w-3.5 h-3.5 text-amber-600" />{t('كرت الصنف', 'Stock History')}</button>
-                            {canCreate && (
-                              <button
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  const { id: _ignore, ...copy } = p;
-                                  setForm({ ...EMPTY_PRODUCT_FORM, ...copy, name: `${p.name} (نسخة)`, sku: `ELM-${Math.floor(1000 + Math.random() * 9000)}` });
-                                  setSubView('create');
-                                }}
-                                className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
-                              >
-                                <Copy className="w-3.5 h-3.5 text-teal-600" />
-                                {t('صنف مكرر', 'Duplicate')}
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button onClick={() => { setOpenMenuId(null); removeProduct(p.id); }} className="w-full px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100 cursor-pointer"><Trash2 className="w-3.5 h-3.5" />{t('حذف', 'Delete')}</button>
-                            )}
-                          </div>
+                          <>
+                            <div
+                              className="fixed inset-0 z-[80]"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setOpenMenuPos(null);
+                              }}
+                            />
+                            <div
+                              style={openMenuPos ? { position: 'fixed', top: openMenuPos.top, left: openMenuPos.left } : undefined}
+                              className="z-[90] w-54 bg-white rounded-2xl shadow-2xl border border-slate-200 py-1.5 text-start text-xs font-bold"
+                            >
+                              <button type="button" onClick={() => { setOpenMenuId(null); onSelectTab?.('barcode-labels'); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><Tag className="w-3.5 h-3.5 text-blue-600" />{t('الملصقات', 'Labels')}</button>
+                              <button type="button" onClick={() => { setOpenMenuId(null); setViewProd(p); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><Eye className="w-3.5 h-3.5 text-emerald-600" />{t('فحص', 'View')}</button>
+                              {canEdit && (
+                                <button type="button" onClick={() => { setOpenMenuId(null); setForm({ ...EMPTY_PRODUCT_FORM, ...p }); setSubView('create'); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><Pencil className="w-3.5 h-3.5 text-indigo-600" />{t('تعديل', 'Edit')}</button>
+                              )}
+                              {canEdit && (
+                                <button type="button" onClick={() => { setOpenMenuId(null); setOpeningStockProd(p); setOpeningQty(String(p.stock || 0)); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><PackagePlus className="w-3.5 h-3.5 text-purple-600" />{t('اضافة كمية افتتاحية', 'Opening Stock')}</button>
+                              )}
+                              <button type="button" onClick={() => { setOpenMenuId(null); setHistoryProdId(p.id); setSubView('history'); }} className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"><History className="w-3.5 h-3.5 text-amber-600" />{t('كرت الصنف', 'Stock History')}</button>
+                              {canCreate && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    const { id: _ignore, ...copy } = p;
+                                    setForm({ ...EMPTY_PRODUCT_FORM, ...copy, name: `${p.name} (نسخة)`, sku: `ELM-${Math.floor(1000 + Math.random() * 9000)}` });
+                                    setSubView('create');
+                                  }}
+                                  className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+                                >
+                                  <Copy className="w-3.5 h-3.5 text-teal-600" />
+                                  {t('صنف مكرر', 'Duplicate')}
+                                </button>
+                              )}
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    openBulkTransferModal(p);
+                                  }}
+                                  className="w-full px-3 py-2 hover:bg-cyan-50 flex items-center justify-between gap-2 text-cyan-700 cursor-pointer border-t border-slate-100"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <ArrowRightLeft className="w-3.5 h-3.5 text-cyan-600" />
+                                    {t('نقل إجمالي للمحدد', 'Transfer Selected Total')}
+                                  </span>
+                                  {selectedIds.length > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-black">
+                                      {selectedIds.includes(p.id) ? selectedIds.length : selectedIds.length + 1}
+                                    </span>
+                                  )}
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button type="button" onClick={() => { setOpenMenuId(null); removeProduct(p.id); }} className="w-full px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100 cursor-pointer"><Trash2 className="w-3.5 h-3.5" />{t('حذف', 'Delete')}</button>
+                              )}
+                            </div>
+                          </>
                         )}
                       </td>
                       <td className="px-3 py-2.5 font-extrabold text-slate-900">
-                        {p.name}
-                        {p.notForSelling && <span className="ms-1.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px]">ليس للبيع</span>}
+                        <div className="flex items-center gap-2.5">
+                          {p.image ? (
+                            <img src={p.image} alt={p.name} className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0 bg-white" />
+                          ) : (
+                            <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200/70 flex items-center justify-center text-slate-400 shrink-0">
+                              <ImagePlus className="w-4 h-4" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="truncate">{p.name}</div>
+                            {p.notForSelling && <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px]">ليس للبيع</span>}
+                          </div>
+                        </div>
                       </td>
                       <td className="px-3 py-2.5 text-slate-600">{p.warehouse || settings.branchName || 'الفرع الرئيسي'}</td>
                       <td className="px-3 py-2.5 text-end text-slate-600">{formatMoney(p.costPrice)}</td>
@@ -1075,17 +1408,49 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
             </table>
           </div>
 
-          {/* 4 Bulk Bottom Action Buttons */}
+          {/* Bulk Bottom Action Buttons */}
           <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center gap-2 no-print">
             {canDelete && (
-              <button disabled={selectedIds.length === 0} onClick={handleBulkDelete} className="px-3 py-1.5 rounded-xl border border-rose-300 text-rose-700 bg-white hover:bg-rose-50 text-xs font-extrabold disabled:opacity-40 cursor-pointer">
+              <button type="button" disabled={selectedIds.length === 0} onClick={handleBulkDelete} className="px-3 py-1.5 rounded-xl border border-rose-300 text-rose-700 bg-white hover:bg-rose-50 text-xs font-extrabold disabled:opacity-40 cursor-pointer">
                 {t('احذف المختار', 'Delete Selected')} ({selectedIds.length})
               </button>
             )}
             {canEdit && (
-              <button disabled={selectedIds.length === 0} onClick={handleBulkDeactivate} className="px-3 py-1.5 rounded-xl border border-amber-300 text-amber-700 bg-white hover:bg-amber-50 text-xs font-extrabold disabled:opacity-40 cursor-pointer">
-                {t('الغاء تفعيل المحدد', 'Deactivate Selected')}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={selectedIds.length === 0}
+                  onClick={() => setBulkLocationModal({ mode: 'add', branchName: branchesList[0] || 'الفرع الرئيسي' })}
+                  className="px-3 py-1.5 rounded-xl border border-teal-300 text-teal-700 bg-white hover:bg-teal-50 text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+                >
+                  {t('أضف الى موقع', 'Add to Location')}
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedIds.length === 0}
+                  onClick={() => setBulkLocationModal({ mode: 'remove', branchName: branchesList[0] || 'الفرع الرئيسي' })}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 text-slate-700 bg-white hover:bg-slate-100 text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+                >
+                  {t('ازالة من موقع', 'Remove from Location')}
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedIds.length === 0}
+                  onClick={handleBulkDeactivate}
+                  className="px-3 py-1.5 rounded-xl border border-amber-300 text-amber-700 bg-white hover:bg-amber-50 text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+                >
+                  {t('الغاء تفعيل المحدد', 'Deactivate Selected')}
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedIds.length === 0}
+                  onClick={() => openBulkTransferModal(null)}
+                  className="px-3 py-1.5 rounded-xl border border-cyan-400 text-cyan-800 bg-cyan-50/70 hover:bg-cyan-100 text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                  {t('نقل إجمالي للمحدد', 'Transfer Selected Total')} ({selectedIds.length})
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -1143,6 +1508,11 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
               <h3 className="font-black text-base text-slate-900">{viewProd.name}</h3>
               <button onClick={() => setViewProd(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {viewProd.image && (
+              <div className="w-full h-44 rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center">
+                <img src={viewProd.image} alt={viewProd.name} className="w-full h-full object-contain" />
+              </div>
+            )}
             <div className="text-xs space-y-2 bg-slate-50 p-4 rounded-2xl">
               <div className="flex justify-between"><span className="text-slate-500 font-bold">SKU:</span><span className="font-mono font-bold">{viewProd.sku}</span></div>
               <div className="flex justify-between"><span className="text-slate-500 font-bold">{t('المجموعة:', 'Category:')}</span><span className="font-bold">{viewProd.category || 'عام'}</span></div>
@@ -1185,6 +1555,234 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Bulk Transfer Selected Modal (نقل إجمالي للمحدد) */}
+      {bulkTransferModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmBulkTransfer}
+            className="bg-white rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center">
+                  <ArrowRightLeft className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-black text-sm text-slate-900">
+                    {t('نقل إجمالي للمحدد (نقل مخزني)', 'Transfer Selected Total Stock')}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {t(`عدد الأصناف المحددة للنقل: ${bulkTransferModal.items.length}`, `Selected products: ${bulkTransferModal.items.length}`)}
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setBulkTransferModal(null)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('الفرع المنقول إليه (الوجهة):*', 'Destination Branch:*')}</label>
+                <select
+                  required
+                  value={bulkTransferModal.toBranch}
+                  onChange={(e) => setBulkTransferModal({ ...bulkTransferModal, toBranch: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                >
+                  {branchesList.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('حالة النقل:', 'Transfer Status:')}</label>
+                <select
+                  value={bulkTransferModal.status}
+                  onChange={(e) => setBulkTransferModal({ ...bulkTransferModal, status: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                >
+                  <option value="منجز">{t('منجز', 'Completed')}</option>
+                  <option value="أثناء النقل">{t('أثناء النقل', 'In Transit')}</option>
+                  <option value="قيد الانتظار">{t('قيد الانتظار', 'Pending')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('تكلفة النقل المخزني:', 'Shipping Cost:')}</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={bulkTransferModal.shippingCost}
+                  onChange={(e) => setBulkTransferModal({ ...bulkTransferModal, shippingCost: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-black text-slate-700">{t('جدول الأصناف المحددة للنقل:', 'Selected Items to Transfer:')}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setBulkTransferModal((prev) => ({
+                    ...prev,
+                    items: prev.items.map((it) => ({ ...it, qty: it.stock > 0 ? it.stock : 1 })),
+                  }))
+                }
+                className="px-3 py-1.5 rounded-xl bg-cyan-50 text-cyan-700 hover:bg-cyan-100 font-extrabold cursor-pointer"
+              >
+                {t('تحديد كامل المخزون المتاح للكل', 'Set Full Stock for All')}
+              </button>
+            </div>
+
+            <div className="border border-slate-200 rounded-2xl overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-2.5 text-start">{t('الصنف', 'Product')}</th>
+                    <th className="px-3 py-2.5 text-start">{t('الفرع الحالي (من)', 'From Branch')}</th>
+                    <th className="px-3 py-2.5 text-center">{t('المخزون المتاح', 'Available')}</th>
+                    <th className="px-3 py-2.5 text-center">{t('الكمية المنقولة', 'Transfer Qty')}</th>
+                    <th className="px-3 py-2.5 text-end">{t('الإجمالي', 'Subtotal')}</th>
+                    <th className="px-2 py-2.5 text-center"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {bulkTransferModal.items.map((it, idx) => (
+                    <tr key={it.productId}>
+                      <td className="px-3 py-2 font-extrabold text-slate-900">
+                        {it.name}
+                        <div className="text-[10px] text-slate-400 font-mono">{it.sku}</div>
+                      </td>
+                      <td className="px-3 py-2 font-bold text-slate-600">{it.fromBranch}</td>
+                      <td className="px-3 py-2 text-center font-black text-emerald-700">
+                        {it.stock} {it.unit}
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <input
+                          type="number"
+                          min="1"
+                          max={it.stock > 0 ? it.stock : undefined}
+                          value={it.qty}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setBulkTransferModal((prev) => ({
+                              ...prev,
+                              items: prev.items.map((row, rIdx) => (rIdx === idx ? { ...row, qty: val } : row)),
+                            }));
+                          }}
+                          className="w-20 px-2 py-1 rounded-lg border border-slate-300 text-center font-black"
+                        />
+                      </td>
+                      <td className="px-3 py-2 text-end font-bold text-blue-700">
+                        {formatMoney(Number(it.qty || 0) * Number(it.costPrice || 0))}
+                      </td>
+                      <td className="px-2 py-2 text-center">
+                        {bulkTransferModal.items.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBulkTransferModal((prev) => ({
+                                ...prev,
+                                items: prev.items.filter((_, rIdx) => rIdx !== idx),
+                              }))
+                            }
+                            className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">{t('ملاحظات النقل:', 'Transfer Notes:')}</label>
+              <input
+                value={bulkTransferModal.notes}
+                onChange={(e) => setBulkTransferModal({ ...bulkTransferModal, notes: e.target.value })}
+                placeholder={t('اختياري — مثال: نقل رصيد كامل إلى الفرع الجديد', 'Optional notes...')}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-4 text-xs font-black">
+                <span>
+                  {t('إجمالي الكمية المنقولة:', 'Total Qty:')}{' '}
+                  <span className="text-cyan-700">
+                    {bulkTransferModal.items.reduce((s, it) => s + Number(it.qty || 0), 0)}
+                  </span>
+                </span>
+                <span>
+                  {t('الإجمالي الكلي:', 'Grand Total:')}{' '}
+                  <span className="text-blue-700">
+                    {formatMoney(
+                      bulkTransferModal.items.reduce((s, it) => s + Number(it.qty || 0) * Number(it.costPrice || 0), 0) +
+                        Number(bulkTransferModal.shippingCost || 0)
+                    )}
+                  </span>
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setBulkTransferModal(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">
+                  {t('إلغاء', 'Cancel')}
+                </button>
+                <button type="submit" className="px-6 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">
+                  {t('تنفيذ النقل المخزني', 'Execute Transfer')}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Bulk Location Modal (أضف الى موقع / ازالة من موقع) */}
+      {bulkLocationModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form onSubmit={handleConfirmBulkLocation} className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="font-black text-sm text-slate-900 flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-teal-600" />
+                {bulkLocationModal.mode === 'add'
+                  ? t('أضف إلى موقع (فرع)', 'Add Selected to Location')
+                  : t('إزالة من موقع (فرع)', 'Remove Selected from Location')}
+              </h3>
+              <button type="button" onClick={() => setBulkLocationModal(null)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-slate-600 font-bold">
+              {t(`سيتم التطبيق على ${selectedIds.length} صنف محدد`, `Applies to ${selectedIds.length} selected products`)}
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">{t('الفرع / المخزن:', 'Branch / Location:')}</label>
+              <select
+                value={bulkLocationModal.branchName}
+                onChange={(e) => setBulkLocationModal({ ...bulkLocationModal, branchName: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+              >
+                {branchesList.map((b) => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setBulkLocationModal(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">
+                {t('إغلاق', 'Close')}
+              </button>
+              <button type="submit" className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">
+                {t('حفظ', 'Save')}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

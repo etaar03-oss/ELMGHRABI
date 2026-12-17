@@ -826,6 +826,11 @@ export function PosPage({ onExitPos, subType = 'default' }) {
                 className="text-start rounded-2xl border border-slate-200 hover:border-emerald-500 hover:shadow-md bg-slate-50/40 hover:bg-white p-3 flex flex-col justify-between gap-2 transition cursor-pointer"
               >
                 <div>
+                  {product.image && (
+                    <div className="w-full h-20 rounded-xl overflow-hidden mb-2 bg-white border border-slate-200/80">
+                      <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-1 mb-1">
                     <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
                       {product.sku}
