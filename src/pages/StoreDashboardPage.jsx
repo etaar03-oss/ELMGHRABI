@@ -42,6 +42,7 @@ import { ExcelToolbar } from '../components/ExcelToolbar';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
 import { buildCleanStoreUrl, resolveStoreSlug, slugifyTitle } from '../utils/cleanRoutes';
+import { resolveProductImage } from '../utils/productImageResolver';
 
 const STORE_TABS = [
   { id: 'orders', label: 'الطلبات', icon: ShoppingCart },
@@ -401,6 +402,7 @@ export function StoreDashboardPage({ onSelectTab }) {
           salePrice: Number(p.salePrice || 0),
           stock: Number(p.stock || 0),
           description: p.description || '',
+          image: p.image || p.imageUrl || '',
         })),
     };
     try {
@@ -1123,17 +1125,18 @@ export function StoreDashboardPage({ onSelectTab }) {
               <div className="text-[11px] opacity-90">{cfg.heroSubtitle}</div>
             </div>
             <div className="p-3 grid grid-cols-2 gap-2 bg-slate-50">
-              {products.filter((p) => !(cfg.hiddenIds || []).includes(p.id)).slice(0, 4).map((p) => (
-                <div key={p.id} className="bg-white rounded-xl p-2 border border-slate-200 text-[11px]">
-                  {p.image && (
-                    <div className="w-full h-14 rounded-lg overflow-hidden mb-1.5 bg-slate-100">
-                      <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
+              {products.filter((p) => !(cfg.hiddenIds || []).includes(p.id)).slice(0, 4).map((p) => {
+                const imgRes = resolveProductImage(p);
+                return (
+                  <div key={p.id} className="bg-white rounded-xl p-2 border border-slate-200 text-[11px]">
+                    <div className="w-full h-16 rounded-lg overflow-hidden mb-1.5 bg-slate-100">
+                      <img src={imgRes.src} alt={p.name} className="w-full h-full object-cover" />
                     </div>
-                  )}
-                  <div className="font-bold truncate">{p.name}</div>
-                  <div className="font-black mt-1" style={{ color: cfg.primaryColor }}>{formatMoney(p.salePrice)}</div>
-                </div>
-              ))}
+                    <div className="font-bold truncate">{p.name}</div>
+                    <div className="font-black mt-1" style={{ color: cfg.primaryColor }}>{formatMoney(p.salePrice)}</div>
+                  </div>
+                );
+              })}
             </div>
             <div className="p-2.5 text-center text-[10px] text-slate-500 border-t border-slate-200">{cfg.footerText}</div>
           </div>

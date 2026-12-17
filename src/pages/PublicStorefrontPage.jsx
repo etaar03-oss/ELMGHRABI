@@ -30,6 +30,7 @@ import {
 import { db } from '../firebase';
 import { playSaveSound, playNotifySound } from '../utils/soundEffects';
 import { buildCleanStoreUrl } from '../utils/cleanRoutes';
+import { resolveProductImage } from '../utils/productImageResolver';
 
 export function PublicStorefrontPage({
   storeId,
@@ -868,23 +869,24 @@ export function PublicStorefrontPage({
             {filteredProducts.map((prod) => {
               const inCart = cart.find((x) => x.id === prod.id);
               const outOfStock = Number(prod.stock || 0) <= 0;
+              const imgRes = resolveProductImage(prod);
               return (
                 <div
                   key={prod.id}
-                  className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs hover:shadow-md transition flex flex-col justify-between gap-3"
+                  className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs hover:shadow-md transition flex flex-col justify-between gap-3 group"
                 >
                   <div className="space-y-2">
-                    <div className="h-36 rounded-xl bg-gradient-to-br from-blue-50 to-emerald-50 flex items-center justify-center relative overflow-hidden">
-                      {prod.image ? (
-                        <img src={prod.image} alt={prod.name} className="w-full h-full object-cover" />
-                      ) : (
-                        <ShoppingBag className="w-10 h-10 text-blue-300" />
-                      )}
-                      <span className="absolute top-2 start-2 px-2 py-0.5 rounded-full bg-white/90 text-[10px] font-bold text-slate-600">
+                    <div className="h-40 rounded-xl bg-gradient-to-br from-blue-50 to-emerald-50 flex items-center justify-center relative overflow-hidden border border-slate-100">
+                      <img
+                        src={imgRes.src}
+                        alt={prod.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      />
+                      <span className="absolute top-2 start-2 px-2 py-0.5 rounded-full bg-white/90 text-[10px] font-bold text-slate-700 shadow-2xs">
                         {prod.category || 'عام'}
                       </span>
                       <span
-                        className={`absolute top-2 end-2 px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        className={`absolute top-2 end-2 px-2 py-0.5 rounded-full text-[10px] font-black shadow-2xs ${
                           outOfStock ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
                         }`}
                       >

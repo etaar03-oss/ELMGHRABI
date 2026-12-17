@@ -36,6 +36,7 @@ import { SEED_ROLES } from '../data/permissionsSchema';
 import { playSaveSound, playAlertSound } from '../utils/soundEffects';
 import { buildCleanPortalUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
+import { resolveStoreSlug } from '../utils/cleanRoutes';
 
 const AppContext = createContext(null);
 const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
@@ -904,6 +905,62 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم حذف حساب الموظف' : 'Staff account removed', 'info');
   };
 
+  const syncPublicStoreCatalog = async (nextProductsList) => {
+    const bizId = activeBusinessId || user?.uid;
+    if (!bizId) return;
+    const cfg = (addonDataRef.current?.store_config || [])[0] || {};
+    const hidden = new Set(cfg.hiddenIds || []);
+    const activeSlug = resolveStoreSlug(cfg, settings, bizId);
+    const mappedProducts = (nextProductsList || [])
+      .filter((p) => p.active !== false && !p.notForSelling && !hidden.has(p.id))
+      .filter((p) => (cfg.showOutOfStock === false ? Number(p.stock || 0) > 0 : true))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        sku: p.sku || '',
+        category: p.category || 'عام',
+        salePrice: Number(p.salePrice || 0),
+        stock: Number(p.stock || 0),
+        description: p.description || '',
+        image: p.image || p.imageUrl || '',
+      }));
+
+    try {
+      const storeKey = `elmghrabi_public_store_${bizId}`;
+      const slugKey = `elmghrabi_public_store_slug_${activeSlug}`;
+      const rawCached = localStorage.getItem(slugKey) || localStorage.getItem(storeKey);
+      if (rawCached) {
+        const parsed = JSON.parse(rawCached);
+        const updatedJson = JSON.stringify({
+          ...parsed,
+          products: mappedProducts,
+          updatedAt: new Date().toISOString(),
+        });
+        localStorage.setItem(storeKey, updatedJson);
+        localStorage.setItem(slugKey, updatedJson);
+      }
+      if (authMode === 'firebase' && db) {
+        const currObj = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
+        const publicPatch = {
+          storeId: bizId,
+          storeSlug: activeSlug,
+          storeName: cfg.storeName || settings.businessName || 'متجر المغربي',
+          whatsapp: cfg.whatsappNumber || settings.phone || '01124158545',
+          currency: settings.currency || 'EGP',
+          currencySymbol: currObj?.symbol || 'ج.م',
+          products: mappedProducts,
+          updatedAt: new Date().toISOString(),
+        };
+        await Promise.all([
+          setDoc(doc(db, 'publicCustomerPortals', `store_${bizId}`), publicPatch, { merge: true }),
+          setDoc(doc(db, 'publicCustomerPortals', `slug_${activeSlug}`), publicPatch, { merge: true }),
+        ]);
+      }
+    } catch {
+      // ignore background public store catalog sync error
+    }
+  };
+
   const saveProduct = async (product) => {
     const isEdit = Boolean(product.id && products.some((p) => p.id === product.id));
     if (isEdit && !hasPermission('product.update')) {
@@ -911,6 +968,10 @@ export function AppProvider({ children }) {
       return null;
     }
     const saved = await upsertItem('products', setProducts, product);
+    const nextList = isEdit
+      ? products.map((p) => (p.id === saved.id ? saved : p))
+      : [saved, ...products];
+    syncPublicStoreCatalog(nextList);
     showToast(lang === 'ar' ? 'تم حفظ الصنف بنجاح' : 'Product saved');
     return saved;
   };
@@ -918,6 +979,8 @@ export function AppProvider({ children }) {
   const removeProduct = async (id) => {
     if (!hasPermission('product.delete')) return denyNoPerm('حذف الأصناف');
     await deleteItem('products', setProducts, id);
+    const nextList = products.filter((p) => p.id !== id);
+    syncPublicStoreCatalog(nextList);
     showToast(lang === 'ar' ? 'تم حذف الصنف' : 'Product deleted', 'info');
   };
 

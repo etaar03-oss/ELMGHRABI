@@ -71,6 +71,7 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
           salePrice: Number(p.salePrice || 0),
           stock: Number(p.stock || 0),
           description: p.description || '',
+          image: p.image || p.imageUrl || '',
         })),
     };
     try {

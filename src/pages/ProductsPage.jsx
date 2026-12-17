@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { resolveProductImage } from '../utils/productImageResolver';
 
 export const INVENTORY_QUICK_ROUTES = [
   { id: 'products-create', label: 'اضافة صنف' },
@@ -602,23 +603,28 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
               {t('صورة المنتج / الصنف:', 'Product Image:')}
             </label>
             <div className="flex flex-wrap items-center gap-4">
-              <div className="w-20 h-20 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0 relative">
-                {form.image ? (
-                  <>
-                    <img src={form.image} alt={form.name || 'product'} className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, image: '' })}
-                      title={t('حذف الصورة', 'Remove Image')}
-                      className="absolute top-1 end-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </>
-                ) : (
-                  <ImagePlus className="w-7 h-7 text-slate-300" />
-                )}
-              </div>
+              {(() => {
+                const previewRes = resolveProductImage(form);
+                return (
+                  <div className="w-28 h-20 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0 relative">
+                    <img src={previewRes.src} alt={form.name || 'product'} className="w-full h-full object-cover" />
+                    {form.image ? (
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, image: '' })}
+                        title={t('حذف الصورة', 'Remove Image')}
+                        className="absolute top-1 end-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    ) : (
+                      <span className="absolute bottom-1 start-1 px-1.5 py-0.5 rounded bg-blue-600/90 text-white text-[9px] font-black">
+                        {t('تلقائي من الاسم', 'Auto')}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="flex-1 min-w-[220px] space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1378,13 +1384,11 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
                       </td>
                       <td className="px-3 py-2.5 font-extrabold text-slate-900">
                         <div className="flex items-center gap-2.5">
-                          {p.image ? (
-                            <img src={p.image} alt={p.name} className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0 bg-white" />
-                          ) : (
-                            <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200/70 flex items-center justify-center text-slate-400 shrink-0">
-                              <ImagePlus className="w-4 h-4" />
-                            </div>
-                          )}
+                          <img
+                            src={resolveProductImage(p).src}
+                            alt={p.name}
+                            className="w-11 h-9 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
+                          />
                           <div className="min-w-0">
                             <div className="truncate">{p.name}</div>
                             {p.notForSelling && <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px]">ليس للبيع</span>}
@@ -1508,11 +1512,9 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
               <h3 className="font-black text-base text-slate-900">{viewProd.name}</h3>
               <button onClick={() => setViewProd(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
-            {viewProd.image && (
-              <div className="w-full h-44 rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center">
-                <img src={viewProd.image} alt={viewProd.name} className="w-full h-full object-contain" />
-              </div>
-            )}
+            <div className="w-full h-44 rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center">
+              <img src={resolveProductImage(viewProd).src} alt={viewProd.name} className="w-full h-full object-contain" />
+            </div>
             <div className="text-xs space-y-2 bg-slate-50 p-4 rounded-2xl">
               <div className="flex justify-between"><span className="text-slate-500 font-bold">SKU:</span><span className="font-mono font-bold">{viewProd.sku}</span></div>
               <div className="flex justify-between"><span className="text-slate-500 font-bold">{t('المجموعة:', 'Category:')}</span><span className="font-bold">{viewProd.category || 'عام'}</span></div>
