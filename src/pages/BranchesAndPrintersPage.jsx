@@ -116,6 +116,16 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
   // =========================================================================
   // BRANCHES STATES & DISTRIBUTION
   // =========================================================================
+  const priceGroups = addonData.price_groups || [];
+  const invoiceSchemes = addonData.invoice_schemes || [];
+  const branchStaffMap = useMemo(() => {
+    const m = {};
+    (addonData.branch_staff_map || []).forEach((r) => {
+      if (r.staffId) m[r.staffId] = r.branchName;
+    });
+    return m;
+  }, [addonData.branch_staff_map]);
+
   const [bTab, setBTab] = useState('list'); // 'list' | 'distribution'
   const [bSearch, setBSearch] = useState('');
   const [distSearch, setDistSearch] = useState('');
@@ -204,13 +214,19 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
 
     // Sub-view: Branch Invoice & Printer Settings (/business-location/<id>/settings)
     if (branchSettingsObj) {
+      const settingsPaymentOpts =
+        Array.isArray(branchSettingsObj.paymentOptions) && branchSettingsObj.paymentOptions.length > 0
+          ? branchSettingsObj.paymentOptions
+          : DEFAULT_PAYMENT_OPTS;
+
       return (
-        <div className="space-y-4 max-w-3xl">
-          <div className="flex items-center justify-between">
+        <div className="space-y-4 max-w-4xl">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => setBranchSettingsObj(null)}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold cursor-pointer hover:bg-slate-50"
               >
                 <ChevronRight className="w-4 h-4" />
                 {t('العودة للفروع', 'Back to Branches')}
@@ -219,23 +235,31 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                 {t('إعدادات موقع الشركة', 'Branch Settings')} — {branchSettingsObj.name}
               </h1>
             </div>
+            <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-mono text-xs font-black">
+              {branchSettingsObj.locationId || branchSettingsObj.id}
+            </span>
           </div>
 
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               if (!(addonData.branches || []).length) {
-                for (const b of savedBranches) await saveAddonRecord('branches', b);
+                for (const b of savedBranches) {
+                  if (b.id !== branchSettingsObj.id) await saveAddonRecord('branches', b);
+                }
               }
-              await saveAddonRecord('branches', branchSettingsObj);
+              await saveAddonRecord('branches', {
+                ...branchSettingsObj,
+                paymentOptions: settingsPaymentOpts,
+              });
               setBranchSettingsObj(null);
               showToast(t('تم تحديث إعدادات الفواتير والطابعة للفرع بنجاح', 'Branch invoice & printer settings updated'));
             }}
-            className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-xs text-xs"
+            className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-5 shadow-xs text-xs"
           >
-            <div className="border-b border-slate-100 pb-2">
-              <div className="font-black text-sm text-slate-900">{t('إعدادات الفاتورة والطابعة للفرع', 'Branch Invoice & Printer Settings')}</div>
-              <p className="text-slate-500 mt-0.5">{t('جميع الإعدادات المتعلقة بالفواتير وطابعة الإيصالات لهذا الفرع', 'All invoice & printer settings for this branch')}</p>
+            <div className="border-b border-slate-100 pb-2.5">
+              <div className="font-black text-sm text-slate-900">{t('إعدادات الفاتورة والطابعة والأسعار للفرع', 'Branch Invoice, Price Group & Printer Settings')}</div>
+              <p className="text-slate-500 mt-0.5">{t('جميع الإعدادات المتعلقة بالفواتير وطابعة الإيصالات ومجموعة الأسعار وخيارات الدفع لهذا الفرع', 'All invoice, printer, price group & payment settings for this branch')}</p>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4">
@@ -264,7 +288,21 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
 
               {branchSettingsObj.printerType === 'استخدام طابعة الإيصالات المكونة' && (
                 <div className="sm:col-span-2">
-                  <label className="block font-bold text-slate-700 mb-1">{t('طابعات الايصالات:*', 'Receipt Printer:*')}</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-bold text-slate-700">{t('طابعات الايصالات:*', 'Receipt Printer:*')}</label>
+                    {savedPrinters.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBranchSettingsObj(null);
+                          onSelectTab?.('printers');
+                        }}
+                        className="text-blue-600 font-bold underline cursor-pointer"
+                      >
+                        + {t('إضافة طابعة إيصالات', 'Add Receipt Printer')}
+                      </button>
+                    )}
+                  </div>
                   <select
                     value={branchSettingsObj.printerId || ''}
                     onChange={(e) => setBranchSettingsObj({ ...branchSettingsObj, printerId: e.target.value })}
@@ -279,6 +317,29 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                   </select>
                 </div>
               )}
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('نظام ترقيم الفواتير لـ POS:', 'Invoice Scheme for POS:')}</label>
+                <select
+                  value={branchSettingsObj.invoiceSchemePos || 'الافتراضي'}
+                  onChange={(e) => setBranchSettingsObj({ ...branchSettingsObj, invoiceSchemePos: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value="الافتراضي">الافتراضي</option>
+                  {invoiceSchemes.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('نظام ترقيم الفواتير للمبيعات:', 'Invoice Scheme for Sale:')}</label>
+                <select
+                  value={branchSettingsObj.invoiceSchemeSale || 'الافتراضي'}
+                  onChange={(e) => setBranchSettingsObj({ ...branchSettingsObj, invoiceSchemeSale: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value="الافتراضي">الافتراضي</option>
+                  {invoiceSchemes.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+                </select>
+              </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">{t('تصميم الفاتورة لنقاط البيع (POS):*', 'POS Invoice Layout:*')}</label>
@@ -303,6 +364,69 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                   <option value="Slim Thermal 80mm">Slim Thermal 80mm</option>
                   <option value="ZATCA QR Layout">ZATCA QR Layout</option>
                 </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-700 mb-1">{t('مجموعة أسعار البيع الافتراضية للفرع:', 'Default Selling Price Group:')}</label>
+                <select
+                  value={branchSettingsObj.priceGroup || 'سعر البيع الافتراضي'}
+                  onChange={(e) => setBranchSettingsObj({ ...branchSettingsObj, priceGroup: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value="سعر البيع الافتراضي">سعر البيع الافتراضي</option>
+                  {priceGroups.map((pg) => <option key={pg.id} value={pg.name}>{pg.name}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {/* Payment Options & Linked Accounting Accounts */}
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <div className="font-black text-slate-800">{t('خيارات الدفع والحسابات الافتراضية للفرع', 'Branch Payment Options & Default Accounts')}</div>
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2 text-start">{t('طريقة الدفع', 'Payment Method')}</th>
+                      <th className="px-3 py-2 text-center">{t('تمكين', 'Enable')}</th>
+                      <th className="px-3 py-2 text-start">{t('الحساب الافتراضي', 'Default Account')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {settingsPaymentOpts.map((opt, idx) => (
+                      <tr key={opt.key}>
+                        <td className="px-3 py-2 font-bold text-slate-800">{opt.label}</td>
+                        <td className="px-3 py-2 text-center">
+                          <input
+                            type="checkbox"
+                            checked={opt.enabled !== false}
+                            onChange={(e) => {
+                              const next = settingsPaymentOpts.map((item, i) =>
+                                i === idx ? { ...item, enabled: e.target.checked } : item
+                              );
+                              setBranchSettingsObj({ ...branchSettingsObj, paymentOptions: next });
+                            }}
+                            className="w-4 h-4 accent-emerald-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <select
+                            value={opt.accountId || ''}
+                            onChange={(e) => {
+                              const next = settingsPaymentOpts.map((item, i) =>
+                                i === idx ? { ...item, accountId: e.target.value } : item
+                              );
+                              setBranchSettingsObj({ ...branchSettingsObj, paymentOptions: next });
+                            }}
+                            className="w-full px-2 py-1 rounded-lg border border-slate-200 font-bold"
+                          >
+                            <option value="">{t('غير ذلك', 'None')}</option>
+                            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
 
@@ -365,16 +489,6 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
       setEditingBranchId(null);
       showToast(editingBranchId ? t('تم تحديث بيانات الفرع بنجاح', 'Branch updated') : t('تم إضافة الفرع الجديد بنجاح', 'Branch added'));
     };
-
-    const priceGroups = addonData.price_groups || [];
-    const invoiceSchemes = addonData.invoice_schemes || [];
-    const branchStaffMap = useMemo(() => {
-      const m = {};
-      (addonData.branch_staff_map || []).forEach((r) => {
-        if (r.staffId) m[r.staffId] = r.branchName;
-      });
-      return m;
-    }, [addonData.branch_staff_map]);
 
     const handleAssignStaffBranch = async (st, branchName) => {
       await saveAddonRecord('branch_staff_map', {
@@ -510,6 +624,7 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                           {canEditBranch && (
                             <>
                               <button
+                                type="button"
                                 onClick={() => {
                                   setEditingBranchId(b.id);
                                   setBForm({ ...EMPTY_BRANCH, ...b });
@@ -520,13 +635,25 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                                 <Edit3 className="w-3 h-3" />{t('تعديل', 'Edit')}
                               </button>
                               <button
-                                onClick={() => setBranchSettingsObj({ ...b })}
+                                type="button"
+                                onClick={() => {
+                                  setBranchSettingsObj({
+                                    ...EMPTY_BRANCH,
+                                    ...b,
+                                    paymentOptions:
+                                      Array.isArray(b.paymentOptions) && b.paymentOptions.length > 0
+                                        ? b.paymentOptions
+                                        : DEFAULT_PAYMENT_OPTS,
+                                  });
+                                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                                }}
                                 className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Settings className="w-3 h-3" />{t('إعدادات', 'Settings')}
                               </button>
                               {!b.isPrimary && (
                                 <button
+                                  type="button"
                                   onClick={async () => {
                                     await saveAddonRecord('branches', { ...b, active: b.active === false });
                                     showToast(b.active === false ? t('تم تنشيط الفرع', 'Branch activated') : t('تم إلغاء تنشيط الفرع', 'Branch deactivated'));

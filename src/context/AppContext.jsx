@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -123,6 +123,10 @@ export function AppProvider({ children }) {
   const [staffMembers, setStaffMembers] = useState([]);
   const [installments, setInstallments] = useState([]);
   const [addonData, setAddonData] = useState({});
+  const addonDataRef = useRef({});
+  useEffect(() => {
+    addonDataRef.current = addonData;
+  }, [addonData]);
 
   // Platform / Super Admin SaaS state
   const [plans, setPlans] = useState(() => loadLocal('plans', PRICING_PLANS));
@@ -1157,12 +1161,14 @@ export function AppProvider({ children }) {
   const saveAddonRecord = async (moduleKey, record) => {
     const id = record.id || `${moduleKey}-${Date.now()}`;
     const cleanRec = JSON.parse(JSON.stringify({ ...record, id }));
-    const currArr = Array.isArray(addonData[moduleKey]) ? addonData[moduleKey] : [];
+    const latest = addonDataRef.current || {};
+    const currArr = Array.isArray(latest[moduleKey]) ? latest[moduleKey] : [];
     const exists = currArr.some((item) => item.id === id);
     const nextArr = exists
       ? currArr.map((item) => (item.id === id ? cleanRec : item))
       : [cleanRec, ...currArr];
-    const merged = { ...addonData, [moduleKey]: nextArr };
+    const merged = { ...latest, [moduleKey]: nextArr };
+    addonDataRef.current = merged;
     setAddonData(merged);
     const bizId = activeBusinessId || user?.uid;
     if (authMode === 'firebase' && db && bizId) {
@@ -1177,9 +1183,11 @@ export function AppProvider({ children }) {
     if (!isCompanyAdmin && !hasPermission('sell.delete') && !hasPermission('user.delete')) {
       return denyNoPerm('الحذف');
     }
-    const currArr = Array.isArray(addonData[moduleKey]) ? addonData[moduleKey] : [];
+    const latest = addonDataRef.current || {};
+    const currArr = Array.isArray(latest[moduleKey]) ? latest[moduleKey] : [];
     const nextArr = currArr.filter((item) => item.id !== recordId);
-    const merged = { ...addonData, [moduleKey]: nextArr };
+    const merged = { ...latest, [moduleKey]: nextArr };
+    addonDataRef.current = merged;
     setAddonData(merged);
     const bizId = activeBusinessId || user?.uid;
     if (authMode === 'firebase' && db && bizId) {
