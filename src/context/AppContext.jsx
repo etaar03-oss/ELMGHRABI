@@ -1594,10 +1594,22 @@ export function AppProvider({ children }) {
 
   const createInvoice = async (invoiceData) => {
     const invNum = `ELM-${new Date().getFullYear()}-${String(invoices.length + 1001)}`;
+    const activeShift = (addonDataRef.current?.pos_shifts || []).find((s) => s.status === 'open');
+    const resolvedBranch =
+      invoiceData.branch ||
+      invoiceData.branchName ||
+      activeShift?.branch ||
+      (user && !user.isOwner && user.accessAllBranches === false ? user.allowedBranches?.[0] || user.branch : '') ||
+      settings.branchName ||
+      'الفرع الرئيسي';
     const payload = {
       ...invoiceData,
       id: invoiceData.id || `inv-${Date.now()}`,
       invoiceNumber: invoiceData.invoiceNumber || invNum,
+      branch: resolvedBranch,
+      cashierUid: invoiceData.cashierUid || user?.uid || '',
+      cashierName: invoiceData.cashierName || user?.displayName || user?.username || settings.ownerName || 'الكاشير',
+      shiftId: invoiceData.shiftId || activeShift?.id || '',
       date: invoiceData.date || new Date().toISOString().slice(0, 10),
     };
     await upsertItem('invoices', setInvoices, payload);
@@ -1655,10 +1667,20 @@ export function AppProvider({ children }) {
       return null;
     }
     const ref = `PUR-${new Date().getFullYear()}-${String(purchases.length + 201)}`;
+    const activeShift = (addonDataRef.current?.pos_shifts || []).find((s) => s.status === 'open');
+    const resolvedBranch =
+      purchaseData.branch ||
+      (user && !user.isOwner && user.accessAllBranches === false ? user.allowedBranches?.[0] || user.branch : '') ||
+      settings.branchName ||
+      'الفرع الرئيسي';
     const payload = {
       ...purchaseData,
       id: `pur-${Date.now()}`,
       reference: ref,
+      branch: resolvedBranch,
+      cashierUid: purchaseData.cashierUid || user?.uid || '',
+      cashierName: purchaseData.cashierName || user?.displayName || user?.username || settings.ownerName || '',
+      shiftId: purchaseData.shiftId || activeShift?.id || '',
       paidAmount: purchaseData.status === 'paid' ? purchaseData.total : 0,
       date: purchaseData.date || new Date().toISOString().slice(0, 10),
     };
@@ -1687,8 +1709,18 @@ export function AppProvider({ children }) {
       denyNoPerm('إضافة مصروف');
       return null;
     }
+    const activeShift = (addonDataRef.current?.pos_shifts || []).find((s) => s.status === 'open');
+    const resolvedBranch =
+      expense.branch ||
+      (user && !user.isOwner && user.accessAllBranches === false ? user.allowedBranches?.[0] || user.branch : '') ||
+      settings.branchName ||
+      'الفرع الرئيسي';
     const saved = await upsertItem('expenses', setExpenses, {
       ...expense,
+      branch: resolvedBranch,
+      cashierUid: expense.cashierUid || user?.uid || '',
+      cashierName: expense.cashierName || user?.displayName || user?.username || settings.ownerName || '',
+      shiftId: expense.shiftId || activeShift?.id || '',
       date: expense.date || new Date().toISOString().slice(0, 10),
     });
     showToast(lang === 'ar' ? 'تم تسجيل المصروف بنجاح' : 'Expense recorded');

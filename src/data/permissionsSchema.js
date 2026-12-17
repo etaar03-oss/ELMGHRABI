@@ -403,6 +403,7 @@ export const PERMISSION_GROUPS = [
       { id: 'subscription.view', label: 'الاطلاع على الباقة والاشتراك وترقية الخطط' },
       { id: 'marketplace.view', label: 'الاطلاع على سوق الإضافات وتجربة/شراء الموديولات' },
       { id: 'quick_links.view', label: 'عرض الروابط السريعة أسفل الرئيسية ولوحة المتابعة' },
+      { id: 'dashboard.all_branches', label: 'الاطلاع على كل الفروع في لوحة المتابعة والتقارير' },
     ],
   },
 ];

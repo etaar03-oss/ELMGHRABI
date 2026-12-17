@@ -178,6 +178,11 @@ export function DashboardPage({ onSelectTab }) {
     purchases,
     expenses,
     addonData,
+    staffMembers,
+    user,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
     settings,
     saveInvoice,
     updateInvoiceStatus,
@@ -192,15 +197,96 @@ export function DashboardPage({ onSelectTab }) {
   const [customFrom, setCustomFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [customTo, setCustomTo] = useState(todayIso);
   const [branchFilter, setBranchFilter] = useState('all');
+  const [shiftFilter, setShiftFilter] = useState('all');
+  const [employeeFilter, setEmployeeFilter] = useState('all');
   const [duesBranchFilter, setDuesBranchFilter] = useState('all');
   const [ordersSearch, setOrdersSearch] = useState('');
   const [shipSearch, setShipSearch] = useState('');
 
-  const branchesList = useMemo(() => {
+  const allBranchesList = useMemo(() => {
     const s = new Set([settings.branchName || 'الفرع الرئيسي']);
     (addonData.branches || []).forEach((b) => b.name && s.add(b.name));
     return Array.from(s);
   }, [settings.branchName, addonData.branches]);
+
+  // Staff cannot access "All Branches" unless Admin explicitly granted dashboard.all_branches permission (and accessAllBranches)
+  const canViewAllBranches = Boolean(
+    isSuperAdmin ||
+      isCompanyAdmin ||
+      (user?.accessAllBranches !== false && hasPermission('dashboard.all_branches'))
+  );
+
+  const branchesList = useMemo(() => {
+    if (canViewAllBranches) return allBranchesList;
+    if (user?.accessAllBranches === false && Array.isArray(user?.allowedBranches) && user.allowedBranches.length > 0) {
+      return user.allowedBranches;
+    }
+    if (user?.branch) return [user.branch];
+    return [allBranchesList[0] || settings.branchName || 'الفرع الرئيسي'];
+  }, [canViewAllBranches, allBranchesList, user?.accessAllBranches, user?.allowedBranches, user?.branch, settings.branchName]);
+
+  const effectiveBranchFilter = canViewAllBranches
+    ? branchFilter
+    : branchesList.includes(branchFilter)
+    ? branchFilter
+    : branchesList[0];
+
+  const effectiveDuesBranchFilter = canViewAllBranches
+    ? duesBranchFilter
+    : branchesList.includes(duesBranchFilter)
+    ? duesBranchFilter
+    : branchesList[0];
+
+  const showManagerFilters = Boolean(
+    isSuperAdmin || isCompanyAdmin || hasPermission('report.register') || hasPermission('user.view')
+  );
+
+  const allShifts = addonData?.pos_shifts || [];
+  const selectedShiftObj = useMemo(
+    () => (shiftFilter === 'all' ? null : allShifts.find((sh) => sh.id === shiftFilter) || null),
+    [shiftFilter, allShifts]
+  );
+
+  const employeeOptions = useMemo(() => {
+    const opts = [];
+    const seen = new Set();
+    const addOpt = (key, label, uid = '', username = '') => {
+      const cleanLabel = String(label || '').trim();
+      if (!cleanLabel) return;
+      const dedupKey = uid || cleanLabel.toLowerCase();
+      if (seen.has(dedupKey)) return;
+      seen.add(dedupKey);
+      opts.push({
+        key: key || dedupKey,
+        label: cleanLabel,
+        uid,
+        username: String(username || '').trim().toLowerCase(),
+        nameNorm: cleanLabel.toLowerCase(),
+      });
+    };
+
+    addOpt(
+      user?.uid || 'owner',
+      settings.ownerName || 'مدير المنشأة',
+      settings.ownerUid || '',
+      'owner'
+    );
+    (staffMembers || []).forEach((st) =>
+      addOpt(st.id || st.uid, st.name || st.username, st.uid || st.id, st.username)
+    );
+    (addonData?.hr_employees || []).forEach((hr) =>
+      addOpt(`hr:${hr.name}`, hr.name, '', hr.name)
+    );
+    (invoices || []).forEach((inv) => {
+      if (inv.cashierName) addOpt(inv.cashierUid || inv.cashierName, inv.cashierName, inv.cashierUid || '', '');
+    });
+    return opts;
+  }, [staffMembers, addonData?.hr_employees, invoices, settings.ownerName, settings.ownerUid, user?.uid]);
+
+  const selectedEmployeeObj = useMemo(
+    () => (employeeFilter === 'all' ? null : employeeOptions.find((e) => e.key === employeeFilter) || null),
+    [employeeFilter, employeeOptions]
+  );
 
   // Date range matcher for all 12 Cash Cloud presets
   const matchDate = (dateStr) => {
@@ -245,13 +331,64 @@ export function DashboardPage({ onSelectTab }) {
     }
   };
 
-  const matchBranch = (b) => branchFilter === 'all' || (b || settings.branchName || 'الفرع الرئيسي') === branchFilter;
+  const sameBranchName = (recBranch, targetBranch) => {
+    const a = String(recBranch || settings.branchName || 'الفرع الرئيسي').trim();
+    const b = String(targetBranch || '').trim();
+    if (!b) return true;
+    if (a === b) return true;
+    const baseA = a.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const baseB = b.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    return Boolean(baseA && baseB && baseA === baseB);
+  };
 
-  const fInvoices = invoices.filter((i) => matchDate(i.date) && matchBranch(i.branch));
-  const fPurchases = purchases.filter((p) => matchDate(p.date) && matchBranch(p.branch));
-  const fExpenses = expenses.filter((e) => matchDate(e.date) && matchBranch(e.branch));
-  const fSellReturns = (addonData.sell_returns || []).filter((r) => matchDate(r.date) && matchBranch(r.branch));
-  const fPurchReturns = (addonData.purchase_returns || []).filter((r) => matchDate(r.date) && matchBranch(r.branch));
+  const matchBranch = (b) => {
+    const recB = b || settings.branchName || 'الفرع الرئيسي';
+    if (canViewAllBranches && effectiveBranchFilter === 'all') return true;
+    if (effectiveBranchFilter !== 'all') return sameBranchName(recB, effectiveBranchFilter);
+    return branchesList.some((allowedB) => sameBranchName(recB, allowedB));
+  };
+
+  const matchShiftAndEmployee = (rec) => {
+    if (showManagerFilters && selectedShiftObj) {
+      if (rec.shiftId) {
+        if (rec.shiftId !== selectedShiftObj.id) return false;
+      } else {
+        const sDate = (selectedShiftObj.date || '').slice(0, 10);
+        const eDate = (selectedShiftObj.closedAt || new Date().toISOString()).slice(0, 10);
+        const rDate = String(rec.date || '').slice(0, 10);
+        if (sDate && rDate && (rDate < sDate || rDate > eDate)) return false;
+        const shCashier = String(selectedShiftObj.cashierName || '').trim().toLowerCase();
+        const rCashier = String(rec.cashierName || '').trim().toLowerCase();
+        if (shCashier && rCashier && rCashier !== shCashier) return false;
+      }
+    }
+    if (showManagerFilters && selectedEmployeeObj) {
+      const uidMatch = selectedEmployeeObj.uid && rec.cashierUid && rec.cashierUid === selectedEmployeeObj.uid;
+      const rName = String(rec.cashierName || rec.createdBy || '').trim().toLowerCase();
+      const nameMatch =
+        rName &&
+        (rName === selectedEmployeeObj.nameNorm ||
+          (selectedEmployeeObj.username && rName === selectedEmployeeObj.username));
+      if (!uidMatch && !nameMatch) return false;
+    }
+    return true;
+  };
+
+  const fInvoices = invoices.filter(
+    (i) => matchDate(i.date) && matchBranch(i.branch || i.branchName) && matchShiftAndEmployee(i)
+  );
+  const fPurchases = purchases.filter(
+    (p) => matchDate(p.date) && matchBranch(p.branch) && matchShiftAndEmployee(p)
+  );
+  const fExpenses = expenses.filter(
+    (e) => matchDate(e.date) && matchBranch(e.branch) && matchShiftAndEmployee(e)
+  );
+  const fSellReturns = (addonData.sell_returns || []).filter(
+    (r) => matchDate(r.date) && matchBranch(r.branch) && matchShiftAndEmployee(r)
+  );
+  const fPurchReturns = (addonData.purchase_returns || []).filter(
+    (r) => matchDate(r.date) && matchBranch(r.branch) && matchShiftAndEmployee(r)
+  );
 
   // 8 Exact KPI Values
   const totalSales = fInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
@@ -330,7 +467,7 @@ export function DashboardPage({ onSelectTab }) {
       const dt = new Date(now.getTime() - i * 86400000);
       const iso = dt.toISOString().slice(0, 10);
       const val = invoices
-        .filter((inv) => inv.date === iso && matchBranch(inv.branch))
+        .filter((inv) => inv.date === iso && matchBranch(inv.branch || inv.branchName) && matchShiftAndEmployee(inv))
         .reduce((s, inv) => s + Number(inv.total || 0), 0);
       arr.push({
         iso,
@@ -341,7 +478,7 @@ export function DashboardPage({ onSelectTab }) {
     }
     return arr;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [invoices, branchFilter]);
+  }, [invoices, effectiveBranchFilter, shiftFilter, employeeFilter, canViewAllBranches]);
 
   const max30 = last30Data.reduce((best, cur) => (cur.value > best.value ? cur : best), last30Data[0] || { value: 0, fullLabel: todayIso });
   const min30 = last30Data.reduce((best, cur) => (cur.value < best.value ? cur : best), last30Data[0] || { value: 0, fullLabel: todayIso });
@@ -354,7 +491,7 @@ export function DashboardPage({ onSelectTab }) {
     return Array.from({ length: 12 }).map((_, mIdx) => {
       const prefix = `${fyYear}-${String(mIdx + 1).padStart(2, '0')}`;
       const val = invoices
-        .filter((inv) => String(inv.date || '').startsWith(prefix) && matchBranch(inv.branch))
+        .filter((inv) => String(inv.date || '').startsWith(prefix) && matchBranch(inv.branch || inv.branchName) && matchShiftAndEmployee(inv))
         .reduce((s, inv) => s + Number(inv.total || 0), 0);
       return {
         monthIdx: mIdx,
@@ -364,7 +501,7 @@ export function DashboardPage({ onSelectTab }) {
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [invoices, branchFilter, fyYear]);
+  }, [invoices, effectiveBranchFilter, shiftFilter, employeeFilter, fyYear, canViewAllBranches]);
 
   const maxFy = fyData.reduce((best, cur) => (cur.value > best.value ? cur : best), fyData[0]);
   const minFy = fyData.reduce((best, cur) => (cur.value < best.value ? cur : best), fyData[0]);
@@ -375,12 +512,28 @@ export function DashboardPage({ onSelectTab }) {
   const customerDebts = invoices.filter(
     (i) =>
       Number(i.total || 0) > Number(i.paidAmount || 0) &&
-      (duesBranchFilter === 'all' || (i.branch || settings.branchName || 'الفرع الرئيسي') === duesBranchFilter)
+      (canViewAllBranches && effectiveDuesBranchFilter === 'all'
+        ? true
+        : sameBranchName(i.branch || i.branchName, effectiveDuesBranchFilter)) &&
+      matchShiftAndEmployee(i)
   );
-  const supplierDebts = purchases.filter((p) => Number(p.total || 0) > Number(p.paidAmount ?? p.total ?? 0));
-  const lowStockProducts = products.filter((p) => Number(p.stock || 0) <= Number(p.minStock || 5) && Number(p.stock || 0) < 900);
+  const supplierDebts = purchases.filter(
+    (p) =>
+      Number(p.total || 0) > Number(p.paidAmount ?? p.total ?? 0) &&
+      matchBranch(p.branch) &&
+      matchShiftAndEmployee(p)
+  );
+  const lowStockProducts = products.filter(
+    (p) =>
+      Number(p.stock || 0) <= Number(p.minStock || 5) &&
+      Number(p.stock || 0) < 900 &&
+      (canViewAllBranches && effectiveBranchFilter === 'all'
+        ? true
+        : !p.warehouse || matchBranch(p.warehouse))
+  );
 
   const ordersList = [...(addonData.quotations || []), ...(addonData.bookings || [])].filter((o) => {
+    if (!matchBranch(o.branch)) return false;
     if (!ordersSearch.trim()) return true;
     const q = ordersSearch.trim().toLowerCase();
     return (
@@ -392,6 +545,7 @@ export function DashboardPage({ onSelectTab }) {
   const pendingShipments = invoices.filter((i) => {
     const st = i.shippingStatus || 'تم الطلب';
     if (st === 'تم التوصيل' || st === 'ألغيت') return false;
+    if (!matchBranch(i.branch || i.branchName) || !matchShiftAndEmployee(i)) return false;
     if (!shipSearch.trim()) return true;
     const q = shipSearch.trim().toLowerCase();
     return (
@@ -418,17 +572,65 @@ export function DashboardPage({ onSelectTab }) {
           </p>
         </div>
 
-        {/* Branch + 12-Preset Date Filter Pill */}
+        {/* Branch + Manager (Shift & Employee) + 12-Preset Date Filter Pill */}
         <div className="flex flex-wrap items-center gap-2 no-print">
-          {branchesList.length > 1 && (
+          {!canViewAllBranches ? (
+            branchesList.length > 1 ? (
+              <select
+                value={effectiveBranchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="px-3.5 py-2.5 rounded-xl bg-white/95 text-slate-800 text-xs font-extrabold shadow-sm outline-none cursor-pointer"
+                title={t('الفروع المعينة لك فقط', 'Your assigned branches only')}
+              >
+                {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/20 text-white border border-white/25 text-xs font-black">
+                <Store className="w-3.5 h-3.5" />
+                {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+              </span>
+            )
+          ) : branchesList.length > 1 ? (
             <select
-              value={branchFilter}
+              value={effectiveBranchFilter}
               onChange={(e) => setBranchFilter(e.target.value)}
               className="px-3.5 py-2.5 rounded-xl bg-white/95 text-slate-800 text-xs font-extrabold shadow-sm outline-none cursor-pointer"
             >
               <option value="all">{t('كل الفروع', 'All Branches')}</option>
               {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
+          ) : null}
+
+          {showManagerFilters && (
+            <>
+              <select
+                value={shiftFilter}
+                onChange={(e) => setShiftFilter(e.target.value)}
+                className="px-3 py-2.5 rounded-xl bg-white/95 text-slate-800 text-xs font-extrabold shadow-sm outline-none cursor-pointer max-w-[200px]"
+                title={t('فلترة حسب الشفت', 'Filter by Shift')}
+              >
+                <option value="all">{t('كل الشيفتات', 'All Shifts')}</option>
+                {allShifts.map((sh) => (
+                  <option key={sh.id} value={sh.id}>
+                    {sh.shiftNo} — {sh.shiftType} ({sh.cashierName})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={employeeFilter}
+                onChange={(e) => setEmployeeFilter(e.target.value)}
+                className="px-3 py-2.5 rounded-xl bg-white/95 text-slate-800 text-xs font-extrabold shadow-sm outline-none cursor-pointer max-w-[180px]"
+                title={t('فلترة حسب الموظف', 'Filter by Employee')}
+              >
+                <option value="all">{t('كل الموظفين', 'All Employees')}</option>
+                {employeeOptions.map((emp) => (
+                  <option key={emp.key} value={emp.key}>
+                    {emp.label}
+                  </option>
+                ))}
+              </select>
+            </>
           )}
 
           <div className="relative">
@@ -554,7 +756,11 @@ export function DashboardPage({ onSelectTab }) {
           <HighchartsStyleLineChart
             data={last30Data}
             yLabel={`إجمالي المبيعات (${settings.currency || 'EGP'})`}
-            branchLabel={branchFilter === 'all' ? settings.branchName || 'الفرع الرئيسي' : branchFilter}
+            branchLabel={
+              effectiveBranchFilter === 'all'
+                ? settings.branchName || 'الفرع الرئيسي'
+                : effectiveBranchFilter
+            }
             formatMoney={formatMoney}
           />
         </div>
@@ -599,7 +805,11 @@ export function DashboardPage({ onSelectTab }) {
           <HighchartsStyleLineChart
             data={fyData}
             yLabel={`إجمالي المبيعات (${settings.currency || 'EGP'})`}
-            branchLabel={branchFilter === 'all' ? settings.branchName || 'الفرع الرئيسي' : branchFilter}
+            branchLabel={
+              effectiveBranchFilter === 'all'
+                ? settings.branchName || 'الفرع الرئيسي'
+                : effectiveBranchFilter
+            }
             formatMoney={formatMoney}
           />
         </div>
@@ -620,8 +830,12 @@ export function DashboardPage({ onSelectTab }) {
               </span>
             </div>
             <div className="flex items-center gap-1.5 no-print">
-              <select value={duesBranchFilter} onChange={(e) => setDuesBranchFilter(e.target.value)} className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-bold">
-                <option value="all">{t('اختر الموقع (الكل)', 'All Locations')}</option>
+              <select
+                value={effectiveDuesBranchFilter}
+                onChange={(e) => setDuesBranchFilter(e.target.value)}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-bold"
+              >
+                {canViewAllBranches && <option value="all">{t('اختر الموقع (الكل)', 'All Locations')}</option>}
                 {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
               </select>
               <ExcelToolbar

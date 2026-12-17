@@ -432,10 +432,16 @@ export function PosPage({ onExitPos, subType = 'default' }) {
         }
       : null;
 
+    const resolvedPosBranch =
+      openShift?.branch || shiftStartForm.branch || branchesForShift[0] || settings.branchName || 'الفرع الرئيسي (BL0001)';
     const created = await createInvoice({
       customerId,
       customerName: customer ? customer.name : t('عميل نقدي (Walk-In)', 'Walk-In Customer'),
-      branchName: settings.branchName || 'الفرع الرئيسي (BL0001)',
+      branch: resolvedPosBranch,
+      branchName: resolvedPosBranch,
+      shiftId: openShift?.id || '',
+      cashierUid: user?.uid || '',
+      cashierName: openShift?.cashierName || user?.displayName || user?.username || 'الكاشير',
       items: cart,
       subtotal,
       discount: safeDiscount,
