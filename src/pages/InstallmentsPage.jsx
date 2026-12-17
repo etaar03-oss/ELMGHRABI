@@ -100,8 +100,8 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
     invoices,
     contacts,
     addonData,
+    updateAddonData,
     saveAddonRecord,
-    removeAddonRecord,
     saveInstallmentPlan,
     collectInstallmentRow,
     removeInstallmentPlan,
@@ -127,10 +127,22 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
   const todayIso = new Date().toISOString().slice(0, 10);
   const customers = contacts.filter((c) => c.type === 'customer' || c.type === 'both');
 
+  const hasSavedSystems = Object.prototype.hasOwnProperty.call(addonData || {}, 'installment_systems');
   const installmentSystems = useMemo(() => {
-    const saved = addonData.installment_systems || [];
-    return saved.length > 0 ? saved : DEFAULT_INSTALLMENT_SYSTEMS;
-  }, [addonData.installment_systems]);
+    if (hasSavedSystems && Array.isArray(addonData.installment_systems)) {
+      return addonData.installment_systems;
+    }
+    return DEFAULT_INSTALLMENT_SYSTEMS;
+  }, [hasSavedSystems, addonData.installment_systems]);
+
+  const handleDeleteInstallmentSystem = async (sys) => {
+    if (!hasPermission('sell.delete') && !hasPermission('installments.delete') && !hasPermission('settings.access')) {
+      return showToast(t('ليس لديك صلاحية حذف خطط الأقساط', 'No permission to delete plans'), 'error');
+    }
+    const nextList = installmentSystems.filter((item) => item.id !== sys.id);
+    await updateAddonData('installment_systems', nextList);
+    showToast(t(`تم حذف خطة الأقساط "${sys.name}" بنجاح`, 'Installment plan deleted'));
+  };
 
   const branchesList = useMemo(() => {
     const s = new Set([settings.branchName || 'الفرع الرئيسي']);
@@ -726,7 +738,14 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {installmentSystems.map((s) => (
+                {installmentSystems.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-400 font-bold">
+                      {t('لا توجد خطط أقساط مضافة حالياً — اضغط «+ إضافة» لإنشاء خطة جديدة', 'No installment plans yet — click Add')}
+                    </td>
+                  </tr>
+                ) : (
+                  installmentSystems.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50/70">
                     <td className="px-3 py-2.5 font-extrabold text-slate-900">{s.name}</td>
                     <td className="px-3 py-2.5 text-center font-mono font-black text-blue-700">{s.number}</td>
@@ -746,15 +765,17 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => removeAddonRecord('installment_systems', s.id)}
-                          className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"
+                          title={t('حذف خطة الأقساط', 'Delete Plan')}
+                          onClick={() => handleDeleteInstallmentSystem(s)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3 h-3" />{t('حذف', 'Delete')}
                         </button>
                       </div>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -1418,6 +1439,11 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!sysModal.name.trim()) return;
+              if (!hasSavedSystems) {
+                for (const defSys of DEFAULT_INSTALLMENT_SYSTEMS) {
+                  if (defSys.id !== sysModal.id) await saveAddonRecord('installment_systems', defSys);
+                }
+              }
               await saveAddonRecord('installment_systems', {
                 ...sysModal,
                 id: sysModal.id || `ins-sys-${Date.now()}`,

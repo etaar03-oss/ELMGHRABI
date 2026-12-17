@@ -1285,14 +1285,14 @@ export function AppProvider({ children }) {
 
   const updateAddonData = async (moduleKey, nextValue) => {
     const cleanVal = JSON.parse(JSON.stringify(nextValue));
-    setAddonData((prev) => {
-      const merged = { ...prev, [moduleKey]: cleanVal };
-      if (authMode !== 'firebase') saveLocal('addonData', merged);
-      return merged;
-    });
+    const merged = { ...(addonDataRef.current || {}), [moduleKey]: cleanVal };
+    addonDataRef.current = merged;
+    setAddonData(merged);
     const bizId = activeBusinessId || user?.uid;
     if (authMode === 'firebase' && db && bizId) {
       await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), { [moduleKey]: cleanVal }, { merge: true });
+    } else {
+      saveLocal('addonData', merged);
     }
   };
 
