@@ -42,6 +42,7 @@ import {
   CheckCircle2,
   Volume2,
   VolumeX,
+  Cog,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -338,6 +339,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               { id: 'import-opening-stock', label: t('استيراد كميات افتتاحية', 'Import Opening Stock') },
             ],
           },
+          ...(isModuleAllowed('manufacturing')
+            ? [{ id: 'addon-manufacturing', icon: Cog, label: t('التصنيع', 'Manufacturing') }]
+            : []),
         ],
       },
       {
@@ -391,6 +395,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               { id: 'customer-group-report', label: t('تقرير مجموعات العملاء', 'Customer Groups Report') },
               { id: 'tax-report', label: t('تقرير وملخص الضريبة', 'Tax Summary Report') },
               { id: 'audit-report', label: t('تقرير الموظفين والقبض والصرف والجرد', 'Staff, Cash & Audit Report') },
+              { id: 'service-staff-report', label: t('تقرير موظفي الخدمة والأجنحة', 'Service Staff Report') },
               { id: 'activity-log', label: t('سجل نشاطات الموظفين', 'Activity Log') },
             ],
           },
@@ -434,7 +439,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               mod.id === 'multi_branches' ||
               mod.id === 'multi_printers' ||
               mod.id === 'installments' ||
-              mod.id === 'treasury'
+              mod.id === 'treasury' ||
+              mod.id === 'manufacturing'
             ) {
               return false;
             }

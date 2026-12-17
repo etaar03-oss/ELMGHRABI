@@ -48,19 +48,43 @@ export function getSectorEssentials(sectorName = '') {
     };
   }
 
-  if (s.includes('صالون') || s.includes('تجميل') || s.includes('جيم') || s.includes('نادي') || s.includes('حجز') || s.includes('فندق') || s.includes('شقق')) {
+  if (s.includes('سياح') || s.includes('سفر')) {
     return {
-      coreGroups: ['group-sales', 'group-contacts', 'group-expenses', 'group-users', 'group-accounts'],
-      essentialModules: ['bookings', 'hr', 'hotels'],
-      summaryAr: 'تم عرض إلزاميات الحجوزات والخدمات فقط: الحجوزات والتقويم، المبيعات، العملاء، الموظفين والرواتب، والحسابات.',
+      coreGroups: ['group-sales', 'group-contacts', 'group-expenses', 'group-users', 'group-accounts', 'group-settings'],
+      essentialModules: ['hotels', 'bookings', 'multi-currency', 'hr'],
+      summaryAr: 'تم عرض إلزاميات مكاتب السياحة والسفر فقط: إدارة السياحة والفنادق (HMS)، الحجوزات والمواعيد، العملات المتعددة، المبيعات، الموظفين، والحسابات.',
     };
   }
 
-  if (s.includes('تصنيع') || s.includes('مصنع') || s.includes('ورش') || s.includes('مقاول')) {
+  if (s.includes('فندق') || s.includes('شقق') || s.includes('ضياف')) {
     return {
-      coreGroups: ['group-sales', 'group-purchases', 'group-products', 'group-contacts', 'group-expenses', 'group-accounts'],
-      essentialModules: ['manufacturing', 'assets', 'hr'],
-      summaryAr: 'تم عرض إلزاميات التصنيع والمقاولات فقط: التصنيع وخطوط الإنتاج، المشتريات والمخزون، الأصول، الرواتب، والحسابات.',
+      coreGroups: ['group-sales', 'group-contacts', 'group-expenses', 'group-users', 'group-accounts', 'group-settings'],
+      essentialModules: ['hotels', 'bookings', 'hr', 'multi_printers'],
+      summaryAr: 'تم عرض إلزاميات الفنادق والشقق المفروشة فقط: إدارة السياحة والفنادق (HMS)، الحجوزات، الغرف والأسعار، الموظفين، والحسابات.',
+    };
+  }
+
+  if (s.includes('صالون') || s.includes('تجميل') || s.includes('كوافير')) {
+    return {
+      coreGroups: ['group-sales', 'group-contacts', 'group-expenses', 'group-users', 'group-accounts', 'group-settings'],
+      essentialModules: ['bookings', 'hr', 'multi_printers'],
+      summaryAr: 'تم عرض إلزاميات الصالونات ومراكز التجميل فقط: حجوزات المواعيد والكراسي وطاقم الخدمة، الكاشير والخدمات الإضافية، الموظفين والعمولات، والحسابات.',
+    };
+  }
+
+  if (s.includes('جيم') || s.includes('نادي') || s.includes('حجز')) {
+    return {
+      coreGroups: ['group-sales', 'group-contacts', 'group-expenses', 'group-users', 'group-accounts'],
+      essentialModules: ['bookings', 'hr', 'installments'],
+      summaryAr: 'تم عرض إلزاميات الأندية والاشتراكات فقط: الحجوزات والاشتراكات، المبيعات، العملاء، الموظفين والرواتب، والحسابات.',
+    };
+  }
+
+  if (s.includes('تصنيع') || s.includes('مصنع') || s.includes('ورش') || s.includes('مقاول') || s.includes('أثاث') || s.includes('اثاث')) {
+    return {
+      coreGroups: ['group-sales', 'group-purchases', 'group-products', 'group-contacts', 'group-expenses', 'group-accounts', 'group-settings'],
+      essentialModules: ['manufacturing', 'assets', 'hr', 'multi_branches'],
+      summaryAr: 'تم عرض إلزاميات المصانع وورش التصنيع وخطوط الإنتاج فقط: التصنيع وخطوط الإنتاج (BOM)، المواد الخام والصلاحية والمقاسات، الأصول، الرواتب، والحسابات.',
     };
   }
 

@@ -56,6 +56,10 @@ const EMPTY_PRODUCT_FORM = {
   notForSelling: false,
   description: '',
   productType: 'ثابت',
+  variantSpecs: '',
+  batchNo: '',
+  manufactureDate: '',
+  expiryDate: '',
   costPrice: '',
   salePrice: '',
   stock: '',
@@ -726,19 +730,47 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
                 <label className="block text-xs font-bold text-slate-600 mb-1">{t('وصف الصنف:', 'Product Description:')}</label>
                 <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
               </div>
+              {/* Batch, Manufacture Date & Expiry (Food & Pharma Factories) */}
+              <div className="sm:col-span-3 grid sm:grid-cols-3 gap-3 bg-emerald-50/50 p-3 rounded-xl border border-emerald-200/70">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{t('رقم التشغيلة / الباتش:', 'Batch / Lot No:')}</label>
+                  <input value={form.batchNo || ''} onChange={(e) => setForm({ ...form, batchNo: e.target.value })} placeholder="B-101" className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{t('تاريخ الصنع (للأغذية):', 'Manufacture Date:')}</label>
+                  <input type="date" value={form.manufactureDate || ''} onChange={(e) => setForm({ ...form, manufactureDate: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{t('تاريخ انتهاء الصلاحية:', 'Expiry Date:')}</label>
+                  <input type="date" value={form.expiryDate || ''} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
             </div>
           )}
         </div>
 
         {/* Card 3: Product Type & Pricing Table */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
-          <div className="max-w-xs">
-            <label className="block text-xs font-bold text-slate-700 mb-1">{t('نوع الصنف:*', 'Product Type:*')}</label>
-            <select value={form.productType} onChange={(e) => setForm({ ...form, productType: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold">
-              <option value="ثابت">{t('ثابت (Single)', 'Single')}</option>
-              <option value="متغير">{t('متغير (Variable)', 'Variable')}</option>
-              <option value="مختلط">{t('مختلط (Combo)', 'Combo')}</option>
-            </select>
+          <div className="grid sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t('نوع الصنف:*', 'Product Type:*')}</label>
+              <select value={form.productType} onChange={(e) => setForm({ ...form, productType: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold">
+                <option value="ثابت">{t('ثابت (Single)', 'Single')}</option>
+                <option value="متغير">{t('متغير (Variable — مقاسات/ألوان)', 'Variable')}</option>
+                <option value="مختلط">{t('مختلط (Combo)', 'Combo')}</option>
+              </select>
+            </div>
+            {form.productType === 'متغير' && (
+              <div>
+                <label className="block text-xs font-bold text-indigo-700 mb-1">{t('المقاسات / الألوان / الخامة (للملابس والأثاث):', 'Sizes / Colors / Material:')}</label>
+                <input
+                  value={form.variantSpecs || ''}
+                  onChange={(e) => setForm({ ...form, variantSpecs: e.target.value })}
+                  placeholder={t('مثال: S, M, L, XL — أسود / كحلي / خشب زان', 'S, M, L / Black, White...')}
+                  className="w-full px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50/40 text-xs font-bold outline-none"
+                />
+              </div>
+            )}
           </div>
 
           <div className="overflow-x-auto">

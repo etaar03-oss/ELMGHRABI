@@ -69,6 +69,9 @@ export function BookingsPage() {
     products,
     staffMembers,
     settings,
+    user,
+    isSuperAdmin,
+    isCompanyAdmin,
     hasPermission,
     saveContact,
     createInvoice,
@@ -207,10 +210,15 @@ export function BookingsPage() {
   const [inspectBooking, setInspectBooking] = useState(null);
   const [receiptInvoice, setReceiptInvoice] = useState(null);
 
-  const bookings = useMemo(
-    () => (branchFilter === 'all' ? allBookings : allBookings.filter((b) => b.branch === branchFilter)),
-    [allBookings, branchFilter]
-  );
+  const canViewAllBookings = isSuperAdmin || isCompanyAdmin || hasPermission?.('bookings.view_all') || !hasPermission?.('bookings.view_own');
+  const bookings = useMemo(() => {
+    let list = branchFilter === 'all' ? allBookings : allBookings.filter((b) => b.branch === branchFilter);
+    if (!canViewAllBookings && user) {
+      const myName = String(user.displayName || user.username || user.name || '').trim().toLowerCase();
+      list = list.filter((b) => !b.correspondent || String(b.correspondent).trim().toLowerCase() === myName || b.createdByUid === user.uid);
+    }
+    return list;
+  }, [allBookings, branchFilter, canViewAllBookings, user]);
 
   const openNewBookingModal = (presetDateStr = null, presetHour = null, presetTableName = '') => {
     setEditingBooking(null);
@@ -1416,7 +1424,7 @@ export function BookingsPage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {['all', 'طاولة', 'جناح', 'غرفة', 'قاعة'].map((tp) => (
+                {['all', 'طاولة', 'جناح', 'غرفة', 'قاعة', 'كرسي تجميل'].map((tp) => (
                   <button
                     key={tp}
                     type="button"
@@ -1460,6 +1468,7 @@ export function BookingsPage() {
                   <option value="جناح">جناح</option>
                   <option value="غرفة">غرفة</option>
                   <option value="قاعة">قاعة / كابينة</option>
+                  <option value="كرسي تجميل">كرسي كوافير / تجميل</option>
                 </select>
               </div>
               <div className="sm:col-span-3">

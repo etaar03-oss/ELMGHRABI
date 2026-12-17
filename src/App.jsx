@@ -144,6 +144,7 @@ const EXTENDED_TABS = new Set([
   'brands',
   'price-groups',
   'types-of-service',
+  'service-staff-report',
   'stock-report',
   'trending-products',
   'payments-report',
@@ -256,6 +257,7 @@ const PAGE_TITLES = {
   subscription: ['الاشتراك والباقات', 'Subscription'],
   apps: ['سوق الإضافات', 'Marketplace'],
   'types-of-service': ['خدمات إضافية', 'Types of Service'],
+  'service-staff-report': ['تقرير موظفي الخدمة والأجنحة', 'Service Staff Report'],
   superadmin: ['لوحة المدير العام', 'Super Admin'],
   // Add-on modules
   'addon-ecommerce': ['متجر كلاود الإلكتروني', 'Cloud E-Commerce'],

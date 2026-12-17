@@ -68,6 +68,8 @@ export function PosPage({ onExitPos, subType = 'default' }) {
   const [priceGroup, setPriceGroup] = useState('default'); // 'default' | 'wholesale' | 'vip'
   const [cart, setCart] = useState([]);
   const [customerId, setCustomerId] = useState('walk-in');
+  const [serviceStaffName, setServiceStaffName] = useState('');
+  const [serviceTableName, setServiceTableName] = useState('');
   const [discountType, setDiscountType] = useState('fixed');
   const [discountVal, setDiscountVal] = useState(0);
   const [shipping, setShipping] = useState(0);
@@ -543,6 +545,8 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       shiftId: openShift?.id || '',
       posTerminalId: activePosTerminal?.id || openShift?.posTerminalId || '',
       posTerminalName: activePosTerminal?.name || openShift?.posTerminalName || '',
+      ...(serviceStaffName ? { serviceStaffName } : {}),
+      ...(serviceTableName ? { tableName: serviceTableName } : {}),
       cashierUid: user?.uid || '',
       cashierName: openShift?.cashierName || user?.displayName || user?.username || 'الكاشير',
       items: cart,
@@ -870,6 +874,38 @@ export function PosPage({ onExitPos, subType = 'default' }) {
                 />
               </div>
             </div>
+
+            {/* Row 2: Salon / Hospitality Service Staff & Table/Chair Selector */}
+            {(settings?.toggles?.pos_enable_service_staff || settings?.toggles?.pos_enable_service_line || settings?.toggles?.mod_tables || (addonData?.booking_resources || []).length > 0) && (
+              <div className="grid sm:grid-cols-2 gap-2">
+                <select
+                  value={serviceStaffName}
+                  onChange={(e) => setServiceStaffName(e.target.value)}
+                  className="px-2.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50/40 text-xs font-extrabold outline-none"
+                >
+                  <option value="">{t('اختر طاقم الخدمة / الأخصائية (اختياري)...', 'Select Service Staff (optional)...')}</option>
+                  {(staffMembers || []).map((st) => (
+                    <option key={st.id || st.name} value={st.name || st.displayName}>{st.name || st.displayName}</option>
+                  ))}
+                  {(addonData?.booking_staff || []).map((bs) => (
+                    <option key={bs.id || bs.name} value={bs.name}>{bs.name}</option>
+                  ))}
+                </select>
+                <select
+                  value={serviceTableName}
+                  onChange={(e) => setServiceTableName(e.target.value)}
+                  className="px-2.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/40 text-xs font-extrabold outline-none"
+                >
+                  <option value="">{t('اختر الجناح / الكرسي / الطاولة (اختياري)...', 'Select Suite / Chair / Table (optional)...')}</option>
+                  {(addonData?.booking_resources || []).map((rs) => (
+                    <option key={rs.id || rs.name} value={rs.name}>{rs.name} ({rs.type || 'جناح'})</option>
+                  ))}
+                  {(addonData?.hms_rooms || []).map((rm) => (
+                    <option key={rm.id} value={rm.typeName || rm.name}>{rm.typeName || rm.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* Row 2: Price Group Selector */}
             {isRepairMode && (

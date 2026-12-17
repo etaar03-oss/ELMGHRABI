@@ -44,6 +44,9 @@ export function HotelsTourismPage() {
     saveInvoice,
     settings,
     user,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
     formatMoney,
     showToast,
     t,
@@ -52,6 +55,19 @@ export function HotelsTourismPage() {
   const todayIso = new Date().toISOString().slice(0, 10);
   const [tab, setTab] = useState('dashboard');
   const [dashGuestTab, setDashGuestTab] = useState('arrivals'); // 'arrivals' | 'departures' | 'staying'
+
+  // Granular Cash Cloud HMS Permissions (13 permissions)
+  const SUB_HMS_PERMS = [
+    'hms.rooms', 'hms.pricing', 'hms.unavailables', 'hms.extras', 'hms.coupons',
+    'hms.booking_add', 'hms.booking_edit', 'hms.booking_delete', 'hms.amenities',
+    'hms.settings', 'hms.payment_add', 'hms.payment_edit', 'hms.payment_delete',
+  ];
+  const hasAnyGranularHms = typeof hasPermission === 'function' && SUB_HMS_PERMS.some((p) => hasPermission(p));
+  const canHms = (permId) =>
+    isSuperAdmin ||
+    isCompanyAdmin ||
+    hasPermission?.(permId) ||
+    (!hasAnyGranularHms && (hasPermission?.('hms.access') || hasPermission?.('module.hotels')));
 
   // Live collections from Firebase
   const rooms = addonData.hms_rooms || [];
@@ -77,7 +93,11 @@ export function HotelsTourismPage() {
   });
 
   const [bookingModal, setBookingModal] = useState(false);
+  const [editingBookingId, setEditingBookingId] = useState(null);
   const [bookingForm, setBookingForm] = useState({
+    bookingType: 'إقامة فندقية',
+    tripDestination: '',
+    passportNo: '',
     customerName: '',
     status: 'مؤكدة',
     checkIn: todayIso,
@@ -137,20 +157,22 @@ export function HotelsTourismPage() {
     const nights = calcNights(bookingForm.checkIn, bookingForm.checkOut);
     const total = Math.max(0, nights * Number(bookingForm.roomPrice || 0) + Number(bookingForm.extraPrice || 0) - Number(bookingForm.discount || 0));
     const paid = Number(bookingForm.paidAmount || 0);
+    const existingBk = editingBookingId ? bookings.find((b) => b.id === editingBookingId) : null;
     await saveAddonRecord('hms_bookings', {
-      id: `hmsb-${Date.now()}`,
-      bookingId: `HMS-${String(Date.now()).slice(-5)}`,
+      id: editingBookingId || `hmsb-${Date.now()}`,
+      bookingId: existingBk?.bookingId || `HMS-${String(Date.now()).slice(-5)}`,
       ...bookingForm,
       nights,
       total,
       paidAmount: paid,
       dueAmount: Math.max(0, total - paid),
       paymentStatus: paid >= total && total > 0 ? 'مدفوع' : paid > 0 ? 'جزئي' : 'مستحق',
-      createdAt: todayIso,
-      createdBy: user?.name || 'admin',
+      createdAt: existingBk?.createdAt || todayIso,
+      createdBy: existingBk?.createdBy || user?.name || 'admin',
     });
     setBookingModal(false);
-    showToast(t('تم تسجيل الحجز الفندقي بنجاح', 'Hotel booking saved'));
+    setEditingBookingId(null);
+    showToast(editingBookingId ? t('تم تحديث بيانات الحجز السياحي/الفندقي بنجاح', 'Booking updated') : t('تم تسجيل الحجز السياحي/الفندقي بنجاح', 'Booking saved'));
   };
 
   const handleConvertBookingToInvoice = async (b) => {
@@ -181,34 +203,49 @@ export function HotelsTourismPage() {
             {t('إدارة السياحة والفنادق والحجوزات (HMS)', 'Hotels & Tourism Management (HMS)')}
           </h1>
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                setBookingForm({
-                  customerName: '',
-                  status: 'مؤكدة',
-                  checkIn: todayIso,
-                  checkOut: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
-                  roomType: rooms[0]?.typeName || 'غرفة فندقية',
-                  roomNumber: '101',
-                  adults: '2',
-                  children: '0',
-                  roomPrice: String(rooms[0]?.pricePerNight || 1200),
-                  extraPrice: '0',
-                  couponCode: '',
-                  discount: '0',
-                  paidAmount: '0',
-                  paymentMethod: 'نقدي',
-                });
-                setBookingModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />{t('إضافة حجز جديد', 'Add Booking')}
-            </button>
+            {canHms('hms.booking_add') && (
+              <button
+                onClick={() => {
+                  setEditingBookingId(null);
+                  setBookingForm({
+                    bookingType: 'إقامة فندقية',
+                    tripDestination: '',
+                    passportNo: '',
+                    customerName: '',
+                    status: 'مؤكدة',
+                    checkIn: todayIso,
+                    checkOut: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+                    roomType: rooms[0]?.typeName || 'غرفة فندقية',
+                    roomNumber: '101',
+                    adults: '2',
+                    children: '0',
+                    roomPrice: String(rooms[0]?.pricePerNight || 1200),
+                    extraPrice: '0',
+                    couponCode: '',
+                    discount: '0',
+                    paidAmount: '0',
+                    paymentMethod: 'نقدي',
+                  });
+                  setBookingModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />{t('إضافة حجز جديد', 'Add Booking')}
+              </button>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap gap-1 border-t border-slate-100 pt-2">
-          {HMS_TABS.map((tb) => (
+          {HMS_TABS.filter((tb) => {
+            if (tb.id === 'rooms' && !canHms('hms.rooms')) return false;
+            if (tb.id === 'pricing' && !canHms('hms.pricing')) return false;
+            if (tb.id === 'unavailables' && !canHms('hms.unavailables')) return false;
+            if (tb.id === 'extras' && !canHms('hms.extras')) return false;
+            if (tb.id === 'coupons' && !canHms('hms.coupons')) return false;
+            if (tb.id === 'amenities' && !canHms('hms.amenities')) return false;
+            if (tb.id === 'settings' && !canHms('hms.settings')) return false;
+            return true;
+          }).map((tb) => (
             <button
               key={tb.id}
               onClick={() => setTab(tb.id)}
@@ -352,7 +389,10 @@ export function HotelsTourismPage() {
                 bookings.map((b) => (
                   <tr key={b.id}>
                     <td className="px-3 py-2.5 font-mono font-bold text-blue-700">{b.bookingId}</td>
-                    <td className="px-3 py-2.5 font-bold">{b.roomType} (#{b.roomNumber})</td>
+                    <td className="px-3 py-2.5 font-bold">
+                      {b.roomType} (#{b.roomNumber})
+                      {b.tripDestination && <div className="text-[10px] text-indigo-600 font-bold">{b.bookingType}: {b.tripDestination}</div>}
+                    </td>
                     <td className="px-3 py-2.5 font-extrabold">{b.customerName}</td>
                     <td className="px-3 py-2.5 text-center font-mono">{b.checkIn} → {b.checkOut}</td>
                     <td className="px-3 py-2.5 text-center"><span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold">{b.status}</span></td>
@@ -362,12 +402,45 @@ export function HotelsTourismPage() {
                     <td className="px-3 py-2.5 text-end font-bold text-rose-600">{formatMoney(b.dueAmount)}</td>
                     <td className="px-3 py-2.5 text-center no-print">
                       <div className="inline-flex gap-1">
-                        {!b.invoiced && (
+                        {canHms('hms.booking_edit') && (
+                          <button
+                            onClick={() => {
+                              setEditingBookingId(b.id);
+                              setBookingForm({
+                                bookingType: b.bookingType || 'إقامة فندقية',
+                                tripDestination: b.tripDestination || '',
+                                passportNo: b.passportNo || '',
+                                customerName: b.customerName || '',
+                                status: b.status || 'مؤكدة',
+                                checkIn: b.checkIn || todayIso,
+                                checkOut: b.checkOut || todayIso,
+                                roomType: b.roomType || '',
+                                roomNumber: b.roomNumber || '101',
+                                adults: String(b.adults || '2'),
+                                children: String(b.children || '0'),
+                                roomPrice: String(b.roomPrice || 0),
+                                extraPrice: String(b.extraPrice || 0),
+                                couponCode: b.couponCode || '',
+                                discount: String(b.discount || 0),
+                                paidAmount: String(b.paidAmount || 0),
+                                paymentMethod: b.paymentMethod || 'نقدي',
+                              });
+                              setBookingModal(true);
+                            }}
+                            title="تعديل الحجز / الدفعة"
+                            className="p-1.5 rounded-lg bg-blue-50 text-blue-600 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!b.invoiced && canHms('hms.payment_add') && (
                           <button onClick={() => handleConvertBookingToInvoice(b)} className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer">
                             <ArrowRightLeft className="w-3 h-3" />فاتورة
                           </button>
                         )}
-                        <button onClick={() => removeAddonRecord('hms_bookings', b.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                        {canHms('hms.booking_delete') && (
+                          <button onClick={() => removeAddonRecord('hms_bookings', b.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -473,10 +546,19 @@ export function HotelsTourismPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-              <h3 className="font-black text-base">إضافة حجز فندقي جديد</h3>
+              <h3 className="font-black text-base">{editingBookingId ? 'تعديل الحجز والدفعة' : 'إضافة حجز سياحي / فندقي جديد'}</h3>
               <button onClick={() => setBookingModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
             <form onSubmit={handleSaveBooking} className="space-y-3 text-xs">
+              <div className="grid grid-cols-3 gap-2">
+                <select value={bookingForm.bookingType} onChange={(e) => setBookingForm({ ...bookingForm, bookingType: e.target.value })} className="px-2.5 py-2 rounded-xl border border-slate-200 font-bold bg-indigo-50/40">
+                  <option value="إقامة فندقية">إقامة فندقية</option>
+                  <option value="باقة سياحية وسفر">باقة سياحية / سفر</option>
+                  <option value="حجز طيران / تأشيرة">طيران / تأشيرة</option>
+                </select>
+                <input placeholder="الوجهة / برنامج الرحلة (اختياري)" value={bookingForm.tripDestination} onChange={(e) => setBookingForm({ ...bookingForm, tripDestination: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
+                <input placeholder="رقم الجواز / المستند" value={bookingForm.passportNo} onChange={(e) => setBookingForm({ ...bookingForm, passportNo: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <input required list="hms-custs" placeholder="اسم النزيل / العميل *" value={bookingForm.customerName} onChange={(e) => setBookingForm({ ...bookingForm, customerName: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
                 <datalist id="hms-custs">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>

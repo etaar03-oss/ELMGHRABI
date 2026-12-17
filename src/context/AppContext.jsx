@@ -141,16 +141,23 @@ export function AppProvider({ children }) {
   // Platform / Super Admin SaaS state
 const normalizeLoadedPlans = (rawPlans) => {
   if (!Array.isArray(rawPlans) || rawPlans.length === 0) return PRICING_PLANS;
-  const anyExplicit = rawPlans.some((p) => p?._treasuryConfigured || (p.allowedModules || []).includes('treasury'));
-  if (anyExplicit) return rawPlans;
-  return rawPlans.map((p) =>
-    p.id === 'expansion'
-      ? {
-          ...p,
-          allowedModules: Array.from(new Set([...(p.allowedModules || []), 'treasury'])),
-        }
-      : p
-  );
+  const hasTreasury = rawPlans.some((p) => p?._treasuryConfigured || (p.allowedModules || []).includes('treasury'));
+  const hasIndustry = rawPlans.some((p) => p?._industryModulesConfigured);
+  if (hasTreasury && hasIndustry) return rawPlans;
+  return rawPlans.map((p) => {
+    let nextMods = [...(p.allowedModules || [])];
+    if (!hasTreasury && p.id === 'expansion') {
+      nextMods = Array.from(new Set([...nextMods, 'treasury']));
+    }
+    if (!hasIndustry && ['basic', 'growth', 'expansion'].includes(p.id)) {
+      nextMods = Array.from(new Set([...nextMods, 'manufacturing', 'bookings']));
+    }
+    return {
+      ...p,
+      allowedModules: nextMods,
+      _industryModulesConfigured: true,
+    };
+  });
 };
 
   const [plans, setPlans] = useState(() => normalizeLoadedPlans(loadLocal('plans', PRICING_PLANS)));

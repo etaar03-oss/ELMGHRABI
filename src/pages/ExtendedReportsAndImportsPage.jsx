@@ -20,6 +20,10 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
     purchases,
     expenses,
     contacts,
+    addonData,
+    saveAddonRecord,
+    removeAddonRecord,
+    staffMembers,
     saveProduct,
     saveContact,
     formatMoney,
@@ -52,12 +56,14 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
     'price-groups': ['السعر الأساسي (قطاعي)', 'سعر الجملة (-10%)', 'سعر الموزعين (-15%)', 'سعر VIP (-20%)'],
   });
 
-  const [services, setServices] = useState([
-    { id: 1, name: 'توصيل للمنزل / المتجر', charge: 50, active: true },
-    { id: 2, name: 'تركيب وبرمجة وتدريب ميداني', charge: 1200, active: true },
-    { id: 3, name: 'دعم فني عن بُعد (AnyDesk)', charge: 0, active: true },
-    { id: 4, name: 'تغليف خاص للهدايا / الطلبات', charge: 25, active: true },
-  ]);
+  const savedServices = addonData?.service_types && addonData.service_types.length > 0
+    ? addonData.service_types
+    : [
+        { id: 'srv-1', name: 'توصيل للمنزل / المتجر', charge: 50, active: true },
+        { id: 'srv-2', name: 'تركيب وبرمجة وتدريب ميداني', charge: 1200, active: true },
+        { id: 'srv-3', name: 'تجهيز وخدمات عرائس / عناية متكاملة (صالون)', charge: 850, active: true },
+        { id: 'srv-4', name: 'جلسة عناية بالبشرة والشعر (مراكز تجميل)', charge: 350, active: true },
+      ];
 
   const [notifTemplates, setNotifTemplates] = useState([
     { id: 'new-sale', title: 'إشعار فاتورة مبيعات جديدة', body: 'شكراً لتعاملكم مع ELMGHRABI! تم إصدار فاتورتكم رقم {invoice_number} بقيمة {total}.' },
@@ -338,25 +344,27 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
     );
   }
 
-  // 6. ADDITIONAL SERVICES (خدمات إضافية — موديولات مضافة)
+  // 6. ADDITIONAL SERVICES (خدمات إضافية — موديولات مضافة — محفوظة سحابياً)
   if (mode === 'types-of-service') {
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
           <ConciergeBell className="w-5 h-5 text-emerald-600" />
-          {t('خدمات إضافية (توصيل / تركيب / صالة / سفري)', 'Types of Service')}
+          {t('خدمات إضافية (الصالونات / التوصيل / التركيب / الصالة)', 'Types of Service')}
         </h1>
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (!newItemName.trim()) return;
-            setServices((prev) => [
-              ...prev,
-              { id: Date.now(), name: newItemName, charge: Number(newItemExtra || 0), active: true },
-            ]);
+            await saveAddonRecord('service_types', {
+              id: `srv-${Date.now()}`,
+              name: newItemName.trim(),
+              charge: Number(newItemExtra || 0),
+              active: true,
+            });
             setNewItemName('');
             setNewItemExtra('');
-            showToast(t('تمت إضافة الخدمة الإضافية', 'Service added'));
+            showToast(t('تمت إضافة الخدمة الإضافية وحفظها بنجاح', 'Service saved'));
           }}
           className="bg-white rounded-2xl p-4 border border-slate-200/80 flex flex-wrap gap-2"
         >
@@ -364,7 +372,7 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
             required
             value={newItemName}
             onChange={(e) => setNewItemName(e.target.value)}
-            placeholder={t('اسم الخدمة الإضافية...', 'Service name...')}
+            placeholder={t('اسم الخدمة الإضافية (مثال: جلسة بشرة / صبغة / توصيل)...', 'Service name...')}
             className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-slate-200 text-xs outline-none"
           />
           <input
@@ -379,14 +387,124 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
           </button>
         </form>
         <div className="grid sm:grid-cols-2 gap-3">
-          {services.map((s) => (
-            <div key={s.id} className="bg-white rounded-2xl p-4 border border-slate-200/80 flex items-center justify-between">
+          {savedServices.map((s) => (
+            <div key={s.id} className="bg-white rounded-2xl p-4 border border-slate-200/80 flex items-center justify-between gap-2">
               <span className="font-extrabold text-sm text-slate-800">{s.name}</span>
-              <span className="px-3 py-1 rounded-xl bg-emerald-50 text-emerald-700 font-black text-xs">
-                {s.charge > 0 ? formatMoney(s.charge) : t('مجاني', 'Free')}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-xl bg-emerald-50 text-emerald-700 font-black text-xs">
+                  {Number(s.charge || 0) > 0 ? formatMoney(s.charge) : t('مجاني', 'Free')}
+                </span>
+                {addonData?.service_types?.some((x) => x.id === s.id) && (
+                  <button
+                    type="button"
+                    onClick={() => removeAddonRecord('service_types', s.id)}
+                    className="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-[11px] font-bold cursor-pointer"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             </div>
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  // 6B. SERVICE STAFF & TABLES REPORT (تقرير موظفي الخدمة والطاولات والأجنحة)
+  if (mode === 'service-staff-report') {
+    const byStaff = {};
+    const byTable = {};
+    (invoices || []).forEach((inv) => {
+      if (inv.status === 'returned' || inv.isReturn) return;
+      const stName = inv.serviceStaffName || inv.cashierName || inv.cashier || '';
+      if (inv.serviceStaffName) {
+        if (!byStaff[stName]) byStaff[stName] = { name: stName, invoicesCount: 0, totalSales: 0, bookingsCount: 0 };
+        byStaff[stName].invoicesCount += 1;
+        byStaff[stName].totalSales += Number(inv.total || 0);
+      }
+      if (inv.tableName) {
+        if (!byTable[inv.tableName]) byTable[inv.tableName] = { name: inv.tableName, count: 0, totalSales: 0 };
+        byTable[inv.tableName].count += 1;
+        byTable[inv.tableName].totalSales += Number(inv.total || 0);
+      }
+    });
+    (addonData?.bookings || []).forEach((bk) => {
+      if (bk.id === 'bookings-module-settings' || bk.status === 'cancelled') return;
+      if (bk.correspondent) {
+        if (!byStaff[bk.correspondent]) byStaff[bk.correspondent] = { name: bk.correspondent, invoicesCount: 0, totalSales: 0, bookingsCount: 0 };
+        byStaff[bk.correspondent].bookingsCount += 1;
+      }
+      if (bk.tableName) {
+        if (!byTable[bk.tableName]) byTable[bk.tableName] = { name: bk.tableName, count: 0, totalSales: 0 };
+        byTable[bk.tableName].count += 1;
+      }
+    });
+    const staffRows = Object.values(byStaff);
+    const tableRows = Object.values(byTable);
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center justify-between">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <ConciergeBell className="w-5 h-5 text-indigo-600" />
+            {t('تقرير موظفي الخدمة والطاولات والأجنحة (الصالونات والمطاعم)', 'Service Staff & Suites Report')}
+          </h1>
+          <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer no-print">
+            <Printer className="w-4 h-4" />
+            {t('طباعة', 'Print')}
+          </button>
+        </div>
+
+        <div className="grid lg:grid-cols-2 gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 font-black text-xs text-slate-800">{t('أداء طاقم الخدمة / الأخصائيات', 'Service Staff Performance')}</div>
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 text-start">{t('طاقم الخدمة / الأخصائية', 'Staff Member')}</th>
+                  <th className="px-4 py-3 text-center">{t('المواعيد / الحجوزات', 'Bookings')}</th>
+                  <th className="px-4 py-3 text-center">{t('الفواتير', 'Invoices')}</th>
+                  <th className="px-4 py-3 text-end">{t('إجمالي المبيعات', 'Total Sales')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {staffRows.length === 0 ? (
+                  <tr><td colSpan={4} className="p-6 text-center text-slate-400 font-bold">{t('لا توجد بيانات لطاقم الخدمة بعد — فعّل موظفي الخدمة في الإعدادات أو سجّل حجوزات', 'No service staff data yet')}</td></tr>
+                ) : staffRows.map((r) => (
+                  <tr key={r.name}>
+                    <td className="px-4 py-2.5 font-extrabold text-slate-900">{r.name}</td>
+                    <td className="px-4 py-2.5 text-center font-mono font-bold text-indigo-600">{r.bookingsCount}</td>
+                    <td className="px-4 py-2.5 text-center font-mono font-bold">{r.invoicesCount}</td>
+                    <td className="px-4 py-2.5 text-end font-mono font-black text-emerald-700">{formatMoney(r.totalSales)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 font-black text-xs text-slate-800">{t('مبيعات الكراسي / الأجنحة / الطاولات', 'Tables / Chairs / Suites Report')}</div>
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 text-start">{t('الجناح / الكرسي / الطاولة', 'Table / Suite / Chair')}</th>
+                  <th className="px-4 py-3 text-center">{t('العمليات', 'Count')}</th>
+                  <th className="px-4 py-3 text-end">{t('إجمالي المبيعات', 'Total Sales')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {tableRows.length === 0 ? (
+                  <tr><td colSpan={3} className="p-6 text-center text-slate-400 font-bold">{t('لا توجد بيانات للأجنحة أو الطاولات بعد', 'No tables/suites data yet')}</td></tr>
+                ) : tableRows.map((r) => (
+                  <tr key={r.name}>
+                    <td className="px-4 py-2.5 font-extrabold text-slate-900">{r.name}</td>
+                    <td className="px-4 py-2.5 text-center font-mono font-bold">{r.count}</td>
+                    <td className="px-4 py-2.5 text-end font-mono font-black text-blue-700">{formatMoney(r.totalSales)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     );
