@@ -1997,6 +1997,287 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم حذف عقد التقسيط' : 'Installment plan deleted', 'info');
   };
 
+  // Manager-Only Reset/Wipe System for Any Shift or Branch (تصفير أي فرع أو أي شيفت من قبل المدير)
+  const sameBranchLabel = (a, b) => {
+    const na = String(a || settings?.branchName || 'الفرع الرئيسي').trim();
+    const nb = String(b || '').trim();
+    if (!nb) return false;
+    if (na === nb) return true;
+    const baseA = na.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const baseB = nb.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    return Boolean(baseA && baseB && baseA === baseB);
+  };
+
+  const resetShiftData = async (shiftId, opts = {}) => {
+    if (!isSuperAdmin && !isCompanyAdmin) {
+      denyNoPerm('تصفير الشيفتات');
+      return { ok: false };
+    }
+    const allShifts = addonDataRef.current?.pos_shifts || [];
+    const targetShift = allShifts.find((s) => s.id === shiftId);
+    if (!targetShift) return { ok: false };
+
+    const { deleteShiftRecord = true, restoreStock = true } = opts;
+    const startIso = targetShift.openedAt || `${targetShift.date}T00:00:00.000Z`;
+    const endIso = targetShift.closedAt || new Date().toISOString();
+
+    const belongsToShift = (rec) => {
+      if (rec.shiftId) return rec.shiftId === targetShift.id;
+      if (rec.createdAt && targetShift.openedAt) {
+        if (rec.createdAt < startIso || rec.createdAt > endIso) return false;
+      } else {
+        const d = String(rec.date || '').slice(0, 10);
+        if (d < startIso.slice(0, 10) || d > endIso.slice(0, 10)) return false;
+      }
+      if (targetShift.cashierUid && rec.cashierUid) return rec.cashierUid === targetShift.cashierUid;
+      if (targetShift.cashierName && rec.cashierName) {
+        return String(rec.cashierName).trim().toLowerCase() === String(targetShift.cashierName).trim().toLowerCase();
+      }
+      return false;
+    };
+
+    const shiftInvoices = invoices.filter(belongsToShift);
+    const shiftInvoiceIds = new Set(shiftInvoices.map((i) => i.id));
+    const shiftInvoiceNums = new Set(shiftInvoices.map((i) => i.invoiceNumber).filter(Boolean));
+    const shiftPurchases = purchases.filter((p) => p.shiftId === targetShift.id || belongsToShift(p));
+    const shiftExpenses = expenses.filter(belongsToShift);
+    const shiftInstallments = (installments || []).filter(
+      (p) => shiftInvoiceIds.has(p.invoiceId) || (p.invoiceNumber && shiftInvoiceNums.has(p.invoiceNumber))
+    );
+
+    // 1. Optional inventory stock restoration for active sold items in this shift
+    if (restoreStock) {
+      const qtyToRestore = {};
+      for (const inv of shiftInvoices) {
+        if (inv.status === 'returned' || inv.status === 'quotation') continue;
+        for (const line of inv.items || []) {
+          const matched =
+            products.find((p) => p.id === line.productId) ||
+            products.find((p) => line.sku && p.sku === line.sku) ||
+            products.find((p) => line.name && p.name === line.name);
+          if (matched && Number(matched.stock) < 999) {
+            qtyToRestore[matched.id] = (qtyToRestore[matched.id] || 0) + Number(line.qty || 1);
+          }
+        }
+      }
+      for (const [prodId, addQty] of Object.entries(qtyToRestore)) {
+        const prod = products.find((p) => p.id === prodId);
+        if (prod) {
+          await upsertItem('products', setProducts, {
+            ...prod,
+            stock: Math.max(0, Number(prod.stock || 0) + addQty),
+          });
+        }
+      }
+    }
+
+    // 2. Delete invoices, purchases, expenses, installments linked to this shift
+    for (const inv of shiftInvoices) {
+      await deleteItem('invoices', setInvoices, inv.id);
+    }
+    for (const pur of shiftPurchases) {
+      await deleteItem('purchases', setPurchases, pur.id);
+    }
+    for (const ex of shiftExpenses) {
+      await deleteItem('expenses', setExpenses, ex.id);
+    }
+    for (const pl of shiftInstallments) {
+      await deleteItem('installments', setInstallments, pl.id);
+    }
+
+    // 3. Clean addonData logs (pos_shifts, sell_returns, quotations)
+    const latest = addonDataRef.current || {};
+    const nextShifts = deleteShiftRecord
+      ? allShifts.filter((s) => s.id !== targetShift.id)
+      : allShifts.map((s) =>
+          s.id === targetShift.id
+            ? {
+                ...s,
+                openingCash: 0,
+                cashSales: 0,
+                cardSales: 0,
+                creditSales: 0,
+                totalSales: 0,
+                totalExpenses: 0,
+                expectedCash: 0,
+                actualCash: s.status === 'closed' ? 0 : '',
+                variance: 0,
+                invoiceCount: 0,
+                notes: '',
+                closeNote: '',
+              }
+            : s
+        );
+    const nextSellReturns = (latest.sell_returns || []).filter(
+      (r) =>
+        r.shiftId !== targetShift.id &&
+        r.returnedInShiftId !== targetShift.id &&
+        !shiftInvoiceIds.has(r.origInvoiceId)
+    );
+    const nextQuotations = (latest.quotations || []).filter((q) => q.shiftId !== targetShift.id);
+
+    const addonPatch = {
+      pos_shifts: nextShifts,
+      sell_returns: nextSellReturns,
+      quotations: nextQuotations,
+    };
+    const mergedAddon = { ...latest, ...addonPatch };
+    addonDataRef.current = mergedAddon;
+    setAddonData(mergedAddon);
+    const bizId = activeBusinessId || user?.uid;
+    if (authMode === 'firebase' && db && bizId) {
+      await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), addonPatch, { merge: true });
+    } else {
+      saveLocal('addonData', mergedAddon);
+    }
+
+    showToast(
+      lang === 'ar'
+        ? `تم تصفير الشيفت ${targetShift.shiftNo} وحذف (${shiftInvoices.length} فاتورة و${shiftExpenses.length} مصروف) بنجاح`
+        : `Shift ${targetShift.shiftNo} reset (${shiftInvoices.length} invoices cleared)`
+    );
+    return { ok: true, deletedInvoices: shiftInvoices.length, deletedExpenses: shiftExpenses.length };
+  };
+
+  const resetBranchData = async (branchName, opts = {}) => {
+    if (!isSuperAdmin && !isCompanyAdmin) {
+      denyNoPerm('تصفير الفروع');
+      return { ok: false };
+    }
+    if (!branchName) return { ok: false };
+
+    const {
+      wipeInvoices = true,
+      wipePurchases = true,
+      wipeExpenses = true,
+      wipeShifts = true,
+      wipeReturnsAndLogs = true,
+      wipeInstallments = true,
+      stockAction = 'keep', // 'keep' | 'restore' | 'zero'
+    } = opts;
+
+    const matchRecBranch = (rec) => {
+      const b = rec.branch || rec.branchName || rec.fromBranch || rec.warehouse || settings?.branchName || 'الفرع الرئيسي';
+      return sameBranchLabel(b, branchName);
+    };
+
+    const branchInvoices = wipeInvoices ? invoices.filter(matchRecBranch) : [];
+    const branchPurchases = wipePurchases ? purchases.filter(matchRecBranch) : [];
+    const branchExpenses = wipeExpenses ? expenses.filter(matchRecBranch) : [];
+    const branchInvIds = new Set(branchInvoices.map((i) => i.id));
+    const branchInvNums = new Set(branchInvoices.map((i) => i.invoiceNumber).filter(Boolean));
+    const branchInstallments = wipeInstallments
+      ? (installments || []).filter(
+          (pl) =>
+            matchRecBranch(pl) ||
+            branchInvIds.has(pl.invoiceId) ||
+            (pl.invoiceNumber && branchInvNums.has(pl.invoiceNumber))
+        )
+      : [];
+
+    // 1. Handle product stock per manager's choice
+    if (stockAction === 'restore') {
+      const stockDelta = {};
+      for (const inv of branchInvoices) {
+        if (inv.status === 'returned' || inv.status === 'quotation') continue;
+        for (const line of inv.items || []) {
+          const matched =
+            products.find((p) => p.id === line.productId) ||
+            products.find((p) => line.sku && p.sku === line.sku) ||
+            products.find((p) => line.name && p.name === line.name);
+          if (matched && Number(matched.stock) < 999) {
+            stockDelta[matched.id] = (stockDelta[matched.id] || 0) + Number(line.qty || 1);
+          }
+        }
+      }
+      for (const pur of branchPurchases) {
+        const matched = products.find((p) => p.id === pur.productId);
+        if (matched && Number(matched.stock) < 999) {
+          stockDelta[matched.id] = (stockDelta[matched.id] || 0) - Number(pur.qty || 0);
+        }
+      }
+      for (const [prodId, delta] of Object.entries(stockDelta)) {
+        if (!delta) continue;
+        const prod = products.find((p) => p.id === prodId);
+        if (prod) {
+          await upsertItem('products', setProducts, {
+            ...prod,
+            stock: Math.max(0, Number(prod.stock || 0) + delta),
+          });
+        }
+      }
+    } else if (stockAction === 'zero') {
+      for (const prod of products) {
+        const pw = prod.warehouse || prod.branch || settings?.branchName || 'الفرع الرئيسي';
+        if (sameBranchLabel(pw, branchName) && Number(prod.stock) < 999) {
+          await upsertItem('products', setProducts, { ...prod, stock: 0 });
+        }
+      }
+    }
+
+    // 2. Delete matched primary collections
+    for (const inv of branchInvoices) {
+      await deleteItem('invoices', setInvoices, inv.id);
+    }
+    for (const pur of branchPurchases) {
+      await deleteItem('purchases', setPurchases, pur.id);
+    }
+    for (const ex of branchExpenses) {
+      await deleteItem('expenses', setExpenses, ex.id);
+    }
+    for (const pl of branchInstallments) {
+      await deleteItem('installments', setInstallments, pl.id);
+    }
+
+    // 3. Clean branch addonData records
+    const latest = addonDataRef.current || {};
+    const addonPatch = {};
+    if (wipeShifts) {
+      addonPatch.pos_shifts = (latest.pos_shifts || []).filter((s) => !matchRecBranch(s));
+    }
+    if (wipeReturnsAndLogs) {
+      const branchAddonKeys = [
+        'sell_returns',
+        'purchase_returns',
+        'quotations',
+        'bookings',
+        'repair_jobs',
+        'stock_transfers',
+        'stock_adjustments',
+        'store_orders',
+      ];
+      branchAddonKeys.forEach((k) => {
+        if (Array.isArray(latest[k])) {
+          addonPatch[k] = latest[k].filter((rec) => !matchRecBranch(rec));
+        }
+      });
+    }
+
+    if (Object.keys(addonPatch).length > 0) {
+      const mergedAddon = { ...latest, ...addonPatch };
+      addonDataRef.current = mergedAddon;
+      setAddonData(mergedAddon);
+      const bizId = activeBusinessId || user?.uid;
+      if (authMode === 'firebase' && db && bizId) {
+        await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), addonPatch, { merge: true });
+      } else {
+        saveLocal('addonData', mergedAddon);
+      }
+    }
+
+    showToast(
+      lang === 'ar'
+        ? `تم تصفير فرع "${branchName}" وحذف (${branchInvoices.length} فاتورة، ${branchPurchases.length} شراء، ${branchExpenses.length} مصروف) بنجاح`
+        : `Branch "${branchName}" reset successfully`
+    );
+    return {
+      ok: true,
+      deletedInvoices: branchInvoices.length,
+      deletedPurchases: branchPurchases.length,
+      deletedExpenses: branchExpenses.length,
+    };
+  };
+
   const updateAddonData = async (moduleKey, nextValue) => {
     const cleanVal = JSON.parse(JSON.stringify(nextValue));
     const merged = { ...(addonDataRef.current || {}), [moduleKey]: cleanVal };
@@ -2814,6 +3095,8 @@ export function AppProvider({ children }) {
         updateAddonData,
         saveAddonRecord,
         removeAddonRecord,
+        resetShiftData,
+        resetBranchData,
         toggleModule,
         startModuleTrial,
         checkoutMarketplaceCart,

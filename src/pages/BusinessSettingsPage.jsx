@@ -11,6 +11,8 @@ import {
   Mail,
   MessageSquare,
   Keyboard,
+  RotateCcw,
+  AlertTriangle,
 } from 'lucide-react';
 import { CURRENCIES } from '../data/seedData';
 import { useApp } from '../context/AppContext';
@@ -103,7 +105,12 @@ const PRODUCT_TOGGLES = [
 export function BusinessSettingsPage() {
   const {
     settings,
+    addonData,
+    isSuperAdmin,
+    isCompanyAdmin,
     updateSettings,
+    resetBranchData,
+    resetShiftData,
     loadSampleData,
     isFirebaseConfigured,
     firebaseProjectId,
@@ -121,6 +128,27 @@ export function BusinessSettingsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [openLabelAcc, setOpenLabelAcc] = useState('payments');
   const [openMsgAcc, setOpenMsgAcc] = useState('email');
+  const isManagerResetAllowed = Boolean(isSuperAdmin || isCompanyAdmin);
+  const allShifts = addonData?.pos_shifts || [];
+  const allResetBranches = Array.from(
+    new Set([
+      settings?.branchName || 'الفرع الرئيسي (BL0001)',
+      ...(addonData?.branches || []).map((b) => b.name).filter(Boolean),
+    ])
+  );
+  const [selBranchReset, setSelBranchReset] = useState(settings?.branchName || 'الفرع الرئيسي (BL0001)');
+  const [branchResetOpts, setBranchResetOpts] = useState({
+    wipeInvoices: true,
+    wipePurchases: true,
+    wipeExpenses: true,
+    wipeShifts: true,
+    wipeReturnsAndLogs: true,
+    wipeInstallments: true,
+    stockAction: 'restore',
+  });
+  const [selShiftResetId, setSelShiftResetId] = useState('');
+  const [shiftResetOpts, setShiftResetOpts] = useState({ deleteShiftRecord: true, restoreStock: true });
+  const [resetBusy, setResetBusy] = useState(false);
 
   const [form, setForm] = useState({
     ...settings,
@@ -207,6 +235,9 @@ export function BusinessSettingsPage() {
     { id: 'product', label: t('الصنف', 'Product') },
     { id: 'labels', label: t('التسميات المخصصة', 'Custom Labels') },
     { id: 'messages', label: t('إعدادات الرسائل', 'Email / SMS') },
+    ...(isManagerResetAllowed
+      ? [{ id: 'reset_data', label: t('تصفير فرع / شيفت (حذف التجريبي)', 'Reset Branch / Shift') }]
+      : []),
   ];
 
   const toggleFlag = (key) =>
@@ -717,6 +748,108 @@ export function BusinessSettingsPage() {
                   </button>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 10: تصفير فرع أو شيفت (صلاحية المدير فقط) */}
+        {activeTab === 'reset_data' && isManagerResetAllowed && (
+          <div className="grid md:grid-cols-2 gap-5 text-xs">
+            <div className="rounded-2xl border-2 border-rose-200 bg-rose-50/40 p-5 space-y-3.5">
+              <div className="flex items-center gap-2 text-rose-700 font-black text-sm">
+                <AlertTriangle className="w-4 h-4" />
+                {t('تصفير فرع بالكامل (حذف التجريبي)', 'Reset Entire Branch Data')}
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('اختر الفرع:', 'Select Branch:')}</label>
+                <select value={selBranchReset} onChange={(e) => setSelBranchReset(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                  {allResetBranches.map((bn) => <option key={bn} value={bn}>{bn}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  ['wipeInvoices', t('الفواتير والمبيعات', 'Invoices')],
+                  ['wipePurchases', t('المشتريات', 'Purchases')],
+                  ['wipeExpenses', t('المصاريف', 'Expenses')],
+                  ['wipeShifts', t('كل الشيفتات', 'Shifts')],
+                  ['wipeInstallments', t('عقود التقسيط', 'Installments')],
+                  ['wipeReturnsAndLogs', t('المرتجعات والحجوزات والصيانة', 'Returns / Bookings / Repairs')],
+                ].map(([k, lbl]) => (
+                  <label key={k} className="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                    <input type="checkbox" checked={Boolean(branchResetOpts[k])} onChange={(e) => setBranchResetOpts((p) => ({ ...p, [k]: e.target.checked }))} className="accent-rose-600" />
+                    {lbl}
+                  </label>
+                ))}
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('مخزون الفرع:', 'Stock Action:')}</label>
+                <select value={branchResetOpts.stockAction} onChange={(e) => setBranchResetOpts((p) => ({ ...p, stockAction: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                  <option value="restore">{t('استعادة الكميات من العمليات المحذوفة', 'Restore stock from deleted test transactions')}</option>
+                  <option value="zero">{t('تصفير كميات أصناف هذا الفرع إلى 0', 'Zero stock in this branch to 0')}</option>
+                  <option value="keep">{t('ترك الكميات كما هي', 'Keep stock unchanged')}</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={async () => {
+                  if (!window.confirm(t(`تحذير نهائي: هل تريد تصفير بيانات الفرع "${selBranchReset}" وحذف عملياته التجريبية؟`, `Confirm resetting branch "${selBranchReset}"?`))) return;
+                  setResetBusy(true);
+                  try {
+                    await resetBranchData(selBranchReset, branchResetOpts);
+                  } finally {
+                    setResetBusy(false);
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RotateCcw className="w-4 h-4" />
+                {resetBusy ? t('جاري التصفير...', 'Resetting...') : t('تصفير بيانات الفرع الآن', 'Reset Branch Now')}
+              </button>
+            </div>
+
+            <div className="rounded-2xl border-2 border-amber-200 bg-amber-50/40 p-5 space-y-3.5">
+              <div className="flex items-center gap-2 text-amber-800 font-black text-sm">
+                <RotateCcw className="w-4 h-4" />
+                {t('تصفير / حذف شيفت محدد', 'Reset or Delete Specific Shift')}
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('اختر الشيفت:', 'Select Shift:')}</label>
+                <select value={selShiftResetId} onChange={(e) => setSelShiftResetId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                  <option value="">{t('-- اختر الشيفت --', '-- Select Shift --')}</option>
+                  {allShifts.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.shiftNo} — {s.cashierName} ({s.date}) [{s.status === 'open' ? 'مفتوح' : 'مغلق'}]
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={shiftResetOpts.restoreStock} onChange={(e) => setShiftResetOpts((p) => ({ ...p, restoreStock: e.target.checked }))} className="accent-emerald-600" />
+                {t('إرجاع كميات الأصناف للمخزون عند حذف مبيعات الشيفت', 'Restore sold quantities to inventory')}
+              </label>
+              <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={shiftResetOpts.deleteShiftRecord} onChange={(e) => setShiftResetOpts((p) => ({ ...p, deleteShiftRecord: e.target.checked }))} className="accent-rose-600" />
+                {t('حذف سجل الشيفت بالكامل (أو ألغ التحديد لتصفير أرقامه فقط)', 'Delete shift record (uncheck to zero totals only)')}
+              </label>
+              <button
+                type="button"
+                disabled={!selShiftResetId || resetBusy}
+                onClick={async () => {
+                  if (!window.confirm(t('هل أنت متأكد من تصفير هذا الشيفت وحذف عملياته التجريبية نهائياً؟', 'Permanently reset this shift?'))) return;
+                  setResetBusy(true);
+                  try {
+                    await resetShiftData(selShiftResetId, shiftResetOpts);
+                    setSelShiftResetId('');
+                  } finally {
+                    setResetBusy(false);
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="w-4 h-4" />
+                {resetBusy ? t('جاري التصفير...', 'Resetting...') : t('تصفير الشيفت المحدد', 'Reset Selected Shift')}
+              </button>
             </div>
           </div>
         )}

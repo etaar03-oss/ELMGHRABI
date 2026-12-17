@@ -12,6 +12,8 @@ import {
   CreditCard,
   Receipt,
   UserCheck,
+  Trash2,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -20,6 +22,8 @@ export function ShiftManagementPage() {
   const {
     addonData,
     saveAddonRecord,
+    resetShiftData,
+    resetBranchData,
     invoices,
     expenses,
     staffMembers,
@@ -76,6 +80,35 @@ export function ShiftManagementPage() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+
+  // Manager Reset Shift / Branch Modals (تصفير الشيفت أو الفرع من قبل المدير)
+  const [resetShiftTarget, setResetShiftTarget] = useState(null);
+  const [resetShiftOpts, setResetShiftOpts] = useState({ deleteShiftRecord: true, restoreStock: true });
+  const [showManagerResetModal, setShowManagerResetModal] = useState(false);
+  const [resetModalMode, setResetModalMode] = useState('shift');
+  const [selShiftId, setSelShiftId] = useState('');
+  const [selBranchName, setSelBranchName] = useState('');
+  const [branchResetOpts, setBranchResetOpts] = useState({
+    wipeInvoices: true,
+    wipePurchases: true,
+    wipeExpenses: true,
+    wipeShifts: true,
+    wipeReturnsAndLogs: true,
+    wipeInstallments: true,
+    stockAction: 'restore',
+  });
+  const [resetting, setResetting] = useState(false);
+
+  const resetBranchChoices = useMemo(() => {
+    const list = [settings?.branchName || 'الفرع الرئيسي (BL0001)'];
+    (addonData?.branches || []).forEach((b) => {
+      if (b?.name && !list.includes(b.name)) list.push(b.name);
+    });
+    shifts.forEach((s) => {
+      if (s?.branch && !list.includes(s.branch)) list.push(s.branch);
+    });
+    return list;
+  }, [settings?.branchName, addonData?.branches, shifts]);
 
   // Helper: compute live stats for a shift from invoices & expenses matching its date/window
   const computeShiftMetrics = (sh) => {
@@ -327,6 +360,21 @@ export function ShiftManagementPage() {
               ];
             })}
           />
+          {isManagerView && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelShiftId(shifts[0]?.id || '');
+                setSelBranchName(resetBranchChoices[0] || '');
+                setResetModalMode('shift');
+                setShowManagerResetModal(true);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {t('تصفير شيفت / فرع (حذف التجريبي)', 'Reset Shift / Branch')}
+            </button>
+          )}
           {!openShift ? (
             <button
               type="button"
@@ -487,6 +535,19 @@ export function ShiftManagementPage() {
                           <button type="button" onClick={() => printShiftReport(s)} className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer" title={t('طباعة Z-Report', 'Print Z-Report')}>
                             <Printer className="w-3.5 h-3.5" />
                           </button>
+                          {isManagerView && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetShiftOpts({ deleteShiftRecord: true, restoreStock: true });
+                                setResetShiftTarget(s);
+                              }}
+                              className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                              title={t('تصفير / حذف الشيفت التجريبي وعملياته', 'Reset / Delete Shift & Transactions')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -652,6 +713,209 @@ export function ShiftManagementPage() {
           </div>
         );
       })()}
+
+      {/* MANAGER CONFIRM RESET SINGLE SHIFT MODAL */}
+      {isManagerView && resetShiftTarget && (() => {
+        const m = computeShiftMetrics(resetShiftTarget);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-t-4 border-t-rose-600 space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <h3 className="font-black text-base text-rose-700 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4" />
+                  {t('تصفير / حذف بيانات الشيفت:', 'Reset Shift Data:')} {resetShiftTarget.shiftNo}
+                </h3>
+                <button type="button" onClick={() => setResetShiftTarget(null)} className="p-1 rounded hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-1">
+                <div className="flex justify-between"><span>{t('الموظف:', 'Cashier:')}</span><b>{resetShiftTarget.cashierName}</b></div>
+                <div className="flex justify-between"><span>{t('الفرع:', 'Branch:')}</span><b>{resetShiftTarget.branch || settings?.branchName}</b></div>
+                <div className="flex justify-between"><span>{t('التاريخ:', 'Date:')}</span><b>{resetShiftTarget.date}</b></div>
+                <div className="flex justify-between"><span>{t('عدد الفواتير المرتبطة:', 'Invoices:')}</span><b>{m.shiftInvoices.length}</b></div>
+                <div className="flex justify-between"><span>{t('إجمالي المبيعات:', 'Total Sales:')}</span><b>{formatMoney(m.totalSales)}</b></div>
+              </div>
+              <div className="space-y-2.5">
+                <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resetShiftOpts.restoreStock}
+                    onChange={(e) => setResetShiftOpts((p) => ({ ...p, restoreStock: e.target.checked }))}
+                    className="accent-emerald-600"
+                  />
+                  {t('إرجاع كميات الأصناف المباعة للمخزون قبل الحذف', 'Restore sold item quantities to inventory')}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setResetShiftOpts((p) => ({ ...p, deleteShiftRecord: true }))}
+                    className={`p-2 rounded-xl border font-bold cursor-pointer ${
+                      resetShiftOpts.deleteShiftRecord ? 'bg-rose-50 border-rose-400 text-rose-800' : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {t('حذف الشيفت بالكامل', 'Delete Shift Completely')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResetShiftOpts((p) => ({ ...p, deleteShiftRecord: false }))}
+                    className={`p-2 rounded-xl border font-bold cursor-pointer ${
+                      !resetShiftOpts.deleteShiftRecord ? 'bg-amber-50 border-amber-400 text-amber-800' : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {t('تصفير الأرقام فقط', 'Zero Metrics Only')}
+                  </button>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setResetShiftTarget(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={async () => {
+                    setResetting(true);
+                    try {
+                      await resetShiftData(resetShiftTarget.id, resetShiftOpts);
+                      setResetShiftTarget(null);
+                    } finally {
+                      setResetting(false);
+                    }
+                  }}
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {resetting ? t('جاري التصفير...', 'Resetting...') : t('تأكيد التصفير والحذف', 'Confirm Reset')}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MANAGER ADVANCED RESET SHIFT / BRANCH MODAL */}
+      {isManagerView && showManagerResetModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-t-4 border-t-rose-600 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-base text-slate-900 flex items-center gap-1.5">
+                <RotateCcw className="w-4 h-4 text-rose-600" />
+                {t('نظام تصفير الفروع والشيفتات (صلاحية المدير)', 'Manager Branch & Shift Reset Center')}
+              </h3>
+              <button type="button" onClick={() => setShowManagerResetModal(false)} className="p-1 rounded hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl font-extrabold">
+              <button
+                type="button"
+                onClick={() => setResetModalMode('shift')}
+                className={`py-2 rounded-lg cursor-pointer ${resetModalMode === 'shift' ? 'bg-white text-rose-700 shadow-2xs' : 'text-slate-600'}`}
+              >
+                {t('تصفير شيفت محدد', 'Reset Specific Shift')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setResetModalMode('branch')}
+                className={`py-2 rounded-lg cursor-pointer ${resetModalMode === 'branch' ? 'bg-white text-rose-700 shadow-2xs' : 'text-slate-600'}`}
+              >
+                {t('تصفير فرع بالكامل', 'Reset Entire Branch')}
+              </button>
+            </div>
+
+            {resetModalMode === 'shift' ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{t('اختر الشيفت المراد تصفييره / حذفه:', 'Select Shift to Reset:')}</label>
+                  <select value={selShiftId} onChange={(e) => setSelShiftId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                    <option value="">{t('-- اختر الشيفت --', '-- Select Shift --')}</option>
+                    {shifts.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.shiftNo} — {s.cashierName} ({s.date}) [{s.status === 'open' ? 'مفتوح' : 'مغلق'}]
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={resetShiftOpts.restoreStock} onChange={(e) => setResetShiftOpts((p) => ({ ...p, restoreStock: e.target.checked }))} className="accent-emerald-600" />
+                  {t('إرجاع كميات الأصناف للمخزون عند حذف مبيعات الشيفت', 'Restore sold quantities to inventory')}
+                </label>
+                <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={resetShiftOpts.deleteShiftRecord} onChange={(e) => setResetShiftOpts((p) => ({ ...p, deleteShiftRecord: e.target.checked }))} className="accent-rose-600" />
+                  {t('حذف سجل الشيفت نفسه مع عملياته', 'Delete the shift record along with its transactions')}
+                </label>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setShowManagerResetModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+                  <button
+                    type="button"
+                    disabled={!selShiftId || resetting}
+                    onClick={async () => {
+                      if (!window.confirm(t('هل أنت متأكد من تصفير وحذف بيانات هذا الشيفت نهائياً؟', 'Permanently reset this shift?'))) return;
+                      setResetting(true);
+                      try {
+                        await resetShiftData(selShiftId, resetShiftOpts);
+                        setShowManagerResetModal(false);
+                      } finally {
+                        setResetting(false);
+                      }
+                    }}
+                    className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    {resetting ? t('جاري التصفير...', 'Resetting...') : t('تصفير الشيفت الآن', 'Reset Shift Now')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{t('اختر الفرع المراد تصفير بياناته التجريبية:', 'Select Branch to Reset:')}</label>
+                  <select value={selBranchName} onChange={(e) => setSelBranchName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                    {resetBranchChoices.map((bn) => <option key={bn} value={bn}>{bn}</option>)}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                  {[
+                    ['wipeInvoices', t('فواتير المبيعات', 'Invoices')],
+                    ['wipePurchases', t('المشتريات', 'Purchases')],
+                    ['wipeExpenses', t('المصاريف', 'Expenses')],
+                    ['wipeShifts', t('كل شيفتات الفرع', 'Branch Shifts')],
+                    ['wipeInstallments', t('عقود التقسيط', 'Installments')],
+                    ['wipeReturnsAndLogs', t('المرتجعات والحجوزات والصيانة', 'Returns / Bookings / Repairs')],
+                  ].map(([k, lbl]) => (
+                    <label key={k} className="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={Boolean(branchResetOpts[k])} onChange={(e) => setBranchResetOpts((p) => ({ ...p, [k]: e.target.checked }))} className="accent-rose-600" />
+                      {lbl}
+                    </label>
+                  ))}
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{t('أرصدة كميات مخزون الفرع:', 'Branch Stock Quantities:')}</label>
+                  <select value={branchResetOpts.stockAction} onChange={(e) => setBranchResetOpts((p) => ({ ...p, stockAction: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                    <option value="restore">{t('استعادة الكميات من العمليات التجريبية المحذوفة', 'Restore stock from deleted test invoices/purchases')}</option>
+                    <option value="zero">{t('تصفير كميات أصناف هذا الفرع إلى 0', 'Zero all product stock in this branch (0)')}</option>
+                    <option value="keep">{t('الإبقاء على الكميات الحالية كما هي', 'Keep current stock unchanged')}</option>
+                  </select>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setShowManagerResetModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+                  <button
+                    type="button"
+                    disabled={!selBranchName || resetting}
+                    onClick={async () => {
+                      if (!window.confirm(t(`تحذير: سيتم حذف العمليات التجريبية المحددة للفرع "${selBranchName}" نهائياً! هل تريد المتابعة؟`, `Permanently reset branch "${selBranchName}"?`))) return;
+                      setResetting(true);
+                      try {
+                        await resetBranchData(selBranchName, branchResetOpts);
+                        setShowManagerResetModal(false);
+                      } finally {
+                        setResetting(false);
+                      }
+                    }}
+                    className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    {resetting ? t('جاري التصفير...', 'Resetting...') : t('تصفير الفرع بالكامل', 'Reset Branch Now')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

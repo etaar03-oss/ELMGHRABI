@@ -17,6 +17,7 @@ import {
   Users,
   Package,
   ArrowRightLeft,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -42,7 +43,9 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
     settings,
     plans,
     isSuperAdmin,
+    isCompanyAdmin,
     hasPermission,
+    resetBranchData,
     invoices,
     purchases,
     expenses,
@@ -135,6 +138,18 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
   const [bExtraOpen, setBExtraOpen] = useState(false);
   const [bPayOpen, setBPayOpen] = useState(false);
   const [branchSettingsObj, setBranchSettingsObj] = useState(null);
+  const isManagerResetAllowed = Boolean(isSuperAdmin || isCompanyAdmin);
+  const [resetBranchTarget, setResetBranchTarget] = useState(null);
+  const [branchResetOpts, setBranchResetOpts] = useState({
+    wipeInvoices: true,
+    wipePurchases: true,
+    wipeExpenses: true,
+    wipeShifts: true,
+    wipeReturnsAndLogs: true,
+    wipeInstallments: true,
+    stockAction: 'restore',
+  });
+  const [branchResetting, setBranchResetting] = useState(false);
 
   const EMPTY_BRANCH = {
     name: '',
@@ -672,6 +687,16 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                               )}
                             </>
                           )}
+                          {isManagerResetAllowed && (
+                            <button
+                              type="button"
+                              onClick={() => setResetBranchTarget(b)}
+                              className="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              title={t('تصفير بيانات هذا الفرع وحذف العمليات التجريبية', 'Reset Branch Demo Data')}
+                            >
+                              <RotateCcw className="w-3 h-3" />{t('تصفير', 'Reset')}
+                            </button>
+                          )}
                         </div>
                       </td>
                       <td className="px-3 py-2.5 font-extrabold text-slate-900">{b.name}</td>
@@ -1043,6 +1068,67 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                   <button type="submit" className="px-6 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">{t('حفظ', 'Save')}</button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* MANAGER BRANCH DATA RESET MODAL */}
+        {isManagerResetAllowed && resetBranchTarget && (
+          <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+            <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-t-4 border-t-rose-600 space-y-4 text-xs">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-2.5">
+                <h3 className="font-black text-base text-rose-700 flex items-center gap-1.5">
+                  <RotateCcw className="w-4 h-4" />
+                  {t('تصفير بيانات الفرع:', 'Reset Branch Data:')} {resetBranchTarget.name}
+                </h3>
+                <button type="button" onClick={() => setResetBranchTarget(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+              <p className="text-[11px] text-slate-600 font-bold">
+                {t('حدد السجلات التجريبية التي تريد حذفها وتصفيرها من هذا الفرع نهائياً:', 'Select what test/demo data to clear for this branch:')}
+              </p>
+              <div className="grid grid-cols-2 gap-2 p-3 rounded-2xl bg-rose-50/50 border border-rose-200">
+                {[
+                  ['wipeInvoices', t('كل الفواتير والمبيعات', 'Invoices & Sales')],
+                  ['wipePurchases', t('كل المشتريات', 'Purchases')],
+                  ['wipeExpenses', t('كل المصاريف', 'Expenses')],
+                  ['wipeShifts', t('كل الشيفتات', 'Shifts')],
+                  ['wipeInstallments', t('عقود التقسيط', 'Installments')],
+                  ['wipeReturnsAndLogs', t('المرتجعات والحجوزات والصيانة', 'Returns / Bookings / Repairs')],
+                ].map(([k, lbl]) => (
+                  <label key={k} className="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                    <input type="checkbox" checked={Boolean(branchResetOpts[k])} onChange={(e) => setBranchResetOpts((p) => ({ ...p, [k]: e.target.checked }))} className="accent-rose-600" />
+                    {lbl}
+                  </label>
+                ))}
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('أرصدة كميات المخزون في هذا الفرع:', 'Stock Quantities Handling:')}</label>
+                <select value={branchResetOpts.stockAction} onChange={(e) => setBranchResetOpts((p) => ({ ...p, stockAction: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                  <option value="restore">{t('استعادة الكميات من العمليات التجريبية المحذوفة', 'Restore stock from deleted test transactions')}</option>
+                  <option value="zero">{t('تصفير كميات أصناف هذا الفرع إلى 0', 'Zero all stock in this branch to 0')}</option>
+                  <option value="keep">{t('ترك الكميات الحالية كما هي', 'Keep stock unchanged')}</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setResetBranchTarget(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+                <button
+                  type="button"
+                  disabled={branchResetting}
+                  onClick={async () => {
+                    if (!window.confirm(t(`هل أنت متأكد تماماً من تصفير بيانات الفرع "${resetBranchTarget.name}"؟ لا يمكن التراجع بعد الحذف!`, `Confirm resetting branch "${resetBranchTarget.name}"?`))) return;
+                    setBranchResetting(true);
+                    try {
+                      await resetBranchData(resetBranchTarget.name, branchResetOpts);
+                      setResetBranchTarget(null);
+                    } finally {
+                      setBranchResetting(false);
+                    }
+                  }}
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {branchResetting ? t('جاري التصفير...', 'Resetting...') : t('تأكيد تصفير الفرع', 'Confirm Branch Reset')}
+                </button>
+              </div>
             </div>
           </div>
         )}
