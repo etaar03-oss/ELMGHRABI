@@ -14,6 +14,9 @@ import {
   CheckCircle2,
   Search,
   Info,
+  Users,
+  Package,
+  ArrowRightLeft,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -33,6 +36,9 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
     addonData,
     saveAddonRecord,
     removeAddonRecord,
+    saveProduct,
+    createStaffAccount,
+    staffMembers,
     settings,
     plans,
     isSuperAdmin,
@@ -48,19 +54,20 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
     t,
   } = useApp();
 
-  // Check Super Admin Plan + Per-Account Individual Module Permissions
+  // Check Super Admin Plan + Per-Account Individual Module Permissions & Custom Branch Quota
   const activePlanObj = plans.find((p) => p.id === settings.subscription?.planId);
   const effectiveAllowedModules =
     settings.subscription?.allowedModules ?? activePlanObj?.allowedModules;
+  const maxBranches = Number(settings.subscription?.maxBranches ?? activePlanObj?.maxBranches ?? 1);
   const isModuleAllowed = (modId) => {
     if (isSuperAdmin) return true;
+    if (modId === 'multi_branches' && maxBranches > 1) return true;
     if (!effectiveAllowedModules) return true;
     return effectiveAllowedModules.includes(modId);
   };
 
-  const branchesAllowed = isModuleAllowed('multi_branches');
+  const branchesAllowed = isModuleAllowed('multi_branches') || maxBranches >= 1;
   const printersAllowed = isModuleAllowed('multi_printers');
-  const maxBranches = Number(settings.subscription?.maxBranches || activePlanObj?.maxBranches || 1);
 
   const canCreateBranch = isSuperAdmin || hasPermission('branches.create') || hasPermission('settings.access');
   const canEditBranch = isSuperAdmin || hasPermission('branches.update') || hasPermission('settings.access');
@@ -106,9 +113,11 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
   }, [addonData.branches, settings]);
 
   // =========================================================================
-  // BRANCHES STATES
+  // BRANCHES STATES & DISTRIBUTION
   // =========================================================================
+  const [bTab, setBTab] = useState('list'); // 'list' | 'distribution'
   const [bSearch, setBSearch] = useState('');
+  const [distSearch, setDistSearch] = useState('');
   const [bModal, setBModal] = useState(false);
   const [bLimitModal, setBLimitModal] = useState(false);
   const [editingBranchId, setEditingBranchId] = useState(null);
@@ -352,115 +361,399 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
       showToast(editingBranchId ? t('تم تحديث بيانات الفرع بنجاح', 'Branch updated') : t('تم إضافة الفرع الجديد بنجاح', 'Branch added'));
     };
 
+    const priceGroups = addonData.price_groups || [];
+    const invoiceSchemes = addonData.invoice_schemes || [];
+    const branchStaffMap = useMemo(() => {
+      const m = {};
+      (addonData.branch_staff_map || []).forEach((r) => {
+        if (r.staffId) m[r.staffId] = r.branchName;
+      });
+      return m;
+    }, [addonData.branch_staff_map]);
+
+    const handleAssignStaffBranch = async (st, branchName) => {
+      await saveAddonRecord('branch_staff_map', {
+        id: `bsmap-${st.id}`,
+        staffId: st.id,
+        staffName: st.name || st.email,
+        branchName,
+      });
+      if (createStaffAccount) {
+        await createStaffAccount({ ...st, branch: branchName }).catch(() => {});
+      }
+      showToast(t(`تم تعيين الموظف "${st.name || st.email}" على فرع "${branchName}"`, 'Staff assigned to branch'));
+    };
+
+    const usedCount = savedBranches.length;
+    const quotaPct = isSuperAdmin ? 100 : Math.min(100, Math.round((usedCount / Math.max(1, maxBranches)) * 100));
+
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
               <Building2 className="w-5 h-5 text-emerald-600" />
-              {t('فروع (مخازن)', 'Business Locations')}
+              {t('فروع (مخازن) وتوزيعها', 'Business Locations & Distribution')}
             </h1>
-            <p className="text-xs text-slate-500">
-              {t(
-                `إدارة فروع المشروع الخاص بك — المستخدم: ${savedBranches.length} من أصل ${isSuperAdmin ? 'غير محدود' : maxBranches} فرع`,
-                `Manage business branches — ${savedBranches.length} / ${isSuperAdmin ? '∞' : maxBranches}`
+            <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
+              <span className="text-slate-500">
+                {t('الفروع المستخدمة:', 'Branches Used:')}
+              </span>
+              <span className={`px-2.5 py-0.5 rounded-full font-black ${!isSuperAdmin && usedCount >= maxBranches ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}`}>
+                {usedCount} / {isSuperAdmin ? 'غير محدود' : `${maxBranches} فروع مسموحة لهذا النشاط`}
+              </span>
+              {!isSuperAdmin && (
+                <div className="w-24 h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div className={`h-full rounded-full ${usedCount >= maxBranches ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${quotaPct}%` }} />
+                </div>
               )}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 no-print">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-              <input value={bSearch} onChange={(e) => setBSearch(e.target.value)} placeholder={t('بحث باسم الفرع...', 'Search branch...')} className="ps-8 pe-3 py-2 rounded-xl border border-slate-200 bg-white text-xs w-48 outline-none" />
             </div>
-            <ExcelToolbar
-              fileName="الفروع-والمخازن"
-              sheetName="الفروع"
-              headers={['معرف الموقع', 'الإسم', 'العنوان', 'الحي', 'الرمز البريدي', 'المدينة', 'الدولة', 'مجموعة السعر', 'تنسيق POS', 'تخطيط البيع']}
-              rows={filteredBranches.map((b) => [b.locationId || b.id, b.name, b.landmark || '', b.city || '', b.zipCode || '', b.state || '', b.country || '', b.priceGroup || '', b.invoiceLayoutPos || '', b.invoiceLayoutSale || ''])}
-            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 no-print">
+            {/* View Tabs: القائمة | توزيع الفروع */}
+            <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 shadow-2xs text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={() => setBTab('list')}
+                className={`px-3.5 py-1.5 rounded-lg cursor-pointer transition ${bTab === 'list' ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+              >
+                {t('قائمة الفروع', 'Branches List')} ({savedBranches.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setBTab('distribution')}
+                className={`px-3.5 py-1.5 rounded-lg cursor-pointer transition ${bTab === 'distribution' ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+              >
+                {t('توزيع الفروع (الموظفين / الأصناف / الطابعات)', 'Branch Distribution')}
+              </button>
+            </div>
+
             {canCreateBranch && (
               <button onClick={handleOpenAddBranch} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer shadow-sm">
                 <Plus className="w-4 h-4" />
-                {t('إضافة', 'Add')}
+                {t('إضافة فرع', 'Add Branch')}
               </button>
             )}
           </div>
         </div>
 
-        {/* Exact 12-Column Branches Table */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-              <tr>
-                <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
-                <th className="px-3 py-3 text-start">{t('الإسم', 'Name')}</th>
-                <th className="px-3 py-3 text-center">{t('معرف الموقع', 'Location ID')}</th>
-                <th className="px-3 py-3 text-start">{t('العنوان', 'Landmark')}</th>
-                <th className="px-3 py-3 text-start">{t('الحي', 'City')}</th>
-                <th className="px-3 py-3 text-center">{t('الرمز البريدي', 'Zip')}</th>
-                <th className="px-3 py-3 text-start">{t('المدينة', 'State')}</th>
-                <th className="px-3 py-3 text-start">{t('الدولة', 'Country')}</th>
-                <th className="px-3 py-3 text-start">{t('مجموعة السعر', 'Price Group')}</th>
-                <th className="px-3 py-3 text-start">{t('تنسيق POS', 'POS Layout')}</th>
-                <th className="px-3 py-3 text-start">{t('تخطيط البيع', 'Sale Layout')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredBranches.map((b) => (
-                <tr key={b.id} className={`hover:bg-slate-50/70 ${b.active === false ? 'opacity-50' : ''}`}>
-                  <td className="px-3 py-2.5 text-center no-print">
-                    <div className="inline-flex items-center gap-1">
-                      {canEditBranch && (
-                        <>
-                          <button
-                            onClick={() => {
-                              setEditingBranchId(b.id);
-                              setBForm({ ...EMPTY_BRANCH, ...b });
-                              setBModal(true);
-                            }}
-                            className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Edit3 className="w-3 h-3" />{t('تعديل', 'Edit')}
-                          </button>
-                          <button
-                            onClick={() => setBranchSettingsObj({ ...b })}
-                            className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Settings className="w-3 h-3" />{t('إعدادات', 'Settings')}
-                          </button>
-                          {!b.isPrimary && (
-                            <button
-                              onClick={async () => {
-                                await saveAddonRecord('branches', { ...b, active: b.active === false });
-                                showToast(b.active === false ? t('تم تنشيط الفرع', 'Branch activated') : t('تم إلغاء تنشيط الفرع', 'Branch deactivated'));
-                              }}
-                              className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                                b.active === false ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-                              }`}
-                            >
-                              <Power className="w-3 h-3" />
-                              {b.active === false ? t('تنشيط', 'Activate') : t('إلغاء تنشيط', 'Deactivate')}
-                            </button>
+        {/* SUB-TAB 1: EXACT 12-COLUMN CASH CLOUD BRANCHES TABLE */}
+        {bTab === 'list' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 no-print">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                <input value={bSearch} onChange={(e) => setBSearch(e.target.value)} placeholder={t('بحث باسم الفرع...', 'Search branch...')} className="ps-8 pe-3 py-2 rounded-xl border border-slate-200 bg-white text-xs w-56 outline-none" />
+              </div>
+              <ExcelToolbar
+                compact
+                fileName="الفروع-والمخازن"
+                sheetName="الفروع"
+                headers={['معرف الموقع', 'الإسم', 'العنوان', 'الحي', 'الرمز البريدي', 'المدينة', 'الدولة', 'مجموعة السعر', 'تصميم الفاتورة', 'تنسيق POS', 'تخطيط البيع']}
+                rows={filteredBranches.map((b) => [b.locationId || b.id, b.name, b.landmark || '', b.city || '', b.zipCode || '', b.state || '', b.country || '', b.priceGroup || '', b.invoiceSchemePos || '', b.invoiceLayoutPos || '', b.invoiceLayoutSale || ''])}
+                templateHeaders={['الإسم', 'الحي', 'الرمز البريدي', 'المدينة', 'الدولة', 'العنوان']}
+                templateSampleRow={['فرع المعادي', 'المعادي', '11431', 'القاهرة', 'مصر', 'شارع 9']}
+                onImportRows={async (parsed) => {
+                  let count = 0;
+                  for (const row of parsed) {
+                    if (!isSuperAdmin && savedBranches.length + count >= maxBranches) break;
+                    const nm = String(row['الإسم'] || row['الاسم'] || row._cols?.[0] || '').trim();
+                    if (!nm) continue;
+                    const code = `BL${String(savedBranches.length + count + 1).padStart(4, '0')}`;
+                    await saveAddonRecord('branches', {
+                      ...EMPTY_BRANCH,
+                      id: code,
+                      locationId: code,
+                      name: nm,
+                      city: String(row['الحي'] || row._cols?.[1] || 'الحي'),
+                      zipCode: String(row['الرمز البريدي'] || row._cols?.[2] || '11511'),
+                      state: String(row['المدينة'] || row._cols?.[3] || 'القاهرة'),
+                      country: String(row['الدولة'] || row._cols?.[4] || 'مصر'),
+                      landmark: String(row['العنوان'] || row._cols?.[5] || ''),
+                    });
+                    count++;
+                  }
+                  return count;
+                }}
+              />
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
+                    <th className="px-3 py-3 text-start">{t('الإسم', 'Name')}</th>
+                    <th className="px-3 py-3 text-center">{t('معرف الموقع', 'Location ID')}</th>
+                    <th className="px-3 py-3 text-start">{t('العنوان', 'Landmark')}</th>
+                    <th className="px-3 py-3 text-start">{t('الحي', 'City')}</th>
+                    <th className="px-3 py-3 text-center">{t('الرمز البريدي', 'Zip')}</th>
+                    <th className="px-3 py-3 text-start">{t('المدينة', 'State')}</th>
+                    <th className="px-3 py-3 text-start">{t('الدولة', 'Country')}</th>
+                    <th className="px-3 py-3 text-start">{t('مجموعة السعر', 'Price Group')}</th>
+                    <th className="px-3 py-3 text-start">{t('تصميم الفاتورة', 'Invoice Scheme')}</th>
+                    <th className="px-3 py-3 text-start">{t('تنسيق POS', 'POS Layout')}</th>
+                    <th className="px-3 py-3 text-start">{t('تخطيط البيع', 'Sale Layout')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredBranches.map((b) => (
+                    <tr key={b.id} className={`hover:bg-slate-50/70 ${b.active === false ? 'opacity-50' : ''}`}>
+                      <td className="px-3 py-2.5 text-center no-print">
+                        <div className="inline-flex items-center gap-1">
+                          {canEditBranch && (
+                            <>
+                              <button
+                                onClick={() => {
+                                  setEditingBranchId(b.id);
+                                  setBForm({ ...EMPTY_BRANCH, ...b });
+                                  setBModal(true);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Edit3 className="w-3 h-3" />{t('تعديل', 'Edit')}
+                              </button>
+                              <button
+                                onClick={() => setBranchSettingsObj({ ...b })}
+                                className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Settings className="w-3 h-3" />{t('إعدادات', 'Settings')}
+                              </button>
+                              {!b.isPrimary && (
+                                <button
+                                  onClick={async () => {
+                                    await saveAddonRecord('branches', { ...b, active: b.active === false });
+                                    showToast(b.active === false ? t('تم تنشيط الفرع', 'Branch activated') : t('تم إلغاء تنشيط الفرع', 'Branch deactivated'));
+                                  }}
+                                  className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                                    b.active === false ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                                  }`}
+                                >
+                                  <Power className="w-3 h-3" />
+                                  {b.active === false ? t('تنشيط', 'Activate') : t('إلغاء تنشيط', 'Deactivate')}
+                                </button>
+                              )}
+                            </>
                           )}
-                        </>
-                      )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 font-extrabold text-slate-900">{b.name}</td>
+                      <td className="px-3 py-2.5 text-center font-mono font-bold text-blue-600">{b.locationId || b.id}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{b.landmark || '—'}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{b.city || '—'}</td>
+                      <td className="px-3 py-2.5 text-center font-mono text-slate-500">{b.zipCode || '—'}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{b.state || '—'}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{b.country || '—'}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{b.priceGroup || 'سعر البيع الافتراضي'}</td>
+                      <td className="px-3 py-2.5 text-slate-700 font-bold">{b.invoiceSchemePos || 'الافتراضي'}</td>
+                      <td className="px-3 py-2.5 font-bold text-emerald-700">{b.invoiceLayoutPos || 'الافتراضي'}</td>
+                      <td className="px-3 py-2.5 font-bold text-blue-700">{b.invoiceLayoutSale || 'الافتراضي'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* SUB-TAB 2: BRANCH DISTRIBUTION (الموظفين / الأصناف / الطابعات ومجموعات الأسعار) */}
+        {bTab === 'distribution' && (
+          <div className="space-y-5 text-xs">
+            {/* Branch Summary Distribution Cards */}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {savedBranches.map((br) => {
+                const brProducts = products.filter((p) => (p.warehouse || settings.branchName) === br.name);
+                const brStockQty = brProducts.reduce((s, p) => s + Number(p.stock || 0), 0);
+                const brStaff = (staffMembers || []).filter(
+                  (st) => (branchStaffMap[st.id] || st.branch || savedBranches[0]?.name) === br.name
+                );
+                const assignedPrinter = savedPrinters.find((pr) => pr.id === br.printerId);
+                return (
+                  <div key={br.id} className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                      <div>
+                        <span className="font-mono text-[10px] font-black text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
+                          {br.locationId || br.id}
+                        </span>
+                        <h3 className="font-black text-sm text-slate-900 mt-1">{br.name}</h3>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${br.active === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                        {br.active === false ? 'معطل' : 'نشط'}
+                      </span>
                     </div>
-                  </td>
-                  <td className="px-3 py-2.5 font-extrabold text-slate-900">{b.name}</td>
-                  <td className="px-3 py-2.5 text-center font-mono font-bold text-blue-600">{b.locationId || b.id}</td>
-                  <td className="px-3 py-2.5 text-slate-600">{b.landmark || '—'}</td>
-                  <td className="px-3 py-2.5 text-slate-600">{b.city || '—'}</td>
-                  <td className="px-3 py-2.5 text-center font-mono text-slate-500">{b.zipCode || '—'}</td>
-                  <td className="px-3 py-2.5 text-slate-600">{b.state || '—'}</td>
-                  <td className="px-3 py-2.5 text-slate-600">{b.country || '—'}</td>
-                  <td className="px-3 py-2.5 text-slate-600">{b.priceGroup || 'سعر البيع الافتراضي'}</td>
-                  <td className="px-3 py-2.5 font-bold text-emerald-700">{b.invoiceLayoutPos || 'الافتراضي'}</td>
-                  <td className="px-3 py-2.5 font-bold text-blue-700">{b.invoiceLayoutSale || 'الافتراضي'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-xl bg-slate-50 p-2.5 text-center">
+                        <div className="font-black text-base text-slate-900">{brProducts.length}</div>
+                        <div className="text-[10px] text-slate-500">أصناف ({brStockQty} قطعة)</div>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-2.5 text-center">
+                        <div className="font-black text-base text-blue-700">{brStaff.length}</div>
+                        <div className="text-[10px] text-slate-500">موظفين مخصصين</div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">مجموعة السعر للفرع:</label>
+                        <select
+                          value={br.priceGroup || 'سعر البيع الافتراضي'}
+                          onChange={async (e) => {
+                            await saveAddonRecord('branches', { ...br, priceGroup: e.target.value });
+                            showToast(`تم تحديث مجموعة السعر لفرع ${br.name}`);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-bold"
+                        >
+                          <option value="سعر البيع الافتراضي">سعر البيع الافتراضي</option>
+                          {priceGroups.map((pg) => <option key={pg.id} value={pg.name}>{pg.name}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">طابعة الإيصالات المخصصة:</label>
+                        <select
+                          value={br.printerId || ''}
+                          onChange={async (e) => {
+                            await saveAddonRecord('branches', {
+                              ...br,
+                              printerId: e.target.value,
+                              printerType: e.target.value ? 'استخدام طابعة الإيصالات المكونة' : 'الطباعة القائمة على المتصفح',
+                            });
+                            showToast(`تم ربط الطابعة بفرع ${br.name}`);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-bold"
+                        >
+                          <option value="">طباعة المتصفح الافتراضية</option>
+                          {savedPrinters.map((pr) => <option key={pr.id} value={pr.id}>{pr.name} ({pr.paperWidth || '80mm'})</option>)}
+                        </select>
+                        {assignedPrinter && (
+                          <div className="text-[10px] text-emerald-700 font-bold mt-0.5">✓ الطابعة: {assignedPrinter.name}</div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Staff-to-Branch Assignment Table */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-black text-sm text-slate-900 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-blue-600" />
+                  {t('توزيع الموظفين والحسابات على الفروع', 'Assign Staff to Branches')}
+                </h2>
+              </div>
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2.5 text-start">الموظف</th>
+                      <th className="px-3 py-2.5 text-start">الصلاحية / الدور</th>
+                      <th className="px-3 py-2.5 text-start">الفرع المخصص للعمل</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(staffMembers || []).length === 0 ? (
+                      <tr><td colSpan={3} className="p-6 text-center text-slate-400 font-bold">لا يوجد موظفون مضافون بعد — أضف الموظفين من قسم المستخدمين لتوزيعهم على الفروع</td></tr>
+                    ) : (
+                      (staffMembers || []).map((st) => {
+                        const currBr = branchStaffMap[st.id] || st.branch || savedBranches[0]?.name || '';
+                        return (
+                          <tr key={st.id} className="hover:bg-slate-50">
+                            <td className="px-3 py-2.5 font-extrabold text-slate-900">{st.name || st.email}</td>
+                            <td className="px-3 py-2.5 font-bold text-slate-500">{st.role || 'كاشير / موظف'}</td>
+                            <td className="px-3 py-2.5">
+                              <select
+                                value={currBr}
+                                onChange={(e) => handleAssignStaffBranch(st, e.target.value)}
+                                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-bold text-blue-700"
+                              >
+                                {savedBranches.map((br) => (
+                                  <option key={br.id} value={br.name}>{br.name} ({br.locationId || br.id})</option>
+                                ))}
+                              </select>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Product Stock Distribution Across Branches */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-black text-sm text-slate-900 flex items-center gap-2">
+                    <Package className="w-4 h-4 text-emerald-600" />
+                    {t('توزيع الأصناف والمخزون على الفروع', 'Distribute Products Across Branches')}
+                  </h2>
+                  <p className="text-[11px] text-slate-400">حدّد الفرع / المخزن الأساسي لكل صنف أو انقل كميات محددة بين الفروع.</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={distSearch}
+                    onChange={(e) => setDistSearch(e.target.value)}
+                    placeholder="بحث باسم الصنف أو SKU..."
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs outline-none"
+                  />
+                  {onSelectTab && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectTab('stock-transfers')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer"
+                    >
+                      <ArrowRightLeft className="w-3.5 h-3.5" />
+                      نقل مخزني بين الفروع
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-80 overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0">
+                    <tr>
+                      <th className="px-3 py-2.5 text-start">الصنف</th>
+                      <th className="px-3 py-2.5 text-center">SKU</th>
+                      <th className="px-3 py-2.5 text-center">الرصيد الحالي</th>
+                      <th className="px-3 py-2.5 text-start">الفرع / المخزن الموزع عليه</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {products
+                      .filter((p) => !distSearch.trim() || p.name.toLowerCase().includes(distSearch.toLowerCase()) || String(p.sku || '').toLowerCase().includes(distSearch.toLowerCase()))
+                      .slice(0, 40)
+                      .map((prod) => (
+                        <tr key={prod.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2 font-extrabold text-slate-900">{prod.name}</td>
+                          <td className="px-3 py-2 text-center font-mono text-slate-500">{prod.sku || '—'}</td>
+                          <td className="px-3 py-2 text-center font-black text-emerald-700">{prod.stock}</td>
+                          <td className="px-3 py-2">
+                            <select
+                              value={prod.warehouse || savedBranches[0]?.name || ''}
+                              onChange={async (e) => {
+                                await saveProduct({ ...prod, warehouse: e.target.value });
+                                showToast(`تم توزيع "${prod.name}" على فرع "${e.target.value}"`);
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-bold"
+                            >
+                              {savedBranches.map((br) => (
+                                <option key={br.id} value={br.name}>{br.name}</option>
+                              ))}
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Exact Cash Cloud Branch Limit Modal */}
         {bLimitModal && (
@@ -534,6 +827,14 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                       <input placeholder={t('رقم موبايل بديل', 'Alternate Number')} value={bForm.altMobile} onChange={(e) => setBForm({ ...bForm, altMobile: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-mono" />
                       <input type="email" placeholder={t('الايميل', 'Email')} value={bForm.email} onChange={(e) => setBForm({ ...bForm, email: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
                       <input placeholder={t('موقع الكتروني', 'Website')} value={bForm.website} onChange={(e) => setBForm({ ...bForm, website: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
+                      <select value={bForm.priceGroup || 'سعر البيع الافتراضي'} onChange={(e) => setBForm({ ...bForm, priceGroup: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                        <option value="سعر البيع الافتراضي">مجموعة السعر: الافتراضي</option>
+                        {priceGroups.map((pg) => <option key={pg.id} value={pg.name}>مجموعة السعر: {pg.name}</option>)}
+                      </select>
+                      <select value={bForm.invoiceSchemePos || 'الافتراضي'} onChange={(e) => setBForm({ ...bForm, invoiceSchemePos: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                        <option value="الافتراضي">تصميم الفاتورة: الافتراضي</option>
+                        {invoiceSchemes.map((sc) => <option key={sc.id} value={sc.name}>تصميم الفاتورة: {sc.name}</option>)}
+                      </select>
                       <select value={bForm.invoiceLayoutPos} onChange={(e) => setBForm({ ...bForm, invoiceLayoutPos: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
                         <option value="Slim Thermal 80mm">تنسيق POS: Slim Thermal 80mm</option>
                         <option value="Thermal 58mm">تنسيق POS: Thermal 58mm</option>
