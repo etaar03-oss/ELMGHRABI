@@ -15,6 +15,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { buildCleanDownloadUrl } from '../utils/cleanRoutes';
 
 export const DEFAULT_QUICK_LINKS = {
   appleStoreUrl: '',
@@ -58,7 +59,9 @@ export function QuickLinksStrip({ onSelectTab }) {
   const { quickLinksConfig, tutorialVideos, showToast, t } = useApp();
   const cfg = sanitizeQuickLinks(quickLinksConfig);
 
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [deferredPrompt, setDeferredPrompt] = useState(() =>
+    typeof window !== 'undefined' ? window.__elmghrabiPwaPrompt || null : null
+  );
   const [platformModal, setPlatformModal] = useState(null); // 'apple' | 'android' | 'windows' | 'mac' | null
   const [tutorialsModalOpen, setTutorialsModalOpen] = useState(false);
   const [copiedAppUrl, setCopiedAppUrl] = useState(false);
@@ -66,21 +69,32 @@ export function QuickLinksStrip({ onSelectTab }) {
   useEffect(() => {
     const onBeforeInstall = (e) => {
       e.preventDefault();
+      window.__elmghrabiPwaPrompt = e;
       setDeferredPrompt(e);
     };
+    const onReady = () => setDeferredPrompt(window.__elmghrabiPwaPrompt || null);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('elmghrabi-pwa-ready', onReady);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('elmghrabi-pwa-ready', onReady);
+    };
   }, []);
 
   const liveAppUrl = getLiveAppOriginUrl();
+  const downloadHubUrl = buildCleanDownloadUrl();
+  const winLiveUrl = `${liveAppUrl}downloads/ELMGHRABI-Desktop-Windows.bat`;
+  const macLiveUrl = `${liveAppUrl}downloads/ELMGHRABI-Desktop-Mac.command`;
   const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=8&data=${encodeURIComponent(liveAppUrl)}`;
 
   const triggerPwaOrModal = async (targetPlatform) => {
-    if (deferredPrompt && (targetPlatform === 'android' || targetPlatform === 'windows' || targetPlatform === 'mac')) {
+    const promptObj = deferredPrompt || (typeof window !== 'undefined' ? window.__elmghrabiPwaPrompt : null);
+    if (promptObj && (targetPlatform === 'android' || targetPlatform === 'windows' || targetPlatform === 'mac')) {
       try {
-        deferredPrompt.prompt();
-        const choice = await deferredPrompt.userChoice;
+        promptObj.prompt();
+        const choice = await promptObj.userChoice;
         if (choice?.outcome === 'accepted') {
+          window.__elmghrabiPwaPrompt = null;
           setDeferredPrompt(null);
           showToast?.(t('تم بدء تثبيت تطبيق المغربي كلاود على جهازك!', 'ELMGHRABI Cloud install started!'));
           return;
@@ -90,25 +104,6 @@ export function QuickLinksStrip({ onSelectTab }) {
       }
     }
     setPlatformModal(targetPlatform);
-  };
-
-  const downloadShortcutFile = (type) => {
-    let filename = 'ELMGHRABI-Cloud.url';
-    let content = `[InternetShortcut]\nURL=${liveAppUrl}\n`;
-    if (type === 'mac') {
-      filename = 'ELMGHRABI-Cloud.webloc';
-      content = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>URL</key>\n\t<string>${liveAppUrl}</string>\n</dict>\n</plist>\n`;
-    }
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast?.(t(`تم تحميل اختصار تطبيق المغربي كلاود (${filename}) بنجاح`, `Downloaded ${filename}`));
   };
 
   const items = [
@@ -297,24 +292,40 @@ export function QuickLinksStrip({ onSelectTab }) {
             </ol>
 
             <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
-              {PLATFORM_INFO[platformModal].downloadType && (
-                <button
-                  type="button"
-                  onClick={() => downloadShortcutFile(PLATFORM_INFO[platformModal].downloadType)}
-                  className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              {PLATFORM_INFO[platformModal].downloadType === 'windows' && (
+                <a
+                  href={winLiveUrl}
+                  download="ELMGHRABI-Desktop-Windows.bat"
+                  onClick={() =>
+                    showToast?.(t('جاري تحميل مشغل تطبيق المغربي كلاود لسطح المكتب (Windows)', 'Downloading Windows launcher'))
+                  }
+                  className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  {PLATFORM_INFO[platformModal].downloadLabel}
-                </button>
+                  {t('تحميل تطبيق Windows الآن', 'Download Windows App')}
+                </a>
+              )}
+              {PLATFORM_INFO[platformModal].downloadType === 'mac' && (
+                <a
+                  href={macLiveUrl}
+                  download="ELMGHRABI-Desktop-Mac.command"
+                  onClick={() =>
+                    showToast?.(t('جاري تحميل مشغل تطبيق المغربي كلاود لأجهزة Mac', 'Downloading Mac launcher'))
+                  }
+                  className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {t('تحميل تطبيق Mac الآن', 'Download Mac App')}
+                </a>
               )}
               <a
-                href={liveAppUrl}
+                href={downloadHubUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-4 py-2 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-extrabold inline-flex items-center gap-1"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                {t('فتح رابط التطبيق', 'Open App Link')}
+                {t('صفحة روابط التحميل الكاملة', 'Full Download Page')}
               </a>
               <button
                 type="button"

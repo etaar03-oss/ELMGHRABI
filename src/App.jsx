@@ -4,6 +4,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LandingPage } from './pages/LandingPage';
+import { DownloadAppPage } from './pages/DownloadAppPage';
 import { AppShell } from './components/AppShell';
 import { HomePortalPage } from './pages/HomePortalPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -515,6 +516,10 @@ export default function App() {
 
   if (INITIAL_CLEAN_ROUTE.mode === 'portal') {
     return <CustomerPortalPage portalId={INITIAL_CLEAN_ROUTE.portalId} />;
+  }
+
+  if (INITIAL_CLEAN_ROUTE.mode === 'download') {
+    return <DownloadAppPage />;
   }
 
   return (

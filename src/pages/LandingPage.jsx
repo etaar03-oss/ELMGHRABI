@@ -26,7 +26,7 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { CURRENCIES, SECTORS_DATA, FAQ_ITEMS } from '../data/seedData';
 import { useApp } from '../context/AppContext';
-import { buildCleanPromoUrl, getAppBasePath } from '../utils/cleanRoutes';
+import { buildCleanPromoUrl, buildCleanDownloadUrl, getAppBasePath } from '../utils/cleanRoutes';
 
 export function LandingPage({ onNavigate, isLoggedIn = false }) {
   const { lang, setLang, t, plans, showToast, isSuperAdmin, trialLabels } = useApp();
@@ -99,6 +99,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
             <a href="#modules" className="hover:text-blue-600 transition">{t('الأنظمة والحلول', 'Modules')}</a>
             <a href="#sectors" className="hover:text-blue-600 transition">{t('القطاعات', 'Sectors')}</a>
             <a href="#pricing" className="hover:text-blue-600 transition">{t('الباقات والأسعار', 'Pricing')}</a>
+            <a href={buildCleanDownloadUrl()} className="hover:text-blue-600 transition">{t('تحميل التطبيق', 'Download App')}</a>
             {isSuperAdmin && (
               <a href="#share-kit" className="hover:text-emerald-600 transition">{t('نشر ومشاركة', 'Share Kit')}</a>
             )}

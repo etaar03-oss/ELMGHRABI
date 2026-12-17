@@ -6,6 +6,7 @@ export const PUBLIC_PAGE_SLUGS = {
   forgot: 'استعادة-كلمة-السر',
   landing: 'الموقع-الرئيسي',
   promo: 'promo',
+  download: 'download',
 };
 
 export function getAppBasePath() {
@@ -50,6 +51,15 @@ export function buildCleanPromoUrl() {
     typeof window !== 'undefined' ? window.location.origin : 'https://etaar03-oss.github.io';
   const base = getAppBasePath();
   return `${origin}${base}promo`;
+}
+
+export function buildCleanDownloadUrl(platform = '') {
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://etaar03-oss.github.io';
+  const base = getAppBasePath();
+  return platform
+    ? `${origin}${base}download?platform=${encodeURIComponent(platform)}`
+    : `${origin}${base}download`;
 }
 
 export function getPageSlug(key, pageTitles = {}) {
@@ -152,6 +162,9 @@ export function parseInitialCleanRoute(pageTitles = {}) {
   if (matched?.kind === 'public') {
     if (matched.key === 'promo') {
       return { mode: 'promo', initialTab: 'index', initialPublicPage: 'promo' };
+    }
+    if (matched.key === 'download') {
+      return { mode: 'download', initialTab: 'index', initialPublicPage: 'download' };
     }
     return { mode: 'app', initialTab: 'index', initialPublicPage: matched.key };
   }
