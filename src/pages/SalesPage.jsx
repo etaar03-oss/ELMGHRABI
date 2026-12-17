@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Printer,
   CheckCircle2,
@@ -21,7 +21,10 @@ export function SalesPage({ onSelectTab }) {
   const {
     invoices,
     contacts,
+    addonData,
     settings,
+    user,
+    isSuperAdmin,
     isCompanyAdmin,
     hasPermission,
     updateInvoiceStatus,
@@ -37,9 +40,56 @@ export function SalesPage({ onSelectTab }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
+  const [branchFilter, setBranchFilter] = useState('all');
+  const [shiftFilter, setShiftFilter] = useState('all');
   const [showFilters, setShowFilters] = useState(true);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [editingInv, setEditingInv] = useState(null);
+
+  const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
+  const shifts = useMemo(() => addonData?.pos_shifts || [], [addonData?.pos_shifts]);
+
+  const sameBranchName = (recBranch, targetBranch) => {
+    const a = String(recBranch || settings?.branchName || 'الفرع الرئيسي').trim();
+    const b = String(targetBranch || '').trim();
+    if (!b) return true;
+    if (a === b) return true;
+    const baseA = a.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const baseB = b.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    return Boolean(baseA && baseB && baseA === baseB);
+  };
+
+  const userAllowedBranches = useMemo(() => {
+    if (user?.allowedBranches?.length > 0) return user.allowedBranches;
+    if (user?.branch) return [user.branch];
+    return [settings?.branchName || 'الفرع الرئيسي (BL0001)'];
+  }, [user, settings?.branchName]);
+
+  const managerBranches = useMemo(() => {
+    const list = [settings?.branchName || 'الفرع الرئيسي (BL0001)'];
+    (addonData?.branches || []).forEach((b) => {
+      if (b?.name && !list.includes(b.name)) list.push(b.name);
+    });
+    invoices.forEach((inv) => {
+      const b = inv.branch || inv.branchName;
+      if (b && !list.some((x) => sameBranchName(x, b))) list.push(b);
+    });
+    return list;
+  }, [settings?.branchName, addonData?.branches, invoices]);
+
+  const myOpenShift = useMemo(() => {
+    if (!user) return null;
+    const myIds = [user.displayName, user.username, user.email]
+      .filter(Boolean)
+      .map((v) => String(v).trim().toLowerCase());
+    return (
+      shifts.find((s) => {
+        if (s.status !== 'open') return false;
+        if (s.cashierUid && user.uid && s.cashierUid === user.uid) return true;
+        return myIds.includes(String(s.cashierName || '').trim().toLowerCase());
+      }) || null
+    );
+  }, [shifts, user]);
 
   const handleShareCustomerWhatsApp = async (inv) => {
     await syncPublicCustomerPortal(inv);
@@ -108,6 +158,43 @@ export function SalesPage({ onSelectTab }) {
   };
 
   const filtered = invoices.filter((inv) => {
+    if (!isManagerView) {
+      // Enforce employee's own branch ONLY
+      const invBranch = inv.branch || inv.branchName || settings?.branchName || 'الفرع الرئيسي';
+      const branchOk = userAllowedBranches.some((ab) => sameBranchName(invBranch, ab));
+      if (!branchOk) return false;
+
+      // Enforce employee's own active shift ONLY (no previous shifts or other cashiers)
+      if (!myOpenShift) return false;
+      if (inv.shiftId) {
+        if (inv.shiftId !== myOpenShift.id) return false;
+      } else {
+        if (myOpenShift.openedAt && inv.createdAt && inv.createdAt < myOpenShift.openedAt) return false;
+        const myUidMatch = user?.uid && inv.cashierUid && inv.cashierUid === user.uid;
+        const myIds = [user?.displayName, user?.username, user?.email]
+          .filter(Boolean)
+          .map((v) => String(v).trim().toLowerCase());
+        const invC = String(inv.cashierName || '').trim().toLowerCase();
+        if (!myUidMatch && (!invC || !myIds.includes(invC))) return false;
+      }
+    } else {
+      if (branchFilter !== 'all') {
+        const invBranch = inv.branch || inv.branchName || settings?.branchName || 'الفرع الرئيسي';
+        if (!sameBranchName(invBranch, branchFilter)) return false;
+      }
+      if (shiftFilter !== 'all') {
+        const selSh = shifts.find((s) => s.id === shiftFilter);
+        if (inv.shiftId) {
+          if (inv.shiftId !== shiftFilter) return false;
+        } else if (selSh) {
+          const sDate = (selSh.date || '').slice(0, 10);
+          const eDate = (selSh.closedAt || new Date().toISOString()).slice(0, 10);
+          const rDate = String(inv.date || '').slice(0, 10);
+          if (sDate && rDate && (rDate < sDate || rDate > eDate)) return false;
+        }
+      }
+    }
+
     const matchStatus = statusFilter === 'all' || inv.status === statusFilter;
     const matchPay = paymentFilter === 'all' || inv.paymentMethod === paymentFilter;
     const q = search.trim().toLowerCase();
@@ -129,7 +216,7 @@ export function SalesPage({ onSelectTab }) {
       i.invoiceNumber,
       i.date,
       `"${i.customerName}"`,
-      `"${i.branchName || settings.branchName}"`,
+      `"${i.branch || i.branchName || settings.branchName}"`,
       i.status,
       `"${i.paymentMethod}"`,
       i.total,
@@ -168,8 +255,38 @@ export function SalesPage({ onSelectTab }) {
         </div>
       </div>
 
+      {/* Employee Branch & Shift Scope Notice */}
+      {!isManagerView && (
+        <div className={`rounded-2xl px-4 py-2.5 border text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${
+          myOpenShift
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-amber-50 border-amber-200 text-amber-800'
+        }`}>
+          <span>
+            {myOpenShift
+              ? t(
+                  `عرض مبيعات فرعك (${userAllowedBranches.join('، ')}) والشيفت الحالي الخاص بك فقط: ${myOpenShift.shiftNo} (${myOpenShift.shiftType})`,
+                  `Showing your branch (${userAllowedBranches.join(', ')}) & active shift only: ${myOpenShift.shiftNo}`
+                )
+              : t(
+                  `عرض مبيعات فرعك (${userAllowedBranches.join('، ')}) — لا يوجد شيفت مفتوح لك حالياً`,
+                  `Branch: ${userAllowedBranches.join(', ')} — No open shift for you right now`
+                )}
+          </span>
+          {!myOpenShift && (
+            <button
+              type="button"
+              onClick={() => onSelectTab('pos')}
+              className="px-3 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold cursor-pointer"
+            >
+              {t('فتح شيفت من الكاشير', 'Open Shift in POS')}
+            </button>
+          )}
+        </div>
+      )}
+
       {showFilters && (
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs grid sm:grid-cols-3 gap-3">
+        <div className={`bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs grid sm:grid-cols-3 ${isManagerView ? 'lg:grid-cols-5' : ''} gap-3`}>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
             <input
@@ -202,6 +319,32 @@ export function SalesPage({ onSelectTab }) {
             <option value="تحويل بنكي">{t('تحويل بنكي', 'Bank Transfer')}</option>
             <option value="آجل">{t('آجل', 'Credit')}</option>
           </select>
+          {isManagerView && (
+            <>
+              <select
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none"
+              >
+                <option value="all">{t('الفرع: الكل', 'Branch: All')}</option>
+                {managerBranches.map((b) => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+              <select
+                value={shiftFilter}
+                onChange={(e) => setShiftFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none"
+              >
+                <option value="all">{t('الشيفت: الكل', 'Shift: All')}</option>
+                {shifts.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.shiftNo} — {s.cashierName} ({s.date})
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
       )}
 
@@ -217,7 +360,7 @@ export function SalesPage({ onSelectTab }) {
                 i.invoiceNumber,
                 i.date,
                 i.customerName,
-                i.branchName || settings.branchName,
+                i.branch || i.branchName || settings.branchName,
                 i.status,
                 i.paymentMethod,
                 i.total,
@@ -357,7 +500,7 @@ export function SalesPage({ onSelectTab }) {
                     <td className="px-3 py-2.5 text-slate-500 font-mono">{inv.date}</td>
                     <td className="px-3 py-2.5 font-extrabold text-blue-600">{inv.invoiceNumber}</td>
                     <td className="px-3 py-2.5 font-bold text-slate-800">{inv.customerName}</td>
-                    <td className="px-3 py-2.5 text-slate-500">{inv.branchName || settings.branchName}</td>
+                    <td className="px-3 py-2.5 text-slate-500">{inv.branch || inv.branchName || settings.branchName}</td>
                     <td className="px-3 py-2.5 text-center">
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
