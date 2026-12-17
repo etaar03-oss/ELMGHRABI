@@ -1,414 +1,1632 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   CalendarClock,
   CheckCircle2,
   AlertTriangle,
   Plus,
   MessageCircle,
-  Eye,
   Printer,
   Trash2,
   X,
+  Filter,
+  Edit3,
+  Layers,
+  Users,
+  FileSpreadsheet,
+  Receipt,
+  User,
+  Clock,
+  Banknote,
+  MoreVertical,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
+import { QrCodeSvg } from '../components/QrCodeSvg';
 
-export function InstallmentsPage() {
+const DEFAULT_INSTALLMENT_SYSTEMS = [
+  {
+    id: 'ins-sys-6m',
+    name: 'خطة 6 أشهر (بسيطة)',
+    number: 6,
+    period: 1,
+    type: 'شهر',
+    benefit: 10,
+    benefitType: 'فائدة بسيطة',
+    latfines: 2,
+    latfinesType: 'شهر',
+    description: 'تقسيط شهري ميسر على 6 دفعات',
+  },
+  {
+    id: 'ins-sys-12m',
+    name: 'خطة 12 شهر (سنوية)',
+    number: 12,
+    period: 1,
+    type: 'شهر',
+    benefit: 15,
+    benefitType: 'فائدة بسيطة',
+    latfines: 3,
+    latfinesType: 'شهر',
+    description: 'تقسيط سنوي على 12 قسط شهري',
+  },
+];
+
+function addPeriodToDate(dateStr, count, unit = 'شهر') {
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  if (unit === 'يوم') {
+    d.setDate(d.getDate() + count);
+  } else if (unit === 'سنة') {
+    d.setFullYear(d.getFullYear() + count);
+  } else {
+    d.setMonth(d.getMonth() + count);
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+function calcInstallmentMath({ principal, count, period, unit, benefitPct, benefitType }) {
+  const p = Math.max(0, Number(principal || 0));
+  const n = Math.max(1, Number(count || 1));
+  const step = Math.max(1, Number(period || 1));
+  const rate = Math.max(0, Number(benefitPct || 0));
+  const totalYears =
+    unit === 'يوم' ? (n * step) / 365 : unit === 'سنة' ? n * step : (n * step) / 12;
+
+  let totalInterest = 0;
+  if (benefitType === 'فائدة مركبة') {
+    totalInterest = p * (Math.pow(1 + rate / 100, totalYears || 1) - 1);
+  } else {
+    totalInterest = p * (rate / 100) * Math.max(totalYears, 1 / 12);
+  }
+  totalInterest = Math.round(totalInterest * 100) / 100;
+  const totalPay = Math.round((p + totalInterest) * 100) / 100;
+  const perInstallment = Math.round((totalPay / n) * 100) / 100;
+  const principalPer = Math.round((p / n) * 100) / 100;
+  const interestPer = Math.round((totalInterest / n) * 100) / 100;
+  return { totalInterest, totalPay, perInstallment, principalPer, interestPer };
+}
+
+export function InstallmentsPage({ initialView = 'sheet' }) {
   const {
     installments,
-    contacts,
     invoices,
+    contacts,
+    addonData,
+    saveAddonRecord,
+    removeAddonRecord,
     saveInstallmentPlan,
     collectInstallmentRow,
     removeInstallmentPlan,
+    settings,
+    user,
     formatMoney,
+    showToast,
     t,
   } = useApp();
 
-  const [tab, setTab] = useState('contracts'); // 'contracts' | 'schedule' | 'create' | 'reports'
-  const [selectedContract, setSelectedContract] = useState(null);
-
-  const customers = contacts.filter((c) => c.type === 'customer');
-  const [form, setForm] = useState({
-    customerId: customers[0]?.id || '',
-    invoiceNumber: invoices[0]?.invoiceNumber || '',
-    description: '',
-    totalAmount: 12000,
-    downPayment: 2000,
-    interestPct: 10,
-    months: 6,
-    startDate: new Date().toISOString().slice(0, 10),
-  });
+  const [view, setView] = useState(initialView || 'sheet'); // 'plans' | 'sells' | 'customers' | 'sheet' | 'report'
+  useEffect(() => {
+    if (initialView) setView(initialView);
+  }, [initialView]);
 
   const todayIso = new Date().toISOString().slice(0, 10);
+  const customers = contacts.filter((c) => c.type === 'customer' || c.type === 'both');
 
-  // Flatten all schedule rows for Due/Overdue tracking
-  const allRows = installments.flatMap((plan) =>
-    (plan.schedule || []).map((row) => ({
-      ...row,
-      planId: plan.id,
-      customerName: plan.customerName,
-      customerPhone: plan.customerPhone,
-      invoiceNumber: plan.invoiceNumber,
-      isOverdue: row.status !== 'paid' && row.dueDate < todayIso,
-    }))
-  );
+  const installmentSystems = useMemo(() => {
+    const saved = addonData.installment_systems || [];
+    return saved.length > 0 ? saved : DEFAULT_INSTALLMENT_SYSTEMS;
+  }, [addonData.installment_systems]);
 
-  const totalContractsVal = installments.reduce((s, p) => s + Number(p.financedAmount || 0) + Number(p.downPayment || 0), 0);
-  const totalPaidVal =
-    installments.reduce((s, p) => s + Number(p.downPayment || 0), 0) +
-    allRows.filter((r) => r.status === 'paid').reduce((s, r) => s + Number(r.amount || 0), 0);
-  const totalRemainingVal = allRows.filter((r) => r.status !== 'paid').reduce((s, r) => s + Number(r.amount || 0), 0);
-  const overdueRows = allRows.filter((r) => r.isOverdue);
+  const branchesList = useMemo(() => {
+    const s = new Set([settings.branchName || 'الفرع الرئيسي']);
+    (addonData.branches || []).forEach((b) => b.name && s.add(b.name));
+    invoices.forEach((inv) => inv.branch && s.add(inv.branch));
+    return Array.from(s);
+  }, [settings.branchName, addonData.branches, invoices]);
 
-  // Preview calculation for New Plan form
-  const principal = Math.max(0, Number(form.totalAmount || 0) - Number(form.downPayment || 0));
-  const financedPreview = Math.round(principal * (1 + Number(form.interestPct || 0) / 100));
-  const monthlyPreview = Math.round((financedPreview / Math.max(1, Number(form.months || 1))) * 100) / 100;
+  // =========================================================================
+  // FLATTENED INSTALLMENT ROWS (13-column كشف الأقساط source)
+  // =========================================================================
+  const allRows = useMemo(() => {
+    let serial = 0;
+    return installments.flatMap((plan) => {
+      const schedule = plan.schedule || [];
+      return schedule.map((row) => {
+        serial += 1;
+        const basePrincipal = Number(
+          row.principal ??
+            (Number(plan.financedAmount || plan.totalAmount || 0) / Math.max(1, schedule.length))
+        );
+        const rowInterest = Number(row.interest ?? 0);
+        const rowTotal = Number(row.totalAmount ?? row.amount ?? basePrincipal + rowInterest);
+        const rowPaid = Number(row.paidAmount ?? (row.status === 'paid' ? rowTotal : 0));
+        const rowRemaining = Math.max(0, Math.round((rowTotal - rowPaid) * 100) / 100);
+        const msDiff = new Date(`${todayIso}T00:00:00`).getTime() - new Date(`${row.dueDate}T00:00:00`).getTime();
+        const overdueDays =
+          rowRemaining > 0.01 && row.dueDate && msDiff > 0 ? Math.floor(msDiff / 86400000) : 0;
 
-  const handleCreatePlan = async (e) => {
-    e.preventDefault();
-    const cust = customers.find((c) => c.id === form.customerId);
-    const months = Math.max(1, Number(form.months) || 6);
-    const schedule = Array.from({ length: months }).map((_, idx) => {
-      const d = new Date(form.startDate);
-      d.setMonth(d.getMonth() + idx + 1);
-      return {
-        no: idx + 1,
-        dueDate: d.toISOString().slice(0, 10),
-        amount: monthlyPreview,
-        status: 'pending',
-        paidDate: '',
-      };
+        let statusLabel = 'مستحق الدفع';
+        if (rowRemaining <= 0.01 || row.status === 'paid') statusLabel = 'مكتمل';
+        else if (rowPaid > 0 || row.status === 'partial') statusLabel = 'جزئي';
+        else if (overdueDays > 0) statusLabel = 'متأخر';
+
+        return {
+          ...row,
+          serial,
+          planId: plan.id,
+          planMonths: schedule.length,
+          customerId: plan.customerId || '',
+          customerName: plan.customerName || 'عميل تقسيط',
+          customerPhone: plan.customerPhone || '',
+          invoiceNumber: plan.invoiceNumber || '—',
+          principalAmount: Math.round(basePrincipal * 100) / 100,
+          interestAmount: Math.round(rowInterest * 100) / 100,
+          totalAmount: Math.round(rowTotal * 100) / 100,
+          paidAmount: Math.round(rowPaid * 100) / 100,
+          remainingAmount: rowRemaining,
+          overdueDays,
+          statusLabel,
+          receiptNo: row.receiptNo || `INS-${plan.invoiceNumber || '01'}-${row.no}`,
+        };
+      });
     });
+  }, [installments, todayIso]);
 
-    await saveInstallmentPlan({
-      customerId: form.customerId,
-      customerName: cust ? cust.name : t('عميل تقسيط', 'Installment Customer'),
-      customerPhone: cust?.phone || '01124158545',
-      invoiceNumber: form.invoiceNumber || `INS-${Date.now().toString().slice(-4)}`,
-      description: form.description || t('عقد بيع بالتقسيط', 'Installment Sale Contract'),
-      totalAmount: Number(form.totalAmount || 0),
-      downPayment: Number(form.downPayment || 0),
-      interestPct: Number(form.interestPct || 0),
-      financedAmount: financedPreview,
-      months,
-      monthlyAmount: monthlyPreview,
-      startDate: form.startDate,
-      schedule,
-    });
-    setTab('contracts');
+  // =========================================================================
+  // STATES FOR ALL 5 VIEWS + MODALS + RECEIPT PRINT
+  // =========================================================================
+  // Page 1: خطط الأقساط
+  const [sysModal, setSysModal] = useState(null);
+
+  // Page 2: كل المبيعات + تقسيط الفاتورة
+  const [sellFilterOpen, setSellFilterOpen] = useState(false);
+  const [sellBranch, setSellBranch] = useState('all');
+  const [sellCustomer, setSellCustomer] = useState('all');
+  const [sellPayStatus, setSellPayStatus] = useState('all');
+  const [sellSearch, setSellSearch] = useState('');
+  const [openSellMenuId, setOpenSellMenuId] = useState(null);
+  const [addInstModal, setAddInstModal] = useState(null);
+
+  // Page 3: عملاء التقسيط
+  const [custFilterName, setCustFilterName] = useState('all');
+
+  // Page 4: كشف الأقساط
+  const [sheetFilterOpen, setSheetFilterOpen] = useState(true);
+  const [sheetCustomer, setSheetCustomer] = useState('all');
+  const [sheetStatus, setSheetStatus] = useState('all');
+  const [sheetFrom, setSheetFrom] = useState('');
+  const [sheetTo, setSheetTo] = useState('');
+  const [sheetSearch, setSheetSearch] = useState('');
+
+  // Page 5: تقرير اجمالي
+  const [repCustomer, setRepCustomer] = useState('all');
+  const [repStatus, setRepStatus] = useState('all');
+  const [repFrom, setRepFrom] = useState('');
+  const [repTo, setRepTo] = useState('');
+
+  // Collection Dialog & Receipt Print Modal
+  const [collectTarget, setCollectTarget] = useState(null);
+  const [collectForm, setCollectForm] = useState({
+    amount: '',
+    paymentMethod: 'نقدا',
+    paidDate: todayIso,
+    notes: '',
+    autoPrintReceipt: true,
+  });
+  const [receiptData, setReceiptData] = useState(null);
+
+  // =========================================================================
+  // PRINT INSTALLMENT RECEIPT (80mm Thermal & A4)
+  // =========================================================================
+  const triggerPrintReceiptWindow = (rec, mode = 'thermal') => {
+    if (!rec) return;
+    const w = window.open('', '_blank', 'width=820,height=740');
+    if (!w) return;
+    const isThermal = mode === 'thermal';
+    w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>إيصال تحصيل قسط ${rec.receiptNo}</title>
+    <style>
+      @page { size: ${isThermal ? '80mm auto' : 'A4'}; margin: ${isThermal ? '4mm' : '14mm'}; }
+      body { font-family: Tahoma, Arial, sans-serif; color: #111; margin: 0 auto; max-width: ${isThermal ? '72mm' : '180mm'}; padding: ${isThermal ? '4mm' : '12px'}; font-size: ${isThermal ? '11px' : '13px'}; }
+      .center { text-align: center; }
+      .bold { font-weight: 900; }
+      .hdr { border-bottom: 2px dashed #334155; padding-bottom: 8px; margin-bottom: 8px; }
+      .row { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0; }
+      .box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; margin: 8px 0; background: #f8fafc; }
+      .total-box { border: 2px solid #059669; background: #ecfdf5; padding: 8px; border-radius: 8px; margin: 8px 0; }
+      .sign { margin-top: 18px; border-top: 1px dashed #94a3b8; padding-top: 8px; display: flex; justify-content: space-between; font-size: 10px; color: #475569; }
+    </style></head><body>
+      <div class="hdr center">
+        <div class="bold" style="font-size:${isThermal ? '15px' : '20px'}">${settings.businessName || 'المغــــــربي كلاود'}</div>
+        ${settings.phone ? `<div>هاتف: ${settings.phone}</div>` : ''}
+        <div class="bold" style="margin-top:4px;font-size:${isThermal ? '13px' : '16px'};color:#059669">إيصال تحصيل قسط عميل</div>
+      </div>
+      <div class="row"><span>رقم الإيصال:</span><span class="bold">${rec.receiptNo}</span></div>
+      <div class="row"><span>تاريخ التحصيل:</span><span class="bold">${rec.paidDate}</span></div>
+      <div class="row"><span>رقم الفاتورة / العقد:</span><span class="bold">${rec.invoiceNumber}</span></div>
+      <div class="row"><span>اسم العميل:</span><span class="bold">${rec.customerName}</span></div>
+      <div class="row"><span>رقم القسط:</span><span class="bold">قسط رقم #${rec.installmentNo} من ${rec.totalInstallments}</span></div>
+      <div class="row"><span>تاريخ الاستحقاق:</span><span>${rec.dueDate}</span></div>
+      <div class="row"><span>طريقة الدفع:</span><span class="bold">${rec.paymentMethod}</span></div>
+      <div class="box">
+        <div class="row"><span>قيمة القسط الإجمالية:</span><span class="bold">${formatMoney(rec.installmentTotal)}</span></div>
+        <div class="row"><span>إجمالي المدفوع للقسط:</span><span class="bold">${formatMoney(rec.totalPaidOnRow)}</span></div>
+        <div class="row"><span>المتبقي على هذا القسط:</span><span class="bold">${formatMoney(rec.remainingOnRow)}</span></div>
+      </div>
+      <div class="total-box">
+        <div class="row bold" style="font-size:${isThermal ? '13px' : '15px'};color:#065f46">
+          <span>المبلغ المحصّل الآن:</span>
+          <span>${formatMoney(rec.collectedNow)}</span>
+        </div>
+        <div class="row" style="font-size:${isThermal ? '11px' : '13px'};color:#b45309;margin-top:4px">
+          <span>إجمالي المتبقي على العقد بالكامل:</span>
+          <span class="bold">${formatMoney(rec.contractRemainingAfter)}</span>
+        </div>
+      </div>
+      ${rec.notes ? `<div class="row"><span>ملاحظات:</span><span>${rec.notes}</span></div>` : ''}
+      <div class="sign">
+        <span>المحصل: ${rec.collectorName || 'الإدارة'}</span>
+        <span>توقيع المستلم: ................</span>
+      </div>
+      <div class="center" style="margin-top:10px;font-size:10px;color:#64748b">شكراً لتعاملكم معنا — المغــــــربي كلاود</div>
+      <script>setTimeout(()=>window.print(),250)</script>
+    </body></html>`);
+    w.document.close();
   };
 
+  const openCollectModalForRow = (row) => {
+    setCollectTarget(row);
+    setCollectForm({
+      amount: String(row.remainingAmount > 0 ? row.remainingAmount : row.totalAmount),
+      paymentMethod: 'نقدا',
+      paidDate: todayIso,
+      notes: '',
+      autoPrintReceipt: true,
+    });
+  };
+
+  const openReceiptPreviewForRow = (row, overrideCollected = null) => {
+    const plan = installments.find((p) => p.id === row.planId);
+    const planRows = (plan?.schedule || []).map((r) => {
+      const tot = Number(r.totalAmount ?? r.amount ?? 0);
+      const pd = Number(r.paidAmount ?? (r.status === 'paid' ? tot : 0));
+      return { ...r, tot, pd };
+    });
+    const contractRemaining = Math.max(
+      0,
+      Math.round(planRows.reduce((s, r) => s + Math.max(0, r.tot - r.pd), 0) * 100) / 100
+    );
+    const rec = {
+      receiptNo: row.receiptNo || `INS-REC-${String(Date.now()).slice(-6)}`,
+      paidDate: row.paidDate || todayIso,
+      invoiceNumber: row.invoiceNumber,
+      customerName: row.customerName,
+      customerPhone: row.customerPhone || '',
+      installmentNo: row.no,
+      totalInstallments: row.planMonths || planRows.length || 1,
+      dueDate: row.dueDate,
+      paymentMethod: row.paymentMethod || 'نقدا',
+      installmentTotal: row.totalAmount,
+      collectedNow: overrideCollected ?? row.collectedAmountNow ?? row.paidAmount,
+      totalPaidOnRow: row.paidAmount,
+      remainingOnRow: row.remainingAmount,
+      contractRemainingAfter: contractRemaining,
+      notes: row.notes || '',
+      collectorName: row.collectorName || user?.displayName || user?.name || 'Admin',
+    };
+    setReceiptData(rec);
+    return rec;
+  };
+
+  const handleConfirmCollection = async (e) => {
+    e.preventDefault();
+    if (!collectTarget) return;
+    const payAmt = Number(collectForm.amount || 0);
+    if (payAmt <= 0) {
+      return showToast(t('أدخل مبلغ تحصيل أكبر من صفر', 'Enter payment amount > 0'), 'error');
+    }
+    const receiptNo = `INS-REC-${String(Date.now()).slice(-6)}`;
+    const updated = await collectInstallmentRow(collectTarget.planId, collectTarget.no, {
+      amount: payAmt,
+      paymentMethod: collectForm.paymentMethod,
+      paidDate: collectForm.paidDate || todayIso,
+      notes: collectForm.notes,
+      receiptNo,
+    });
+
+    const plan = installments.find((p) => p.id === collectTarget.planId);
+    const updatedTotalPaid = Number(updated?.paidAmount ?? Math.min(collectTarget.totalAmount, collectTarget.paidAmount + payAmt));
+    const updatedRowRem = Math.max(0, Math.round((collectTarget.totalAmount - updatedTotalPaid) * 100) / 100);
+    const contractRemBefore = (plan?.schedule || []).reduce((s, r) => {
+      const tot = Number(r.totalAmount ?? r.amount ?? 0);
+      const pd = Number(r.paidAmount ?? (r.status === 'paid' ? tot : 0));
+      return s + Math.max(0, tot - pd);
+    }, 0);
+    const contractRemainingAfter = Math.max(0, Math.round((contractRemBefore - payAmt) * 100) / 100);
+
+    const rec = {
+      receiptNo,
+      paidDate: collectForm.paidDate || todayIso,
+      invoiceNumber: collectTarget.invoiceNumber,
+      customerName: collectTarget.customerName,
+      customerPhone: collectTarget.customerPhone || '',
+      installmentNo: collectTarget.no,
+      totalInstallments: collectTarget.planMonths || (plan?.schedule || []).length || 1,
+      dueDate: collectTarget.dueDate,
+      paymentMethod: collectForm.paymentMethod,
+      installmentTotal: collectTarget.totalAmount,
+      collectedNow: payAmt,
+      totalPaidOnRow: updatedTotalPaid,
+      remainingOnRow: updatedRowRem,
+      contractRemainingAfter,
+      notes: collectForm.notes,
+      collectorName: user?.displayName || user?.name || 'Admin',
+    };
+    setCollectTarget(null);
+    setReceiptData(rec);
+    if (collectForm.autoPrintReceipt) {
+      setTimeout(() => triggerPrintReceiptWindow(rec, 'thermal'), 180);
+    }
+  };
+
+  // =========================================================================
+  // OPEN ADD INSTALLMENT FROM SALE MODAL (/installment/createinstallment2)
+  // =========================================================================
+  const openAddInstallmentForSale = (inv) => {
+    const sys = installmentSystems[0] || DEFAULT_INSTALLMENT_SYSTEMS[0];
+    const totalFat = Number(inv.total || 0);
+    const totalPaid = Number(inv.paidAmount || 0);
+    const req = Math.max(0, totalFat - totalPaid);
+    setAddInstModal({
+      customerId: inv.customerId || '',
+      customerName: inv.customerName || 'عميل نقدي',
+      customerPhone: inv.customerPhone || '',
+      invoiceNumber: inv.invoiceNumber || inv.id,
+      totalFat,
+      totalPaid,
+      totalReq: req,
+      systemId: sys.id,
+      advanced: '0',
+      installmentValue: String(req > 0 ? req : totalFat),
+      number: Number(sys.number || 6),
+      period: Number(sys.period || 1),
+      type: sys.type || 'شهر',
+      benefit: Number(sys.benefit || 0),
+      benefitType: sys.benefitType || 'فائدة بسيطة',
+      latfines: Number(sys.latfines || 0),
+      latfinesType: sys.latfinesType || 'شهر',
+      startDate: todayIso,
+    });
+  };
+
+  const handleSaveInstallmentFromSale = async (e) => {
+    e.preventDefault();
+    if (!addInstModal) return;
+    const principal = Math.max(
+      0,
+      Number(addInstModal.installmentValue || 0) - Number(addInstModal.advanced || 0)
+    );
+    const n = Math.max(1, Number(addInstModal.number || 1));
+    const math = calcInstallmentMath({
+      principal,
+      count: n,
+      period: Number(addInstModal.period || 1),
+      unit: addInstModal.type || 'شهر',
+      benefitPct: Number(addInstModal.benefit || 0),
+      benefitType: addInstModal.benefitType || 'فائدة بسيطة',
+    });
+
+    const schedule = Array.from({ length: n }).map((_, idx) => ({
+      no: idx + 1,
+      dueDate: addPeriodToDate(addInstModal.startDate, idx * Number(addInstModal.period || 1), addInstModal.type),
+      principal: math.principalPer,
+      interest: math.interestPer,
+      totalAmount: math.perInstallment,
+      amount: math.perInstallment,
+      paidAmount: 0,
+      status: 'pending',
+      paidDate: '',
+    }));
+
+    const matchedCust = customers.find((c) => c.name === addInstModal.customerName);
+    await saveInstallmentPlan({
+      customerId: addInstModal.customerId || matchedCust?.id || '',
+      customerName: addInstModal.customerName,
+      customerPhone: addInstModal.customerPhone || matchedCust?.phone || '',
+      invoiceNumber: addInstModal.invoiceNumber,
+      description: `تقسيط فاتورة ${addInstModal.invoiceNumber}`,
+      totalAmount: Number(addInstModal.totalFat || principal),
+      downPayment: Number(addInstModal.advanced || 0),
+      interestPct: Number(addInstModal.benefit || 0),
+      benefitType: addInstModal.benefitType,
+      latfines: Number(addInstModal.latfines || 0),
+      latfinesType: addInstModal.latfinesType,
+      financedAmount: math.totalPay,
+      months: n,
+      period: Number(addInstModal.period || 1),
+      periodUnit: addInstModal.type,
+      monthlyAmount: math.perInstallment,
+      startDate: addInstModal.startDate,
+      schedule,
+    });
+    setAddInstModal(null);
+    setView('sheet');
+  };
+
+  // Filtered Sheet Rows (كشف الأقساط)
+  const filteredSheetRows = useMemo(() => {
+    return allRows.filter((r) => {
+      if (sheetCustomer !== 'all' && r.customerName !== sheetCustomer) return false;
+      if (sheetStatus !== 'all' && r.statusLabel !== sheetStatus) return false;
+      if (sheetFrom && r.dueDate < sheetFrom) return false;
+      if (sheetTo && r.dueDate > sheetTo) return false;
+      if (sheetSearch.trim()) {
+        const q = sheetSearch.trim().toLowerCase();
+        return (
+          String(r.customerName).toLowerCase().includes(q) ||
+          String(r.invoiceNumber).toLowerCase().includes(q) ||
+          String(r.serial).includes(q)
+        );
+      }
+      return true;
+    });
+  }, [allRows, sheetCustomer, sheetStatus, sheetFrom, sheetTo, sheetSearch]);
+
+  // 4 Exact Cash Cloud KPI Summaries
+  const customerTotalDebt = filteredSheetRows.reduce((s, r) => s + r.remainingAmount, 0);
+  const totalInstallmentsDueSum = filteredSheetRows.reduce((s, r) => s + r.totalAmount, 0);
+  const totalInstallmentsCollectedSum = filteredSheetRows.reduce((s, r) => s + r.paidAmount, 0);
+  const totalInstallmentsRemainingSum = filteredSheetRows.reduce((s, r) => s + r.remainingAmount, 0);
+
+  const uniqueInstallmentCustomers = useMemo(() => {
+    const s = new Set();
+    installments.forEach((p) => p.customerName && s.add(p.customerName));
+    return Array.from(s);
+  }, [installments]);
+
   return (
-    <div className="space-y-5">
-      {/* Header Banner */}
-      <div className="rounded-2xl gradient-brand-rtl p-5 sm:p-6 text-white flex flex-wrap items-center justify-between gap-4 shadow-md">
-        <div>
-          <h1 className="text-2xl font-black flex items-center gap-2">
-            <CalendarClock className="w-6 h-6" />
-            {t('إدارة التقسيط والأقساط', 'Installments Management')}
+    <div className="space-y-4">
+      {/* Top Header + Exact 5 Cash Cloud Installments Tabs */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-3 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
+            <CalendarClock className="w-5 h-5 text-blue-600" />
+            {t('إدارة الأقساط', 'Installments Management')}
           </h1>
-          <p className="text-xs sm:text-sm text-blue-100 mt-1">
-            {t('تنظيم خطط التقسيط، متابعة الدفعات المجدولة، تنبيهات المتأخرات، والتحصيل الفوري.', 'Manage installment contracts, monthly schedules, overdue alerts, and collections.')}
-          </p>
-        </div>
-        <button
-          onClick={() => setTab('create')}
-          className="px-4 py-2.5 rounded-xl bg-white text-blue-700 font-extrabold text-xs shadow-sm hover:bg-blue-50 flex items-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          {t('إنشاء خطة تقسيط جديدة', 'New Installment Plan')}
-        </button>
-      </div>
-
-      {/* 5 KPI Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80">
-          <div className="text-[11px] font-bold text-slate-500">{t('عقود التقسيط', 'Contracts')}</div>
-          <div className="text-2xl font-black text-slate-900 mt-1">{installments.length}</div>
-        </div>
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80">
-          <div className="text-[11px] font-bold text-slate-500">{t('إجمالي قيمة العقود', 'Total Value')}</div>
-          <div className="text-xl font-black text-blue-600 mt-1">{formatMoney(totalContractsVal)}</div>
-        </div>
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80">
-          <div className="text-[11px] font-bold text-slate-500">{t('المحصّل فعلياً', 'Collected')}</div>
-          <div className="text-xl font-black text-emerald-600 mt-1">{formatMoney(totalPaidVal)}</div>
-        </div>
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80">
-          <div className="text-[11px] font-bold text-slate-500">{t('الأقساط المتبقية', 'Remaining')}</div>
-          <div className="text-xl font-black text-amber-600 mt-1">{formatMoney(totalRemainingVal)}</div>
-        </div>
-        <div className="bg-white rounded-2xl p-4 border border-rose-200 bg-rose-50/40">
-          <div className="text-[11px] font-bold text-rose-700 flex items-center gap-1">
-            <AlertTriangle className="w-3.5 h-3.5" /> {t('أقساط متأخرة', 'Overdue')}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setSysModal({
+                  name: '',
+                  number: 6,
+                  period: 1,
+                  type: 'شهر',
+                  benefit: 10,
+                  benefitType: 'فائدة بسيطة',
+                  latfines: 0,
+                  latfinesType: 'شهر',
+                  description: '',
+                })
+              }
+              className="px-3.5 py-2 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {t('إضافة خطة تقسيط', 'Add Plan')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('sells')}
+              className="px-3.5 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {t('تقسيط فاتورة مبيعات', 'Installment on Sale')}
+            </button>
           </div>
-          <div className="text-2xl font-black text-rose-600 mt-1">{overdueRows.length}</div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 border-t border-slate-100 pt-2.5 text-xs">
+          {[
+            { id: 'plans', label: t('خطط الأقساط', 'Installment Plans'), icon: Layers },
+            { id: 'sells', label: t('كل المبيعات', 'All Sales'), icon: Receipt },
+            { id: 'customers', label: t('عملاء التقسيط', 'Installment Customers'), icon: Users },
+            { id: 'sheet', label: t('كشف الأقساط', 'Installments Sheet'), icon: CalendarClock },
+            { id: 'report', label: t('تقرير اجمالي', 'Summary Report'), icon: FileSpreadsheet },
+          ].map((tb) => (
+            <button
+              key={tb.id}
+              type="button"
+              onClick={() => setView(tb.id)}
+              className={`px-3.5 py-2 rounded-xl font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                view === tb.id
+                  ? 'gradient-brand-rtl text-white shadow-xs'
+                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <tb.icon className="w-3.5 h-3.5" />
+              <span>{tb.label}</span>
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Sub-Tabs */}
-      <div className="flex flex-wrap gap-1.5">
-        {[
-          { id: 'contracts', label: t('عقود وخطط التقسيط', 'Installment Contracts') },
-          { id: 'schedule', label: `${t('الدفعات المستحقة والمتأخرة', 'Due & Overdue')} (${allRows.filter((r) => r.status !== 'paid').length})` },
-          { id: 'create', label: t('+ إنشاء خطة تقسيط', '+ Create Plan') },
-          { id: 'reports', label: t('تقرير التحصيل', 'Collection Report') },
-        ].map((tb) => (
-          <button
-            key={tb.id}
-            onClick={() => setTab(tb.id)}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
-              tab === tb.id ? 'gradient-brand-rtl text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600'
-            }`}
-          >
-            {tb.label}
-          </button>
-        ))}
-      </div>
+      {/* =================================================================== */}
+      {/* PAGE 1: خطط الأقساط (/installment/system — 8 Exact Columns)        */}
+      {/* =================================================================== */}
+      {view === 'plans' && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 no-print">
+            <h2 className="text-base font-black text-slate-900">{t('خطط الأقساط', 'Installment Systems')}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <ExcelToolbar
+                compact
+                fileName="خطط-الأقساط"
+                sheetName="خطط الأقساط"
+                headers={['خطط الأقساط', 'عدد الأقساط', 'فترة الدفع', 'النوع', 'معدل الفائدة', 'نوع الفائدة', 'الوصف']}
+                rows={installmentSystems.map((s) => [s.name, s.number, s.period, s.type, s.benefit, s.benefitType, s.description || ''])}
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setSysModal({
+                    name: '',
+                    number: 6,
+                    period: 1,
+                    type: 'شهر',
+                    benefit: 10,
+                    benefitType: 'فائدة بسيطة',
+                    latfines: 0,
+                    latfinesType: 'شهر',
+                    description: '',
+                  })
+                }
+                className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                {t('إضافة', 'Add')}
+              </button>
+            </div>
+          </div>
 
-      {/* TAB 1: Contracts List */}
-      {tab === 'contracts' && (
-        <div className="grid md:grid-cols-2 gap-4">
-          {installments.map((plan) => {
-            const paidCount = (plan.schedule || []).filter((r) => r.status === 'paid').length;
-            const totalCount = (plan.schedule || []).length || 1;
-            const pct = Math.round((paidCount / totalCount) * 100);
-            return (
-              <div key={plan.id} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-black text-base text-slate-900">{plan.customerName}</div>
-                    <div className="text-xs text-slate-500">{plan.description} • <span className="font-mono text-blue-600">{plan.invoiceNumber}</span></div>
-                  </div>
-                  <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${pct === 100 ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-50 text-blue-700'}`}>
-                    {paidCount} / {totalCount} {t('قسط مدفوع', 'paid')}
-                  </span>
-                </div>
-
-                <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full gradient-brand-rtl rounded-full transition-all" style={{ width: `${pct}%` }} />
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 text-center text-xs bg-slate-50 rounded-xl p-2.5">
-                  <div>
-                    <div className="text-[10px] text-slate-400 font-bold">{t('المقدم', 'Down Pay')}</div>
-                    <div className="font-black text-slate-800">{formatMoney(plan.downPayment)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-400 font-bold">{t('القسط الشهري', 'Monthly')}</div>
-                    <div className="font-black text-blue-600">{formatMoney(plan.monthlyAmount)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-400 font-bold">{t('الممول', 'Financed')}</div>
-                    <div className="font-black text-emerald-700">{formatMoney(plan.financedAmount)}</div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-1">
-                  <button
-                    onClick={() => setSelectedContract(plan)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    {t('عرض جدول الأقساط وتحصيل', 'View Schedule & Collect')}
-                  </button>
-                  <button
-                    onClick={() => removeInstallmentPlan(plan.id)}
-                    className="p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* TAB 2: Due & Overdue Installments Schedule */}
-      {tab === 'schedule' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-500">
-              <tr>
-                <th className="px-4 py-3 text-start">{t('العميل', 'Customer')}</th>
-                <th className="px-4 py-3 text-center">{t('القسط', '#')}</th>
-                <th className="px-4 py-3 text-start">{t('تاريخ الاستحقاق', 'Due Date')}</th>
-                <th className="px-4 py-3 text-end">{t('قيمة القسط', 'Amount')}</th>
-                <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
-                <th className="px-4 py-3 text-center">{t('تحصيل / تذكير', 'Action')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {allRows.map((row, idx) => (
-                <tr key={`${row.planId}-${row.no}-${idx}`} className={row.isOverdue ? 'bg-rose-50/40' : ''}>
-                  <td className="px-4 py-3 font-extrabold text-slate-900">{row.customerName}</td>
-                  <td className="px-4 py-3 text-center font-mono font-bold">#{row.no}</td>
-                  <td className="px-4 py-3 font-mono">{row.dueDate}</td>
-                  <td className="px-4 py-3 text-end font-black">{formatMoney(row.amount)}</td>
-                  <td className="px-4 py-3 text-center">
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${row.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : row.isOverdue ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
-                      {row.status === 'paid' ? t('مدفوع', 'Paid') : row.isOverdue ? t('متأخر', 'Overdue') : t('مستحق', 'Pending')}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-center gap-1.5">
-                      {row.status !== 'paid' && (
-                        <>
-                          <button
-                            onClick={() => collectInstallmentRow(row.planId, row.no)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            {t('تحصيل', 'Collect')}
-                          </button>
-                          <a
-                            href={`https://wa.me/${String(row.customerPhone || '201124158545').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`مرحباً ${row.customerName}، تذكير بموعد استحقاق القسط رقم ${row.no} بتاريخ ${row.dueDate} بقيمة ${formatMoney(row.amount)} — ELMGHRABI`)}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                            {t('تذكير', 'Remind')}
-                          </a>
-                        </>
-                      )}
-                    </div>
-                  </td>
+          <div className="border border-slate-200 rounded-2xl overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="px-3 py-3 text-start">{t('خطط الأقساط', 'Plan Name')}</th>
+                  <th className="px-3 py-3 text-center">{t('عدد الأقساط', 'Count')}</th>
+                  <th className="px-3 py-3 text-center">{t('فترة الدفع', 'Period')}</th>
+                  <th className="px-3 py-3 text-center">{t('النوع', 'Unit')}</th>
+                  <th className="px-3 py-3 text-center">{t('معدل الفائدة', 'Interest %')}</th>
+                  <th className="px-3 py-3 text-start">{t('نوع الفائدة', 'Interest Type')}</th>
+                  <th className="px-3 py-3 text-start">{t('الوصف:', 'Description')}</th>
+                  <th className="px-3 py-3 text-center no-print">{t('الإجراء', 'Action')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* TAB 3: Create New Installment Plan */}
-      {tab === 'create' && (
-        <form onSubmit={handleCreatePlan} className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs max-w-2xl space-y-4 text-xs">
-          <h3 className="font-black text-base text-slate-900">{t('إنشاء خطة تقسيط جديدة للعميل', 'Create Customer Installment Plan')}</h3>
-          <div className="grid sm:grid-cols-2 gap-3.5">
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">{t('العميل *', 'Customer *')}</label>
-              <select required value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
-                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">{t('ربط برقم الفاتورة', 'Linked Invoice #')}</label>
-              <input value={form.invoiceNumber} onChange={(e) => setForm({ ...form, invoiceNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block font-bold text-slate-600 mb-1">{t('بيان / وصف العقد', 'Contract Description')}</label>
-              <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t('مثال: تقسيط جهاز كاشير + طابعة حرارية', 'e.g. POS Hardware Installment')} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">{t('إجمالي قيمة البيع *', 'Total Amount *')}</label>
-              <input type="number" required value={form.totalAmount} onChange={(e) => setForm({ ...form, totalAmount: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">{t('الدفعة المقدمة (المقدم)', 'Down Payment')}</label>
-              <input type="number" value={form.downPayment} onChange={(e) => setForm({ ...form, downPayment: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">{t('نسبة الفائدة / المرابحة (%)', 'Interest %')}</label>
-              <input type="number" value={form.interestPct} onChange={(e) => setForm({ ...form, interestPct: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 mb-1">{t('عدد الأقساط (شهور)', 'Months')}</label>
-              <select value={form.months} onChange={(e) => setForm({ ...form, months: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
-                {[3, 6, 9, 12, 18, 24].map((m) => <option key={m} value={m}>{m} شهور</option>)}
-              </select>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-slate-600 font-bold">{t('المبلغ المموّل بعد الفائدة:', 'Total Financed:')} <b>{formatMoney(financedPreview)}</b></div>
-              <div className="text-emerald-800 font-black text-base mt-0.5">{t('قيمة القسط الشهري:', 'Monthly Installment:')} {formatMoney(monthlyPreview)}</div>
-            </div>
-            <button type="submit" className="px-6 py-3 rounded-xl gradient-brand-rtl text-white font-extrabold text-sm shadow-md cursor-pointer">
-              {t('إنشاء العقد وجدولة الأقساط', 'Create Contract & Schedule')}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* TAB 4: Collection Report */}
-      {tab === 'reports' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="font-black text-base">{t('تقرير التحصيل والمتأخرات للتقسيط', 'Installments Collection Report')}</h3>
-            <button onClick={() => window.print()} className="px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer no-print">
-              <Printer className="w-4 h-4 inline me-1" /> {t('طباعة', 'Print')}
-            </button>
-          </div>
-          <div className="grid sm:grid-cols-3 gap-4 text-xs">
-            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
-              <div className="text-emerald-700 font-bold">{t('إجمالي المحصل (مقدم + أقساط)', 'Total Collected')}</div>
-              <div className="text-2xl font-black text-emerald-800 mt-1">{formatMoney(totalPaidVal)}</div>
-            </div>
-            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200">
-              <div className="text-amber-700 font-bold">{t('إجمالي الأقساط المتبقية', 'Total Remaining')}</div>
-              <div className="text-2xl font-black text-amber-800 mt-1">{formatMoney(totalRemainingVal)}</div>
-            </div>
-            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200">
-              <div className="text-rose-700 font-bold">{t('قيمة الأقساط المتأخرة', 'Overdue Amount')}</div>
-              <div className="text-2xl font-black text-rose-700 mt-1">
-                {formatMoney(overdueRows.reduce((s, r) => s + Number(r.amount || 0), 0))}
-              </div>
-            </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {installmentSystems.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50/70">
+                    <td className="px-3 py-2.5 font-extrabold text-slate-900">{s.name}</td>
+                    <td className="px-3 py-2.5 text-center font-mono font-black text-blue-700">{s.number}</td>
+                    <td className="px-3 py-2.5 text-center font-mono font-bold">{s.period}</td>
+                    <td className="px-3 py-2.5 text-center font-bold">{s.type}</td>
+                    <td className="px-3 py-2.5 text-center font-mono font-black text-emerald-700">{s.benefit}%</td>
+                    <td className="px-3 py-2.5">{s.benefitType}</td>
+                    <td className="px-3 py-2.5 text-slate-500">{s.description || '—'}</td>
+                    <td className="px-3 py-2.5 text-center no-print">
+                      <div className="inline-flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setSysModal({ ...s })}
+                          className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 className="w-3 h-3" />{t('تعديل', 'Edit')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeAddonRecord('installment_systems', s.id)}
+                          className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* Contract Schedule Modal */}
-      {selectedContract && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 my-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="font-black text-base text-slate-900">{selectedContract.customerName}</h3>
-                <div className="text-xs text-slate-500">{selectedContract.description} • {selectedContract.invoiceNumber}</div>
-              </div>
-              <button onClick={() => setSelectedContract(null)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+      {/* =================================================================== */}
+      {/* PAGE 2: كل المبيعات (/installment/sells — 12 Exact Columns)         */}
+      {/* =================================================================== */}
+      {view === 'sells' && (() => {
+        const filteredSells = invoices.filter((inv) => {
+          if (sellBranch !== 'all' && (inv.branch || settings.branchName) !== sellBranch) return false;
+          if (sellCustomer !== 'all' && (inv.customerName || 'عميل نقدي') !== sellCustomer) return false;
+          const total = Number(inv.total || 0);
+          const paid = Number(inv.paidAmount ?? total);
+          const st = paid >= total ? 'paid' : paid > 0 ? 'partial' : 'due';
+          if (sellPayStatus !== 'all' && st !== sellPayStatus) return false;
+          if (sellSearch.trim()) {
+            const q = sellSearch.trim().toLowerCase();
+            return (
+              String(inv.invoiceNumber || '').toLowerCase().includes(q) ||
+              String(inv.customerName || '').toLowerCase().includes(q)
+            );
+          }
+          return true;
+        });
+
+        return (
+          <div className="space-y-4 text-xs">
+            {/* Collapsible Filter */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden no-print">
+              <button
+                type="button"
+                onClick={() => setSellFilterOpen((p) => !p)}
+                className="w-full px-4 py-3 flex items-center justify-between font-black text-blue-700 cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5"><Filter className="w-4 h-4" />{t('التصفية', 'Filters')}</span>
+                <span className="text-[11px] text-slate-400">{sellFilterOpen ? '▲' : '▼'}</span>
+              </button>
+              {sellFilterOpen && (
+                <div className="px-4 pb-4 grid sm:grid-cols-4 gap-3 border-t border-slate-100 pt-3">
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">الفرع:</label>
+                    <select value={sellBranch} onChange={(e) => setSellBranch(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                      <option value="all">الكل</option>
+                      {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">زبون:</label>
+                    <select value={sellCustomer} onChange={(e) => setSellCustomer(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                      <option value="all">الكل</option>
+                      {customers.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">حالة الدفع:</label>
+                    <select value={sellPayStatus} onChange={(e) => setSellPayStatus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                      <option value="all">الكل</option>
+                      <option value="paid">مدفوع</option>
+                      <option value="partial">جزئي</option>
+                      <option value="due">مستحق</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">بحث برقم الفاتورة / العميل:</label>
+                    <input value={sellSearch} onChange={(e) => setSellSearch(e.target.value)} placeholder="بحث..." className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+
+            {/* 12-Column Installment Sales Table */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-x-auto">
+              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between no-print">
+                <h2 className="font-black text-sm text-slate-900">{t('كل المبيعات (إنشاء تقسيط على الفواتير)', 'All Sales — Add Installment')}</h2>
+                <ExcelToolbar
+                  compact
+                  fileName="مبيعات-التقسيط"
+                  sheetName="كل المبيعات"
+                  headers={['تاريخ', 'الفاتورة رقم.', 'اسم العميل', 'رقم الاتصال', 'الفرع', 'حالة الدفع', 'طريقة الدفع', 'المبلغ', 'المدفوع', 'بيع مستحق']}
+                  rows={filteredSells.map((inv) => {
+                    const tot = Number(inv.total || 0);
+                    const pd = Number(inv.paidAmount ?? tot);
+                    return [inv.date, inv.invoiceNumber, inv.customerName || 'عميل نقدي', inv.customerPhone || '', inv.branch || '', pd >= tot ? 'مدفوع' : pd > 0 ? 'جزئي' : 'مستحق', inv.paymentMethod || 'نقدا', tot, pd, Math.max(0, tot - pd)];
+                  })}
+                />
+              </div>
+
               <table className="w-full text-xs">
-                <thead className="bg-slate-50 text-slate-500 sticky top-0">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                   <tr>
-                    <th className="px-3 py-2.5 text-center">#</th>
-                    <th className="px-3 py-2.5 text-start">{t('تاريخ الاستحقاق', 'Due Date')}</th>
-                    <th className="px-3 py-2.5 text-end">{t('المبلغ', 'Amount')}</th>
-                    <th className="px-3 py-2.5 text-center">{t('الحالة', 'Status')}</th>
-                    <th className="px-3 py-2.5 text-center">{t('تحصيل', 'Collect')}</th>
+                    <th className="px-3 py-3 text-center no-print">خيار</th>
+                    <th className="px-3 py-3 text-start">تاريخ</th>
+                    <th className="px-3 py-3 text-start">الفاتورة رقم.</th>
+                    <th className="px-3 py-3 text-start">اسم العميل</th>
+                    <th className="px-3 py-3 text-start">رقم الاتصال</th>
+                    <th className="px-3 py-3 text-start">الفرع</th>
+                    <th className="px-3 py-3 text-center">حالة الدفع</th>
+                    <th className="px-3 py-3 text-center">طريقة الدفع</th>
+                    <th className="px-3 py-3 text-end">المبلغ</th>
+                    <th className="px-3 py-3 text-end">مدفوعات المبيعات</th>
+                    <th className="px-3 py-3 text-end">بيع مستحق</th>
+                    <th className="px-3 py-3 text-end">مرجعات البيع المستحقه</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {(installments.find((p) => p.id === selectedContract.id)?.schedule || []).map((row) => (
-                    <tr key={row.no}>
-                      <td className="px-3 py-2.5 text-center font-mono font-bold">{row.no}</td>
-                      <td className="px-3 py-2.5 font-mono">{row.dueDate}</td>
-                      <td className="px-3 py-2.5 text-end font-black">{formatMoney(row.amount)}</td>
-                      <td className="px-3 py-2.5 text-center">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${row.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
-                          {row.status === 'paid' ? `${t('مدفوع', 'Paid')} (${row.paidDate})` : t('مستحق', 'Pending')}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-center">
-                        {row.status !== 'paid' && (
-                          <button
-                            onClick={() => collectInstallmentRow(selectedContract.id, row.no)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
-                          >
-                            {t('تحصيل الآن', 'Collect')}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
+                  {filteredSells.length === 0 ? (
+                    <tr><td colSpan={12} className="px-4 py-8 text-center text-slate-400 font-bold">لا توجد فواتير مبيعات مطابقة</td></tr>
+                  ) : (
+                    filteredSells.map((inv) => {
+                      const tot = Number(inv.total || 0);
+                      const paid = Number(inv.paidAmount ?? tot);
+                      const due = Math.max(0, tot - paid);
+                      const payStatus = due <= 0.01 ? 'مدفوع' : paid > 0 ? 'جزئي' : 'مستحق';
+                      const alreadyPlanned = installments.some((p) => p.invoiceNumber === inv.invoiceNumber);
+                      return (
+                        <tr key={inv.id} className="hover:bg-slate-50/70">
+                          <td className="px-3 py-2.5 text-center relative no-print">
+                            <button
+                              type="button"
+                              onClick={() => openAddInstallmentForSale(inv)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
+                                alreadyPlanned
+                                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                  : 'bg-blue-600 text-white hover:bg-blue-700'
+                              }`}
+                            >
+                              <Banknote className="w-3 h-3" />
+                              {alreadyPlanned ? 'تقسيط إضافي' : 'تقسيط الفاتورة'}
+                            </button>
+                          </td>
+                          <td className="px-3 py-2.5 font-mono">{inv.date}</td>
+                          <td className="px-3 py-2.5 font-mono font-bold text-blue-700">{inv.invoiceNumber}</td>
+                          <td className="px-3 py-2.5 font-extrabold text-slate-900">{inv.customerName || 'عميل نقدي'}</td>
+                          <td className="px-3 py-2.5 font-mono text-slate-500">{inv.customerPhone || '—'}</td>
+                          <td className="px-3 py-2.5">{inv.branch || settings.branchName || 'الفرع الرئيسي'}</td>
+                          <td className="px-3 py-2.5 text-center">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${payStatus === 'مدفوع' ? 'bg-emerald-100 text-emerald-700' : payStatus === 'جزئي' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'}`}>
+                              {payStatus}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-center">{inv.paymentMethod || 'نقدا'}</td>
+                          <td className="px-3 py-2.5 text-end font-black">{formatMoney(tot)}</td>
+                          <td className="px-3 py-2.5 text-end font-bold text-emerald-700">{formatMoney(paid)}</td>
+                          <td className="px-3 py-2.5 text-end font-bold text-rose-600">{formatMoney(due)}</td>
+                          <td className="px-3 py-2.5 text-end text-slate-400">{formatMoney(inv.returnDue || 0)}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                <tfoot className="bg-slate-100 font-black border-t border-slate-200">
+                  <tr>
+                    <td colSpan={8} className="px-4 py-3 text-end">المجموع:</td>
+                    <td className="px-3 py-3 text-end text-blue-700">
+                      {formatMoney(filteredSells.reduce((s, i) => s + Number(i.total || 0), 0))}
+                    </td>
+                    <td className="px-3 py-3 text-end text-emerald-700">
+                      {formatMoney(filteredSells.reduce((s, i) => s + Number(i.paidAmount ?? i.total ?? 0), 0))}
+                    </td>
+                    <td className="px-3 py-3 text-end text-rose-600">
+                      {formatMoney(filteredSells.reduce((s, i) => s + Math.max(0, Number(i.total || 0) - Number(i.paidAmount ?? i.total ?? 0)), 0))}
+                    </td>
+                    <td className="px-3 py-3 text-end">{formatMoney(0)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* =================================================================== */}
+      {/* PAGE 3: عملاء التقسيط (/installment/customer — 6 Exact Columns)     */}
+      {/* =================================================================== */}
+      {view === 'customers' && (() => {
+        const filteredPlans = installments.filter(
+          (p) => custFilterName === 'all' || p.customerName === custFilterName
+        );
+        const custDueBalance = filteredPlans.reduce((sum, plan) => {
+          const rem = (plan.schedule || []).reduce((rs, r) => {
+            const tot = Number(r.totalAmount ?? r.amount ?? 0);
+            const pd = Number(r.paidAmount ?? (r.status === 'paid' ? tot : 0));
+            return rs + Math.max(0, tot - pd);
+          }, 0);
+          return sum + rem;
+        }, 0);
+
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4 text-xs">
+            <div className="grid sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('العملاء :', 'Customers:')}</label>
+                <select
+                  value={custFilterName}
+                  onChange={(e) => setCustFilterName(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-bold"
+                >
+                  <option value="all">{t('يرجى الاختيار (الكل)', 'All Customers')}</option>
+                  {uniqueInstallmentCustomers.map((cn) => (
+                    <option key={cn} value={cn}>{cn}</option>
                   ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{t('الرصيد المستحق:', 'Balance Due:')}</label>
+                <input
+                  readOnly
+                  value={formatMoney(custDueBalance)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-black text-rose-600"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end no-print">
+              <ExcelToolbar
+                compact
+                fileName="عملاء-التقسيط"
+                sheetName="عملاء التقسيط"
+                headers={['العميل', 'تاريخ بدء القسط', 'المبلغ الإجمالي', 'قيمة القسط', 'عدد الأقساط', 'عدد الأقساط المدفوعة']}
+                rows={filteredPlans.map((p) => [
+                  p.customerName,
+                  p.startDate,
+                  p.financedAmount || p.totalAmount,
+                  p.monthlyAmount,
+                  (p.schedule || []).length,
+                  (p.schedule || []).filter((r) => r.status === 'paid').length,
+                ])}
+              />
+            </div>
+
+            <div className="border border-slate-200 rounded-2xl overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3 text-start">{t('تاريخ بدء القسط', 'Start Date')}</th>
+                    <th className="px-4 py-3 text-end">{t('المبلغ الإجمالي', 'Total Amount')}</th>
+                    <th className="px-4 py-3 text-end">{t('قيمة القسط', 'Installment Value')}</th>
+                    <th className="px-4 py-3 text-center">{t('عدد الأقساط', 'Total Installments')}</th>
+                    <th className="px-4 py-3 text-center">{t('عدد الأقساط المدفوعة', 'Paid Installments')}</th>
+                    <th className="px-4 py-3 text-center no-print">{t('خيار', 'Action')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredPlans.length === 0 ? (
+                    <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400 font-bold">لا توجد بيانات متاحة في الجدول</td></tr>
+                  ) : (
+                    filteredPlans.map((plan) => {
+                      const paidCnt = (plan.schedule || []).filter((r) => r.status === 'paid').length;
+                      const totalCnt = (plan.schedule || []).length || plan.months || 1;
+                      return (
+                        <tr key={plan.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-2.5">
+                            <div className="font-mono font-bold text-slate-800">{plan.startDate}</div>
+                            <div className="text-[11px] font-black text-blue-700">{plan.customerName} ({plan.invoiceNumber})</div>
+                          </td>
+                          <td className="px-4 py-2.5 text-end font-black">{formatMoney(plan.financedAmount || plan.totalAmount)}</td>
+                          <td className="px-4 py-2.5 text-end font-black text-blue-700">{formatMoney(plan.monthlyAmount)}</td>
+                          <td className="px-4 py-2.5 text-center font-mono font-bold">{totalCnt}</td>
+                          <td className="px-4 py-2.5 text-center font-mono font-black text-emerald-700">{paidCnt} / {totalCnt}</td>
+                          <td className="px-4 py-2.5 text-center no-print">
+                            <div className="inline-flex gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSheetCustomer(plan.customerName);
+                                  setView('sheet');
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold cursor-pointer"
+                              >
+                                كشف الأقساط
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeInstallmentPlan(plan.id)}
+                                className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* =================================================================== */}
+      {/* PAGE 4: كشف الأقساط (/installment/installment — 4 KPIs + 13 Cols)   */}
+      {/* =================================================================== */}
+      {view === 'sheet' && (
+        <div className="space-y-4 text-xs">
+          {/* Exact 4 Colored Cash Cloud KPI Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 text-white p-4 shadow-sm flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-blue-100">{t('مديونية العميل (شاملة)', 'Total Customer Debt')}</span>
+                <User className="w-5 h-5 text-blue-200" />
+              </div>
+              <div className="text-2xl font-black mt-2">{formatMoney(customerTotalDebt)}</div>
+              <div className="text-[11px] text-blue-100 mt-1 border-t border-white/15 pt-1.5">{t('إجمالي الذمة المالية', 'Overall Financial Balance')}</div>
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-br from-cyan-600 to-teal-600 text-white p-4 shadow-sm flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-cyan-100">{t('المجموع المستحق (الأقساط)', 'Total Due (Installments)')}</span>
+                <FileSpreadsheet className="w-5 h-5 text-cyan-200" />
+              </div>
+              <div className="text-2xl font-black mt-2">{formatMoney(totalInstallmentsDueSum)}</div>
+              <div className="text-[11px] text-cyan-100 mt-1 border-t border-white/15 pt-1.5">{t('إجمالي الفواتير المختارة', 'Selected Invoices Total')}</div>
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-br from-emerald-600 to-green-700 text-white p-4 shadow-sm flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-emerald-100">{t('المبلغ المحصل (الأقساط)', 'Collected Amount')}</span>
+                <CheckCircle2 className="w-5 h-5 text-emerald-200" />
+              </div>
+              <div className="text-2xl font-black mt-2">{formatMoney(totalInstallmentsCollectedSum)}</div>
+              <div className="text-[11px] text-emerald-100 mt-1 border-t border-white/15 pt-1.5">{t('ما تم دفعه فعلياً', 'Actually Collected')}</div>
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-br from-rose-600 to-red-700 text-white p-4 shadow-sm flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-rose-100">{t('المبلغ المتبقي (الأقساط)', 'Remaining Balance')}</span>
+                <Clock className="w-5 h-5 text-rose-200" />
+              </div>
+              <div className="text-2xl font-black mt-2">{formatMoney(totalInstallmentsRemainingSum)}</div>
+              <div className="text-[11px] text-rose-100 mt-1 border-t border-white/15 pt-1.5">{t('مبالغ قيد الانتظار', 'Pending Collection')}</div>
+            </div>
+          </div>
+
+          {/* Collapsible Filters */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden no-print">
+            <button
+              type="button"
+              onClick={() => setSheetFilterOpen((p) => !p)}
+              className="w-full px-4 py-3 flex items-center justify-between font-black text-blue-700 cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5"><Filter className="w-4 h-4" />{t('التصفية', 'Filters')}</span>
+              <span className="text-[11px] text-slate-400">{sheetFilterOpen ? '▲' : '▼'}</span>
+            </button>
+            {sheetFilterOpen && (
+              <div className="px-4 pb-4 grid sm:grid-cols-5 gap-3 border-t border-slate-100 pt-3">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">العملاء :</label>
+                  <select value={sheetCustomer} onChange={(e) => setSheetCustomer(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                    <option value="all">اختر الكل</option>
+                    {uniqueInstallmentCustomers.map((cn) => <option key={cn} value={cn}>{cn}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">حالة القسط :</label>
+                  <select value={sheetStatus} onChange={(e) => setSheetStatus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                    <option value="all">الكل</option>
+                    <option value="مكتمل">مكتمل</option>
+                    <option value="جزئي">جزئي</option>
+                    <option value="مستحق الدفع">مستحق الدفع</option>
+                    <option value="متأخر">متأخر</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">من تاريخ :</label>
+                  <input type="date" value={sheetFrom} onChange={(e) => setSheetFrom(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">إلي تاريخ :</label>
+                  <input type="date" value={sheetTo} onChange={(e) => setSheetTo(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">بحث :</label>
+                  <input value={sheetSearch} onChange={(e) => setSheetSearch(e.target.value)} placeholder="فاتورة أو عميل..." className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Exact 13-Column كشف الأقساط Table */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-x-auto">
+            <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 no-print">
+              <h2 className="font-black text-sm text-slate-900">{t('كشف الأقساط', 'Installments Sheet')}</h2>
+              <div className="flex items-center gap-2">
+                <ExcelToolbar
+                  compact
+                  fileName="كشف-الأقساط"
+                  sheetName="كشف الأقساط"
+                  headers={['الرقم التسلسلي', 'رقم الفاتورة', 'عميل', 'تاريخ الاستحقاق', 'اجمالي مبلغ التقسيط', 'فائدة', 'المجموع', 'المبلغ المدفوع', 'المبلغ المتبقى', 'الأيام المتأخرة', 'حالة', 'تاريخ الدفع']}
+                  rows={filteredSheetRows.map((r) => [
+                    r.serial,
+                    r.invoiceNumber,
+                    r.customerName,
+                    r.dueDate,
+                    r.principalAmount,
+                    r.interestAmount,
+                    r.totalAmount,
+                    r.paidAmount,
+                    r.remainingAmount,
+                    r.overdueDays,
+                    r.statusLabel,
+                    r.paidDate || '—',
+                  ])}
+                />
+                <button type="button" onClick={() => window.print()} className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 font-extrabold cursor-pointer">
+                  <Printer className="w-3.5 h-3.5 inline me-1" />طباعة
+                </button>
+              </div>
+            </div>
+
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="px-3 py-3 text-center">الرقم التسلسلي</th>
+                  <th className="px-3 py-3 text-start">رقم الفاتورة</th>
+                  <th className="px-3 py-3 text-start">عميل</th>
+                  <th className="px-3 py-3 text-center">تاريخ الاستحقاق</th>
+                  <th className="px-3 py-3 text-end">اجمالي مبلغ التقسيط</th>
+                  <th className="px-3 py-3 text-end">فائدة</th>
+                  <th className="px-3 py-3 text-end">المجموع</th>
+                  <th className="px-3 py-3 text-end">المبلغ المدفوع</th>
+                  <th className="px-3 py-3 text-end">المبلغ المتبقى</th>
+                  <th className="px-3 py-3 text-center">الأيام المتأخرة</th>
+                  <th className="px-3 py-3 text-center">حالة</th>
+                  <th className="px-3 py-3 text-center">تاريخ الدفع</th>
+                  <th className="px-3 py-3 text-center no-print">الإجراءات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredSheetRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={13} className="px-4 py-10 text-center text-slate-400 font-bold">
+                      لا توجد بيانات متاحة في الجدول
+                    </td>
+                  </tr>
+                ) : (
+                  filteredSheetRows.map((row) => (
+                    <tr key={`${row.planId}-${row.no}`} className={`hover:bg-slate-50/70 ${row.overdueDays > 0 ? 'bg-rose-50/35' : ''}`}>
+                      <td className="px-3 py-2.5 text-center font-mono font-bold text-slate-600">#{row.no}</td>
+                      <td className="px-3 py-2.5 font-mono font-bold text-blue-700">{row.invoiceNumber}</td>
+                      <td className="px-3 py-2.5 font-extrabold text-slate-900">{row.customerName}</td>
+                      <td className="px-3 py-2.5 text-center font-mono">{row.dueDate}</td>
+                      <td className="px-3 py-2.5 text-end font-bold">{formatMoney(row.principalAmount)}</td>
+                      <td className="px-3 py-2.5 text-end text-slate-600">{formatMoney(row.interestAmount)}</td>
+                      <td className="px-3 py-2.5 text-end font-black text-slate-900">{formatMoney(row.totalAmount)}</td>
+                      <td className="px-3 py-2.5 text-end font-black text-emerald-700">{formatMoney(row.paidAmount)}</td>
+                      <td className="px-3 py-2.5 text-end font-black text-rose-600">{formatMoney(row.remainingAmount)}</td>
+                      <td className="px-3 py-2.5 text-center font-mono font-bold text-rose-600">
+                        {row.overdueDays > 0 ? `${row.overdueDays} يوم` : '0'}
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                            row.statusLabel === 'مكتمل'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : row.statusLabel === 'جزئي'
+                              ? 'bg-amber-100 text-amber-800'
+                              : row.statusLabel === 'متأخر'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-blue-100 text-blue-700'
+                          }`}
+                        >
+                          {row.statusLabel}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center font-mono text-slate-600">{row.paidDate || '—'}</td>
+                      <td className="px-3 py-2.5 text-center no-print">
+                        <div className="inline-flex items-center gap-1 flex-wrap justify-center">
+                          {row.remainingAmount > 0.01 && (
+                            <button
+                              type="button"
+                              onClick={() => openCollectModalForRow(row)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              تحصيل
+                            </button>
+                          )}
+                          {row.paidAmount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => openReceiptPreviewForRow(row)}
+                              className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Printer className="w-3 h-3" />
+                              طباعة الإيصال
+                            </button>
+                          )}
+                          {row.remainingAmount > 0.01 && (
+                            <a
+                              href={`https://wa.me/${String(row.customerPhone || '201124158545').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`مرحباً ${row.customerName}، تذكير باستحقاق قسط رقم ${row.no} بتاريخ ${row.dueDate} بقيمة ${formatMoney(row.remainingAmount)} — ${settings.businessName || 'المغربي كلاود'}`)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                              title="تذكير واتساب"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* PAGE 5: تقرير اجمالي (/installment/contacts — 4 Exact Columns)      */}
+      {/* =================================================================== */}
+      {view === 'report' && (() => {
+        const repRows = allRows.filter((r) => {
+          if (repCustomer !== 'all' && r.customerName !== repCustomer) return false;
+          if (repStatus === 'paid' && r.statusLabel !== 'مكتمل') return false;
+          if (repStatus === 'due' && r.statusLabel !== 'مستحق الدفع' && r.statusLabel !== 'جزئي') return false;
+          if (repStatus === 'overdue' && r.statusLabel !== 'متأخر') return false;
+          if (repFrom && r.dueDate < repFrom) return false;
+          if (repTo && r.dueDate > repTo) return false;
+          return true;
+        });
+
+        const byCustomerMap = {};
+        repRows.forEach((r) => {
+          if (!byCustomerMap[r.customerName]) {
+            byCustomerMap[r.customerName] = {
+              customerName: r.customerName,
+              customerPhone: r.customerPhone,
+              totalCount: 0,
+              paidCount: 0,
+              dueAmount: 0,
+            };
+          }
+          const entry = byCustomerMap[r.customerName];
+          entry.totalCount += 1;
+          if (r.statusLabel === 'مكتمل') entry.paidCount += 1;
+          entry.dueAmount += r.remainingAmount;
+        });
+        const custAggregates = Object.values(byCustomerMap);
+        const totalDueAll = custAggregates.reduce((s, c) => s + c.dueAmount, 0);
+
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 no-print">
+              <h2 className="font-black text-base text-slate-900">{t('تقرير اجمالي', 'Installments Contact Summary Report')}</h2>
+              <div className="flex items-center gap-2">
+                <ExcelToolbar
+                  compact
+                  fileName="تقرير-اجمالي-الأقساط"
+                  sheetName="تقرير اجمالي"
+                  headers={['عميل', 'حالة الدفعة', 'عدد الأقساط', 'المبلغ المتبقي']}
+                  rows={custAggregates.map((c) => [
+                    c.customerName,
+                    c.dueAmount <= 0 ? 'مكتمل' : `${c.paidCount}/${c.totalCount} مدفوع`,
+                    c.totalCount,
+                    c.dueAmount,
+                  ])}
+                />
+                <button type="button" onClick={() => window.print()} className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">
+                  <Printer className="w-3.5 h-3.5 inline me-1" />طباعة
+                </button>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-5 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/80 no-print">
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">العملاء :</label>
+                <select value={repCustomer} onChange={(e) => setRepCustomer(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                  <option value="all">كل</option>
+                  {uniqueInstallmentCustomers.map((cn) => <option key={cn} value={cn}>{cn}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">اجمالي المبلغ المستحق:</label>
+                <input readOnly value={formatMoney(totalDueAll)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-black text-rose-600" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">حالة القسط :</label>
+                <select value={repStatus} onChange={(e) => setRepStatus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                  <option value="all">الكل</option>
+                  <option value="paid">مدفوع</option>
+                  <option value="due">مستحق</option>
+                  <option value="overdue">متأخر</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">من تاريخ :</label>
+                <input type="date" value={repFrom} onChange={(e) => setRepFrom(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">إلي تاريخ :</label>
+                <input type="date" value={repTo} onChange={(e) => setRepTo(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+              </div>
+            </div>
+
+            <div className="border border-slate-200 rounded-2xl overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3 text-start">عميل</th>
+                    <th className="px-4 py-3 text-center">حالة الدفعة</th>
+                    <th className="px-4 py-3 text-center">عدد الأقساط</th>
+                    <th className="px-4 py-3 text-center no-print">خيار</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {custAggregates.length === 0 ? (
+                    <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400 font-bold">لا توجد بيانات متاحة في الجدول</td></tr>
+                  ) : (
+                    custAggregates.map((c) => (
+                      <tr key={c.customerName} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2.5 font-extrabold text-slate-900">{c.customerName}</td>
+                        <td className="px-4 py-2.5 text-center">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${c.dueAmount <= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                            {c.dueAmount <= 0 ? 'مدفوع بالكامل' : `متبقي ${formatMoney(c.dueAmount)}`}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-center font-mono font-bold">
+                          {c.paidCount} / {c.totalCount}
+                        </td>
+                        <td className="px-4 py-2.5 text-center no-print">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSheetCustomer(c.customerName);
+                              setView('sheet');
+                            }}
+                            className="px-3 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold cursor-pointer"
+                          >
+                            عرض الكشف
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* =================================================================== */}
+      {/* MODAL 1: إضافة / تعديل خطة التقسيط (/installment/system Modal)      */}
+      {/* =================================================================== */}
+      {sysModal && (
+        <div className="fixed inset-0 z-[95] bg-slate-900/55 flex items-center justify-center p-4 no-print">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!sysModal.name.trim()) return;
+              await saveAddonRecord('installment_systems', {
+                ...sysModal,
+                id: sysModal.id || `ins-sys-${Date.now()}`,
+                name: sysModal.name.trim(),
+                number: Number(sysModal.number || 6),
+                period: Number(sysModal.period || 1),
+                benefit: Number(sysModal.benefit || 0),
+                latfines: Number(sysModal.latfines || 0),
+              });
+              setSysModal(null);
+              showToast(t('تم حفظ خطة التقسيط بنجاح', 'Installment system saved'));
+            }}
+            className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-black text-sm text-slate-900">
+                {sysModal.id ? t('تعديل خطة التقسيط', 'Edit Plan') : t('إضافة خطة التقسيط', 'Add Installment Plan')}
+              </h3>
+              <button type="button" onClick={() => setSysModal(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">اسم الخطة:*</label>
+                <input required placeholder="Name" value={sysModal.name} onChange={(e) => setSysModal({ ...sysModal, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">عدد الأقساط :*</label>
+                <input type="number" min="1" required value={sysModal.number} onChange={(e) => setSysModal({ ...sysModal, number: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">فترة السداد بين الأقساط:</label>
+                <div className="flex gap-1.5">
+                  <input type="number" min="1" required value={sysModal.period} onChange={(e) => setSysModal({ ...sysModal, period: e.target.value })} className="w-24 px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                  <select value={sysModal.type} onChange={(e) => setSysModal({ ...sysModal, type: e.target.value })} className="flex-1 px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                    <option value="يوم">يوم</option>
+                    <option value="شهر">شهر</option>
+                    <option value="سنة">سنة</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">نسبة الفائدة % / نوع الفائدة:</label>
+                <div className="flex gap-1.5">
+                  <input type="number" step="0.1" required value={sysModal.benefit} onChange={(e) => setSysModal({ ...sysModal, benefit: e.target.value })} className="w-20 px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                  <select value={sysModal.benefitType} onChange={(e) => setSysModal({ ...sysModal, benefitType: e.target.value })} className="flex-1 px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                    <option value="فائدة بسيطة">فائدة بسيطة</option>
+                    <option value="فائدة مركبة">فائدة مركبة</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">عقوبة التأخير في السداد %:</label>
+                <div className="flex gap-1.5">
+                  <input type="number" step="0.1" required value={sysModal.latfines} onChange={(e) => setSysModal({ ...sysModal, latfines: e.target.value })} className="w-24 px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                  <select value={sysModal.latfinesType} onChange={(e) => setSysModal({ ...sysModal, latfinesType: e.target.value })} className="flex-1 px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                    <option value="يوم">يوم</option>
+                    <option value="شهر">شهر</option>
+                    <option value="سنة">سنة</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">وصف:</label>
+                <input value={sysModal.description || ''} onChange={(e) => setSysModal({ ...sysModal, description: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setSysModal(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">إغلاق</button>
+              <button type="submit" className="px-6 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">حفظ</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL 2: إضافة تقسيط من الفاتورة (Cash Cloud Add Installment Modal) */}
+      {/* =================================================================== */}
+      {addInstModal && (() => {
+        const principal = Math.max(0, Number(addInstModal.installmentValue || 0) - Number(addInstModal.advanced || 0));
+        const math = calcInstallmentMath({
+          principal,
+          count: Number(addInstModal.number || 1),
+          period: Number(addInstModal.period || 1),
+          unit: addInstModal.type || 'شهر',
+          benefitPct: Number(addInstModal.benefit || 0),
+          benefitType: addInstModal.benefitType || 'فائدة بسيطة',
+        });
+        return (
+          <div className="fixed inset-0 z-[95] bg-slate-900/55 flex items-center justify-center p-4 no-print">
+            <form onSubmit={handleSaveInstallmentFromSale} className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900">تقسيط الفاتورة — {addInstModal.invoiceNumber}</h3>
+                <button type="button" onClick={() => setAddInstModal(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+              </div>
+
+              <div className="grid sm:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+                <div><div className="text-[10px] text-slate-500">اسم العميل :</div><div className="font-black">{addInstModal.customerName}</div></div>
+                <div><div className="text-[10px] text-slate-500">إجمالي الفاتورة :</div><div className="font-black text-blue-700">{formatMoney(addInstModal.totalFat)}</div></div>
+                <div><div className="text-[10px] text-slate-500">إجمالي المدفوع :</div><div className="font-black text-emerald-700">{formatMoney(addInstModal.totalPaid)}</div></div>
+                <div><div className="text-[10px] text-slate-500">الدفع المستحق :</div><div className="font-black text-rose-600">{formatMoney(addInstModal.totalReq)}</div></div>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">خطة التقسيط:</label>
+                  <select
+                    value={addInstModal.systemId}
+                    onChange={(e) => {
+                      const sys = installmentSystems.find((s) => s.id === e.target.value);
+                      if (!sys) return;
+                      setAddInstModal((p) => ({
+                        ...p,
+                        systemId: sys.id,
+                        number: Number(sys.number || 6),
+                        period: Number(sys.period || 1),
+                        type: sys.type || 'شهر',
+                        benefit: Number(sys.benefit || 0),
+                        benefitType: sys.benefitType || 'فائدة بسيطة',
+                        latfines: Number(sys.latfines || 0),
+                        latfinesType: sys.latfinesType || 'شهر',
+                      }));
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                  >
+                    {installmentSystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">الدفع المقدم:</label>
+                  <input type="number" step="0.01" value={addInstModal.advanced} onChange={(e) => setAddInstModal({ ...addInstModal, advanced: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">اجمالي مبلغ التقسيط:</label>
+                  <input type="number" step="0.01" value={addInstModal.installmentValue} onChange={(e) => setAddInstModal({ ...addInstModal, installmentValue: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-blue-700" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">عدد الأقساط:*</label>
+                  <input type="number" value={addInstModal.number} onChange={(e) => setAddInstModal({ ...addInstModal, number: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">مدة القسط:</label>
+                  <div className="flex gap-1">
+                    <input type="number" value={addInstModal.period} onChange={(e) => setAddInstModal({ ...addInstModal, period: e.target.value })} className="w-16 px-2 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                    <select value={addInstModal.type} onChange={(e) => setAddInstModal({ ...addInstModal, type: e.target.value })} className="flex-1 px-2 py-2 rounded-xl border border-slate-200 font-bold">
+                      <option value="يوم">يوم</option><option value="شهر">شهر</option><option value="سنة">سنة</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">تاريخ أول قسط:</label>
+                  <input type="date" value={addInstModal.startDate} onChange={(e) => setAddInstModal({ ...addInstModal, startDate: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">نسبة الفائدة % <span className="text-[10px] text-rose-600">(سنوياً)</span>:</label>
+                  <input type="number" step="0.1" value={addInstModal.benefit} onChange={(e) => setAddInstModal({ ...addInstModal, benefit: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">نوع الفائدة:</label>
+                  <select value={addInstModal.benefitType} onChange={(e) => setAddInstModal({ ...addInstModal, benefitType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                    <option value="فائدة بسيطة">فائدة بسيطة</option><option value="فائدة مركبة">فائدة مركبة</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">غرامة التأخير %:</label>
+                  <input type="number" step="0.1" value={addInstModal.latfines} onChange={(e) => setAddInstModal({ ...addInstModal, latfines: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3 bg-emerald-50 border border-emerald-200 p-4 rounded-2xl text-center">
+                <div><div className="text-slate-600 font-bold">فائدة إجمالية :</div><div className="font-black text-base text-slate-900">{formatMoney(math.totalInterest)}</div></div>
+                <div><div className="text-slate-600 font-bold">إجمالي الدفع :</div><div className="font-black text-base text-blue-700">{formatMoney(math.totalPay)}</div></div>
+                <div><div className="text-slate-600 font-bold">قيمة القسط :</div><div className="font-black text-base text-emerald-700">{formatMoney(math.perInstallment)}</div></div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" onClick={() => setAddInstModal(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">إغلاق</button>
+                <button type="submit" className="px-6 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">إضافة وتوليد جدول الأقساط</button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
+
+      {/* =================================================================== */}
+      {/* MODAL 3: نافذة تحصيل القسط (Collect Payment + Print Option)          */}
+      {/* =================================================================== */}
+      {collectTarget && (
+        <div className="fixed inset-0 z-[95] bg-slate-900/55 flex items-center justify-center p-4 no-print">
+          <form onSubmit={handleConfirmCollection} className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-black text-sm text-slate-900">تحصيل القسط رقم #{collectTarget.no}</h3>
+                <p className="text-[11px] text-slate-500">{collectTarget.customerName} — فاتورة {collectTarget.invoiceNumber}</p>
+              </div>
+              <button type="button" onClick={() => setCollectTarget(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-3 text-center">
+              <div><div className="text-[10px] text-slate-500">قيمة القسط</div><div className="font-black text-slate-900">{formatMoney(collectTarget.totalAmount)}</div></div>
+              <div><div className="text-[10px] text-slate-500">المدفوع</div><div className="font-black text-emerald-700">{formatMoney(collectTarget.paidAmount)}</div></div>
+              <div><div className="text-[10px] text-slate-500">المتبقي</div><div className="font-black text-rose-600">{formatMoney(collectTarget.remainingAmount)}</div></div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">المبلغ المدفوع:*</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={collectForm.amount}
+                  onChange={(e) => setCollectForm((p) => ({ ...p, amount: e.target.value }))}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-mono font-black text-emerald-700"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">طريقة الدفع:*</label>
+                <select
+                  value={collectForm.paymentMethod}
+                  onChange={(e) => setCollectForm((p) => ({ ...p, paymentMethod: e.target.value }))}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
+                >
+                  <option value="نقدا">نقدا</option>
+                  <option value="بطاقة">بطاقة</option>
+                  <option value="تحويل بنكي">تحويل بنكي</option>
+                  <option value="فودافون كاش / محفظة">فودافون كاش / محفظة</option>
+                  <option value="شيك بنكي">شيك بنكي</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">تاريخ الدفع:</label>
+                <input
+                  type="date"
+                  value={collectForm.paidDate}
+                  onChange={(e) => setCollectForm((p) => ({ ...p, paidDate: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">ملاحظات:</label>
+                <input
+                  value={collectForm.notes}
+                  onChange={(e) => setCollectForm((p) => ({ ...p, notes: e.target.value }))}
+                  placeholder="اختياري..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 font-extrabold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-2.5 rounded-xl cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(collectForm.autoPrintReceipt)}
+                onChange={(e) => setCollectForm((p) => ({ ...p, autoPrintReceipt: e.target.checked }))}
+                className="w-4 h-4 accent-blue-600"
+              />
+              <Printer className="w-4 h-4" />
+              <span>طباعة إيصال التحصيل تلقائياً عند الحفظ</span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setCollectTarget(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">إغلاق</button>
+              <button type="submit" className="px-5 py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                <Printer className="w-4 h-4" />
+                حفظ التحصيل وطباعة الإيصال
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL 4: إيصال تحصيل القسط (Receipt Preview & Thermal/A4 Print)     */}
+      {/* =================================================================== */}
+      {receiptData && (
+        <div className="fixed inset-0 z-[98] bg-slate-900/65 flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <Receipt className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-black text-sm text-slate-900">إيصال تحصيل قسط</h3>
+                  <p className="text-[11px] font-mono text-emerald-700 font-bold">{receiptData.receiptNo}</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setReceiptData(null)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
+              <div className="text-center border-b border-dashed border-slate-300 pb-2 mb-2">
+                <div className="font-black text-sm text-slate-900">{settings.businessName || 'المغــــــربي كلاود'}</div>
+                <div className="text-[11px] text-slate-500">سند / إيصال سداد قسط</div>
+              </div>
+              <div className="flex justify-between"><span className="text-slate-500">العميل:</span><span className="font-black text-slate-900">{receiptData.customerName}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">رقم الفاتورة:</span><span className="font-mono font-bold text-blue-700">{receiptData.invoiceNumber}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">رقم القسط:</span><span className="font-bold">#{receiptData.installmentNo} من {receiptData.totalInstallments}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">تاريخ التحصيل:</span><span className="font-mono">{receiptData.paidDate}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">طريقة الدفع:</span><span className="font-bold">{receiptData.paymentMethod}</span></div>
+              <div className="flex justify-between pt-2 border-t border-slate-200"><span className="font-bold text-emerald-700">المبلغ المحصل الآن:</span><span className="font-black text-base text-emerald-700">{formatMoney(receiptData.collectedNow)}</span></div>
+              <div className="flex justify-between"><span className="font-bold text-amber-700">إجمالي المتبقي على العقد:</span><span className="font-black text-amber-700">{formatMoney(receiptData.contractRemainingAfter)}</span></div>
+              <div className="flex justify-center pt-2">
+                <QrCodeSvg value={`${receiptData.receiptNo}|${receiptData.customerName}|${receiptData.collectedNow}`} size={72} />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => triggerPrintReceiptWindow(receiptData, 'thermal')}
+                className="py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                طباعة الإيصال (حراري)
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerPrintReceiptWindow(receiptData, 'a4')}
+                className="py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                طباعة A4
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <a
+                href={`https://wa.me/${String(receiptData.customerPhone || '201124158545').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`✅ إيصال تحصيل قسط (${receiptData.receiptNo})\nالعميل: ${receiptData.customerName}\nالقسط رقم: #${receiptData.installmentNo} من ${receiptData.totalInstallments}\nالمبلغ المدفوع: ${formatMoney(receiptData.collectedNow)}\nالمتبقي على العقد: ${formatMoney(receiptData.contractRemainingAfter)}\nشكراً لتعاملكم معنا — ${settings.businessName || 'المغربي كلاود'}`)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center justify-center gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4" />
+                إرسال الإيصال واتساب
+              </a>
+              <button type="button" onClick={() => setReceiptData(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">
+                إغلاق
+              </button>
             </div>
           </div>
         </div>

@@ -1247,15 +1247,35 @@ export function AppProvider({ children }) {
     return saved;
   };
 
-  const collectInstallmentRow = async (planId, rowNo) => {
+  const collectInstallmentRow = async (planId, rowNo, payDetails = {}) => {
     const plan = installments.find((p) => p.id === planId);
-    if (!plan) return;
-    const today = new Date().toISOString().slice(0, 10);
-    const nextSchedule = (plan.schedule || []).map((r) =>
-      r.no === rowNo ? { ...r, status: 'paid', paidDate: today } : r
-    );
+    if (!plan) return null;
+    const today = payDetails.paidDate || new Date().toISOString().slice(0, 10);
+    const receiptNo = payDetails.receiptNo || `INS-REC-${String(Date.now()).slice(-6)}`;
+    let updatedRowObj = null;
+    const nextSchedule = (plan.schedule || []).map((r) => {
+      if (r.no !== rowNo) return r;
+      const totalRow = Number(r.totalAmount ?? r.amount ?? 0);
+      const prevPaid = Number(r.paidAmount ?? (r.status === 'paid' ? totalRow : 0));
+      const addPay = payDetails.amount != null ? Number(payDetails.amount) : Math.max(0, totalRow - prevPaid);
+      const newPaid = Math.min(totalRow, Math.max(0, prevPaid + addPay));
+      const isFull = newPaid >= totalRow - 0.01;
+      updatedRowObj = {
+        ...r,
+        paidAmount: newPaid,
+        status: isFull ? 'paid' : newPaid > 0 ? 'partial' : 'pending',
+        paidDate: today,
+        paymentMethod: payDetails.paymentMethod || r.paymentMethod || 'نقدا',
+        notes: payDetails.notes ?? r.notes ?? '',
+        receiptNo,
+        collectedAmountNow: addPay,
+        collectorName: user?.displayName || user?.name || 'Admin',
+      };
+      return updatedRowObj;
+    });
     await upsertItem('installments', setInstallments, { ...plan, schedule: nextSchedule });
     showToast(lang === 'ar' ? `تم تحصيل القسط رقم ${rowNo} بنجاح!` : `Installment #${rowNo} collected!`);
+    return updatedRowObj;
   };
 
   const removeInstallmentPlan = async (id) => {

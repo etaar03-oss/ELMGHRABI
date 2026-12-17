@@ -236,6 +236,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const sectorFocus = !isSuperAdmin && settings.activeSector?.focusMode ? settings.activeSector : null;
 
   const isGroupAllowed = (groupId) => {
+    if (groupId === 'group-installments') return isModuleAllowed('installments');
     if (isSuperAdmin) return true;
     if (restrictedGroups.includes(groupId)) return false;
     if (sectorFocus && Array.isArray(sectorFocus.coreGroups)) {
@@ -435,15 +436,40 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
         section: t('موديولات مضافة', 'Add-on Modules'),
         items: [
           ...MARKETPLACE_MODULES.filter((mod) => {
-            if (mod.id === 'emenu' || mod.id === 'bookings' || mod.id === 'hr' || mod.id === 'multi_branches' || mod.id === 'multi_printers') return false;
+            if (
+              mod.id === 'emenu' ||
+              mod.id === 'bookings' ||
+              mod.id === 'hr' ||
+              mod.id === 'multi_branches' ||
+              mod.id === 'multi_printers' ||
+              mod.id === 'installments'
+            ) {
+              return false;
+            }
             const isEnabled = (settings.subscription?.enabledModules || []).includes(mod.id);
             if (!isEnabled) return false;
             return isModuleAllowed(mod.id);
           }).map((mod) => ({
-            id: mod.id === 'installments' ? 'installments' : `addon-${mod.id}`,
-            icon: mod.id === 'installments' ? CalendarClock : Store,
+            id: `addon-${mod.id}`,
+            icon: Store,
             label: mod.nameAr,
           })),
+          ...((settings.subscription?.enabledModules || []).includes('installments') && isModuleAllowed('installments')
+            ? [
+                {
+                  id: 'group-installments',
+                  icon: CalendarClock,
+                  label: t('إدارة الأقساط', 'Installments Management'),
+                  children: [
+                    { id: 'installment-plans', label: t('خطط الأقساط', 'Installment Plans') },
+                    { id: 'installment-sells', label: t('كل المبيعات', 'Installment Sales') },
+                    { id: 'installment-customers', label: t('عملاء التقسيط', 'Installment Customers') },
+                    { id: 'installments', label: t('كشف الأقساط', 'Installments Sheet') },
+                    { id: 'installment-report', label: t('تقرير اجمالي', 'Installments Summary Report') },
+                  ],
+                },
+              ]
+            : []),
           ...(isModuleAllowed('hr')
             ? [{ id: 'hr-payroll', icon: Users, label: t('شؤون الموظفين والرواتب (HR)', 'HR & Payroll') }]
             : []),

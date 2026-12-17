@@ -164,7 +164,11 @@ const PAGE_TITLES = {
   'sell-return': ['مرتجع المبيعات', 'Sales Return'],
   shipments: ['الشحن والتوصيل', 'Shipments'],
   discounts: ['خصومات ترويجية', 'Discounts'],
-  installments: ['إدارة الأقساط', 'Installments'],
+  installments: ['كشف الأقساط - إدارة الأقساط', 'Installments Sheet'],
+  'installment-plans': ['خطط الأقساط - إدارة الأقساط', 'Installment Plans'],
+  'installment-sells': ['كل المبيعات - إدارة الأقساط', 'Installment Sales'],
+  'installment-customers': ['عملاء التقسيط', 'Installment Customers'],
+  'installment-report': ['تقرير اجمالي الأقساط', 'Installments Summary Report'],
   bookings: ['الحجوزات', 'Bookings'],
   emenu: ['المنيو الإلكتروني', 'Digital Menu'],
   'hr-payroll': ['إدارة الموظفين والرواتب (HR)', 'HR & Payroll'],
@@ -453,7 +457,15 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
       case 'sales-create':
         return <CreateInvoicePage onSelectTab={guardedSelectTab} />;
       case 'installments':
-        return <InstallmentsPage />;
+        return <InstallmentsPage initialView="sheet" />;
+      case 'installment-plans':
+        return <InstallmentsPage initialView="plans" />;
+      case 'installment-sells':
+        return <InstallmentsPage initialView="sells" />;
+      case 'installment-customers':
+        return <InstallmentsPage initialView="customers" />;
+      case 'installment-report':
+        return <InstallmentsPage initialView="report" />;
       case 'bookings':
         return <BookingsPage />;
       case 'emenu':
