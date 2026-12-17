@@ -13,8 +13,14 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import {
+  RepairSettingsPanel,
+  DEFAULT_REPAIR_STATUSES,
+  DEFAULT_REPAIR_GENERAL_CFG,
+  DEFAULT_JOBSHEET_PDF_CFG,
+} from '../components/RepairSettingsPanel';
 
-const REPAIR_STATUSES = ['قيد الفحص', 'جاري الصيانة', 'بانتظار قطع غيار', 'جاهز للتسليم', 'مكتمل'];
+const FALLBACK_STATUSES = ['قيد الفحص', 'جاري الصيانة', 'بانتظار قطع غيار', 'جاهز للتسليم', 'مكتمل'];
 
 export function RepairMaintenancePage({ onSelectTab }) {
   const {
@@ -35,6 +41,40 @@ export function RepairMaintenancePage({ onSelectTab }) {
   const [jobFilterTab, setJobFilterTab] = useState('pending'); // 'pending' | 'completed'
 
   const jobSheets = addonData.repair_jobs || [];
+  const repairStatusObjs = useMemo(() => {
+    const saved = addonData.repair_statuses || [];
+    const list = saved.length > 0 ? saved : DEFAULT_REPAIR_STATUSES;
+    return [...list].sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+  }, [addonData.repair_statuses]);
+  const REPAIR_STATUSES = repairStatusObjs.map((s) => s.name);
+  const completedStatusNames = useMemo(
+    () =>
+      new Set(
+        repairStatusObjs
+          .filter((s) => s.isCompletedStatus || s.name === 'مكتمل')
+          .map((s) => s.name)
+      ),
+    [repairStatusObjs]
+  );
+
+  const generalCfg = useMemo(
+    () => ({ ...DEFAULT_REPAIR_GENERAL_CFG, ...((addonData.repair_config || [])[0] || {}) }),
+    [addonData.repair_config]
+  );
+  const pdfCfg = useMemo(
+    () => ({ ...DEFAULT_JOBSHEET_PDF_CFG, ...((addonData.repair_jobsheet_pdf_config || [])[0] || {}) }),
+    [addonData.repair_jobsheet_pdf_config]
+  );
+  const savedDevices = addonData.repair_devices || [];
+  const savedModels = addonData.repair_device_models || [];
+  const savedBrands = addonData.brands || [];
+
+  const splitChips = (str, sep = ',') =>
+    String(str || '')
+      .split(sep)
+      .map((x) => x.trim())
+      .filter(Boolean);
+
   const customers = contacts.filter((c) => c.type === 'customer' || c.type === 'both');
   const branchesList = useMemo(() => {
     const s = new Set([settings.branchName || 'الفرع الرئيسي']);
@@ -50,22 +90,85 @@ export function RepairMaintenancePage({ onSelectTab }) {
     device: '',
     model: '',
     serialNumber: '',
-    status: 'قيد الفحص',
+    password: '',
+    status: generalCfg.defaultStatus || REPAIR_STATUSES[0] || 'قيد الفحص',
     dueDate: todayIso,
     estimatedCost: '',
+    productConfig: '',
     deviceCondition: '',
     problemReported: '',
+    checklistDone: {},
+    customFields: {},
   });
 
-  const pendingJobs = jobSheets.filter((j) => j.status !== 'مكتمل');
-  const completedJobs = jobSheets.filter((j) => j.status === 'مكتمل');
+  const pendingJobs = jobSheets.filter((j) => !completedStatusNames.has(j.status));
+  const completedJobs = jobSheets.filter((j) => completedStatusNames.has(j.status));
+
+  const printJobSheetOrLabel = (job, mode = 'pdf') => {
+    const w = window.open('', '_blank', 'width=820,height=720');
+    if (!w) return;
+    if (mode === 'label') {
+      const lw = pdfCfg.labelWidth || 75;
+      const lh = pdfCfg.labelHeight || 50;
+      w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${job.jobNumber}</title>
+      <style>
+        @page { size: ${lw}mm ${lh}mm; margin: 2mm; }
+        body { font-family: Tahoma, Arial, sans-serif; margin: 0; padding: 3mm; font-size: 10px; color: #111; }
+        .box { border: 1px dashed #333; padding: 2.5mm; width: calc(${lw}mm - 8mm); min-height: calc(${lh}mm - 8mm); }
+        .title { font-weight: 900; font-size: 12px; border-bottom: 1px solid #ccc; padding-bottom: 2px; margin-bottom: 4px; display:flex; justify-content:space-between; }
+        .row { margin: 2px 0; }
+        .barcode { margin-top: 5px; padding: 3px; background:#f3f4f6; text-align:center; font-family: monospace; font-weight: 900; letter-spacing: 2px; }
+      </style></head><body><div class="box">
+        <div class="title"><span>${settings.businessName || 'المغربي كلاود'}</span>${pdfCfg.showJobSheetNumber ? `<span>${job.jobNumber}</span>` : ''}</div>
+        ${pdfCfg.showCustomerNameInLabel ? `<div class="row"><b>العميل:</b> ${job.customerName || ''}</div>` : ''}
+        ${pdfCfg.showStatusInLabel ? `<div class="row"><b>الحالة:</b> ${job.status || ''}</div>` : ''}
+        ${pdfCfg.showDueDateInLabel ? `<div class="row"><b>الاستحقاق:</b> ${job.dueDate || ''}</div>` : ''}
+        ${pdfCfg.showBrandInLabel ? `<div class="row"><b>الجهاز:</b> ${[job.brand, job.device, job.model].filter(Boolean).join(' / ')}</div>` : ''}
+        ${pdfCfg.showSrNoInLabel ? `<div class="row"><b>S/N:</b> ${job.serialNumber || ''}</div>` : ''}
+        ${pdfCfg.showLocationInLabel ? `<div class="row"><b>الفرع:</b> ${job.branch || ''}</div>` : ''}
+        ${pdfCfg.showProblemInLabel && job.problemReported ? `<div class="row"><b>العطل:</b> ${job.problemReported}</div>` : ''}
+        ${pdfCfg.showPasswordInLabel && job.password ? `<div class="row"><b>الرمز:</b> ${job.password}</div>` : ''}
+        ${pdfCfg.showBarcodeInLabel ? `<div class="barcode">*${job.jobNumber}*</div>` : ''}
+      </div><script>setTimeout(()=>window.print(),250)</script></body></html>`);
+      w.document.close();
+      return;
+    }
+    w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${job.jobNumber}</title>
+    <style>
+      body { font-family: Tahoma, Arial, sans-serif; padding: 24px; color: #111; font-size: 12px; }
+      .hdr { display:flex; justify-content:space-between; border-bottom: 2px solid #1868db; padding-bottom: 10px; margin-bottom: 16px; }
+      table { width:100%; border-collapse:collapse; margin: 12px 0; }
+      th, td { border: 1px solid #cbd5e1; padding: 8px; text-align:right; }
+      th { background:#f8fafc; }
+      .tc { margin-top: 16px; padding: 10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:11px; white-space:pre-line; }
+      .cut { margin-top: 22px; border-top: 2px dashed #64748b; padding-top: 10px; display:flex; justify-content:space-between; }
+    </style></head><body>
+      <div class="hdr">
+        <div><h2 style="margin:0">${settings.businessName || 'المغربي كلاود'}</h2><div>${job.branch || ''}</div></div>
+        <div><b>رقم طلب الصيانة: ${job.jobNumber}</b><div>التاريخ: ${job.createdAt || todayIso}</div><div>الاستحقاق: ${job.dueDate || '—'}</div></div>
+      </div>
+      ${pdfCfg.showCustomer ? `<div><b>${pdfCfg.customerLabel || 'العميل:'}</b> ${job.customerName || ''}</div>` : ''}
+      <table>
+        <tr><th>نوع الخدمة</th><td>${job.serviceType || ''}</td><th>الحالة</th><td>${job.status || ''}</td></tr>
+        <tr><th>الماركة / الجهاز / الموديل</th><td>${[job.brand, job.device, job.model].filter(Boolean).join(' / ') || '—'}</td><th>السيريال / IMEI</th><td>${job.serialNumber || '—'}</td></tr>
+        <tr><th>حالة الاستلام</th><td>${job.deviceCondition || '—'}</td><th>تكوين المنتج</th><td>${job.productConfig || '—'}</td></tr>
+        <tr><th>العطل المبلغ عنه</th><td colspan="3">${job.problemReported || '—'}</td></tr>
+        <tr><th>التكلفة المقدرة</th><td colspan="3"><b>${formatMoney(job.estimatedCost || 0)}</b></td></tr>
+      </table>
+      ${generalCfg.repairTcCondition ? `<div class="tc"><b>شروط وأحكام الإصلاح:</b><br/>${generalCfg.repairTcCondition}</div>` : ''}
+      ${pdfCfg.showCutoutSection ? `<div class="cut"><span>إيصال استلام العميل — ${job.jobNumber}</span><span>الجهاز: ${[job.brand, job.device, job.model].filter(Boolean).join(' ')}</span><span>التوقيع: ................</span></div>` : ''}
+      <script>setTimeout(()=>window.print(),250)</script>
+    </body></html>`);
+    w.document.close();
+  };
 
   const handleSaveJob = async (e) => {
     e.preventDefault();
     if (!form.customerName.trim() || !form.serialNumber.trim()) return;
+    const prefix = (generalCfg.jobSheetPrefix || 'JOB-').trim();
     await saveAddonRecord('repair_jobs', {
       id: `rep-${Date.now()}`,
-      jobNumber: `JOB-${String(Date.now()).slice(-5)}`,
+      jobNumber: `${prefix}${String(Date.now()).slice(-5)}`,
       ...form,
       estimatedCost: Number(form.estimatedCost || 0),
       createdBy: user?.name || 'admin',
@@ -79,11 +182,15 @@ export function RepairMaintenancePage({ onSelectTab }) {
       device: '',
       model: '',
       serialNumber: '',
-      status: 'قيد الفحص',
+      password: '',
+      status: generalCfg.defaultStatus || REPAIR_STATUSES[0] || 'قيد الفحص',
       dueDate: todayIso,
       estimatedCost: '',
+      productConfig: '',
       deviceCondition: '',
       problemReported: '',
+      checklistDone: {},
+      customFields: {},
     });
     setTab('job-sheets');
     showToast(t('تم تسجيل طلب الصيانة بنجاح', 'Repair job sheet saved'));
@@ -136,16 +243,19 @@ export function RepairMaintenancePage({ onSelectTab }) {
         </div>
         <div className="flex flex-wrap gap-1 border-t border-slate-100 pt-2">
           {[
-            { id: 'dashboard', label: 'لوحة المتابعة', icon: Wrench },
+            { id: 'dashboard', label: 'إدارة قسم الصيانة', icon: Wrench },
             { id: 'job-sheets', label: 'طلبات الصيانة', icon: ClipboardList },
             { id: 'create', label: 'إضافة طلب صيانة', icon: Plus },
             { id: 'invoices', label: 'قائمة الفواتير', icon: Receipt },
-            { id: 'pos-repair', label: 'إضافة فاتورة (POS الصيانة)', icon: Plus },
+            { id: 'pos-repair', label: 'إضافة فاتورة (POS)', icon: Plus },
+            { id: 'brands', label: 'ماركات الاصناف', icon: Wrench },
             { id: 'settings', label: 'إعدادات', icon: Settings },
           ].map((tb) => (
             <button
               key={tb.id}
-              onClick={() => (tb.id === 'pos-repair' ? onSelectTab?.('pos-repair') : setTab(tb.id))}
+              onClick={() =>
+                tb.id === 'pos-repair' || tb.id === 'brands' ? onSelectTab?.(tb.id) : setTab(tb.id)
+              }
               className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${
                 tab === tb.id ? 'gradient-brand-rtl text-white' : 'text-slate-600 hover:bg-slate-100'
               }`}
@@ -224,9 +334,11 @@ export function RepairMaintenancePage({ onSelectTab }) {
                         <td className="px-3 py-2.5 text-center no-print">
                           <div className="inline-flex gap-1">
                             {!j.invoiceNumber && (
-                              <button onClick={() => handleConvertJobToInvoice(j)} className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"><ArrowRightLeft className="w-3 h-3" />فاتورة</button>
+                              <button type="button" onClick={() => handleConvertJobToInvoice(j)} className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"><ArrowRightLeft className="w-3 h-3" />فاتورة</button>
                             )}
-                            <button onClick={() => removeAddonRecord('repair_jobs', j.id)} className="p-1 rounded bg-rose-50 text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                            <button type="button" onClick={() => printJobSheetOrLabel(j, 'pdf')} title="طباعة PDF طلب الصيانة" className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"><Printer className="w-3 h-3" />PDF</button>
+                            <button type="button" onClick={() => printJobSheetOrLabel(j, 'label')} title="طباعة ملصق الصيانة" className="px-2 py-1 rounded-lg bg-purple-50 text-purple-700 text-[11px] font-bold cursor-pointer">ملصق</button>
+                            <button type="button" onClick={() => removeAddonRecord('repair_jobs', j.id)} className="p-1 rounded bg-rose-50 text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-center font-bold">{j.serviceType}</td>
@@ -282,19 +394,26 @@ export function RepairMaintenancePage({ onSelectTab }) {
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">الماركة:</label>
-              <input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} placeholder="Apple / Samsung / HP..." className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+              <input list="rep-brands" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} placeholder="Apple / Samsung / HP..." className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+              <datalist id="rep-brands">{savedBrands.map((b) => <option key={b.id} value={b.name} />)}</datalist>
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">الجهاز:</label>
-              <input value={form.device} onChange={(e) => setForm({ ...form, device: e.target.value })} placeholder="موبايل / لابتوب / طابعة..." className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+              <input list="rep-devices" value={form.device} onChange={(e) => setForm({ ...form, device: e.target.value })} placeholder="موبايل / لابتوب / طابعة..." className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+              <datalist id="rep-devices">{savedDevices.map((d) => <option key={d.id} value={d.name} />)}</datalist>
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">موديل الجهاز:</label>
-              <input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="iPhone 15 / ThinkPad..." className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+              <input list="rep-models" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="iPhone 15 / ThinkPad..." className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+              <datalist id="rep-models">{savedModels.map((m) => <option key={m.id} value={m.name} />)}</datalist>
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">رقم سري / السيريال نمبر:*</label>
               <input required value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-mono" />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">كلمة سر الجهاز:</label>
+              <input value={form.password || ''} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="اختياري..." className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">الحالة:*</label>
@@ -310,11 +429,66 @@ export function RepairMaintenancePage({ onSelectTab }) {
               <label className="block font-bold text-slate-700 mb-1">التكلفة المقدرة:</label>
               <input type="number" step="0.01" value={form.estimatedCost} onChange={(e) => setForm({ ...form, estimatedCost: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-mono font-bold" />
             </div>
-            <div className="sm:col-span-2">
-              <label className="block font-bold text-slate-700 mb-1">العطل المبلغ عنه وتفاصيل الجهاز:</label>
-              <input value={form.problemReported} onChange={(e) => setForm({ ...form, problemReported: e.target.value })} placeholder="وصف العطل وحالة الاستلام..." className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">تكوين المنتج:</label>
+              <input value={form.productConfig || ''} onChange={(e) => setForm({ ...form, productConfig: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+              <div className="flex flex-wrap gap-1 mt-1">
+                {splitChips(generalCfg.productConfiguration).map((ch) => (
+                  <button key={ch} type="button" onClick={() => setForm((p) => ({ ...p, productConfig: p.productConfig ? `${p.productConfig}, ${ch}` : ch }))} className="px-2 py-0.5 rounded bg-slate-100 hover:bg-blue-50 text-[10px] font-bold cursor-pointer">+ {ch}</button>
+                ))}
+              </div>
             </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">حالة المنتج عند الاستلام:</label>
+              <input value={form.deviceCondition || ''} onChange={(e) => setForm({ ...form, deviceCondition: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+              <div className="flex flex-wrap gap-1 mt-1">
+                {splitChips(generalCfg.productCondition).map((ch) => (
+                  <button key={ch} type="button" onClick={() => setForm((p) => ({ ...p, deviceCondition: p.deviceCondition ? `${p.deviceCondition}, ${ch}` : ch }))} className="px-2 py-0.5 rounded bg-slate-100 hover:bg-emerald-50 text-[10px] font-bold cursor-pointer">+ {ch}</button>
+                ))}
+              </div>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-bold text-slate-700 mb-1">المشكلة التي أبلغ عنها العميل:</label>
+              <input value={form.problemReported} onChange={(e) => setForm({ ...form, problemReported: e.target.value })} placeholder="وصف العطل وحالة الاستلام..." className="w-full px-3 py-2.5 rounded-xl border border-slate-200" />
+              <div className="flex flex-wrap gap-1 mt-1">
+                {splitChips(generalCfg.problemReportedByCustomer).map((ch) => (
+                  <button key={ch} type="button" onClick={() => setForm((p) => ({ ...p, problemReported: p.problemReported ? `${p.problemReported}, ${ch}` : ch }))} className="px-2 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 text-[10px] font-bold cursor-pointer">+ {ch}</button>
+                ))}
+              </div>
+            </div>
+            {[1, 2, 3, 4, 5].map((num) => {
+              const lbl = generalCfg[`jobSheetCustomField${num}`];
+              if (!lbl) return null;
+              return (
+                <div key={num}>
+                  <label className="block font-bold text-slate-700 mb-1">{lbl}:</label>
+                  <input
+                    value={form.customFields?.[`f${num}`] || ''}
+                    onChange={(e) => setForm((p) => ({ ...p, customFields: { ...(p.customFields || {}), [`f${num}`]: e.target.value } }))}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200"
+                  />
+                </div>
+              );
+            })}
           </div>
+          {splitChips(generalCfg.defaultRepairChecklist, '|').length > 0 && (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="font-bold text-slate-700">قائمة فحص الإصلاح الافتراضية:</div>
+              <div className="flex flex-wrap gap-4">
+                {splitChips(generalCfg.defaultRepairChecklist, '|').map((chk) => (
+                  <label key={chk} className="inline-flex items-center gap-1.5 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.checklistDone?.[chk])}
+                      onChange={(e) => setForm((p) => ({ ...p, checklistDone: { ...(p.checklistDone || {}), [chk]: e.target.checked } }))}
+                      className="w-4 h-4 accent-blue-600"
+                    />
+                    {chk}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
             <button type="button" onClick={() => setTab('job-sheets')} className="px-4 py-2 rounded-xl bg-slate-100 font-extrabold cursor-pointer">إلغاء</button>
             <button type="submit" className="px-6 py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer">حفظ طلب الصيانة</button>
@@ -322,12 +496,7 @@ export function RepairMaintenancePage({ onSelectTab }) {
         </form>
       )}
 
-      {tab === 'settings' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 max-w-xl text-xs space-y-2">
-          <div className="font-black text-sm text-slate-900">إعدادات قسم الصيانة والخدمات</div>
-          <p className="text-slate-500">يتم ربط طلبات الصيانة تلقائياً بسجل فواتير المبيعات والعملاء عند إصدار الفاتورة.</p>
-        </div>
-      )}
+      {tab === 'settings' && <RepairSettingsPanel />}
     </div>
   );
 }
