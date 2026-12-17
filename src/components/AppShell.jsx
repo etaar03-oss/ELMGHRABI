@@ -244,8 +244,15 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     return true;
   };
 
+  const isModuleTrialActive = (modId) => {
+    const tInfo = settings.subscription?.moduleTrials?.[modId];
+    if (!tInfo?.expiresAt) return false;
+    return new Date(tInfo.expiresAt).getTime() > Date.now();
+  };
+
   const isModuleAllowed = (modId) => {
     if (isSuperAdmin) return true;
+    if (isModuleTrialActive(modId)) return true;
     if (effectiveAllowedModules && !effectiveAllowedModules.includes(modId)) return false;
     if (sectorFocus && Array.isArray(sectorFocus.essentialModules)) {
       return sectorFocus.essentialModules.includes(modId);
@@ -471,6 +478,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       pendingReqCount,
       settings.subscription?.enabledModules,
       settings.subscription?.allowedModules,
+      settings.subscription?.moduleTrials,
       settings.subscription?.restrictedGroups,
       settings.subscription?.planId,
       settings.activeSector,

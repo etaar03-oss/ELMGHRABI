@@ -1153,6 +1153,102 @@ export function AppProvider({ children }) {
     });
   };
 
+  const startModuleTrial = async (mod, trialDays = 7) => {
+    if (!mod?.id) return null;
+    const sub = settings.subscription || DEFAULT_SETTINGS.subscription;
+    const existingTrial = sub.moduleTrials?.[mod.id];
+    if (existingTrial && new Date(existingTrial.expiresAt).getTime() > Date.now()) {
+      const currentEnabled = sub.enabledModules || [];
+      if (!currentEnabled.includes(mod.id)) {
+        await updateSettings({
+          subscription: { ...sub, enabledModules: [...currentEnabled, mod.id] },
+        });
+      }
+      showToast(lang === 'ar' ? `التجربة المجانية لموديول "${mod.nameAr}" مفعّلة بالفعل!` : `Free trial for "${mod.nameAr}" is already active!`);
+      return existingTrial;
+    }
+
+    const now = new Date();
+    const exp = new Date(now.getTime() + trialDays * 86400000);
+    const trialEntry = {
+      moduleId: mod.id,
+      moduleName: mod.nameAr,
+      startedAt: now.toISOString(),
+      expiresAt: exp.toISOString(),
+      endDate: exp.toISOString().slice(0, 10),
+      days: trialDays,
+    };
+
+    const nextEnabled = Array.from(new Set([...(sub.enabledModules || []), mod.id]));
+    const nextTrials = { ...(sub.moduleTrials || {}), [mod.id]: trialEntry };
+    const nextInvoice = {
+      id: `APP-TRIAL-${Date.now()}`,
+      type: 'trial',
+      date: now.toISOString().slice(0, 10),
+      items: [{ id: mod.id, nameAr: mod.nameAr, priceUsd: 0 }],
+      totalUsd: 0,
+      status: 'active',
+      notes: `تجربة مجانية لمدة ${trialDays} أيام — ${mod.nameAr}`,
+    };
+    const nextInvoices = [nextInvoice, ...(sub.moduleInvoices || [])];
+
+    await updateSettings({
+      subscription: {
+        ...sub,
+        enabledModules: nextEnabled,
+        moduleTrials: nextTrials,
+        moduleInvoices: nextInvoices,
+      },
+    });
+    showToast(
+      lang === 'ar'
+        ? `تم تفعيل التجربة المجانية (${trialDays} أيام) لموديول "${mod.nameAr}" وإضافته للقائمة الجانبية!`
+        : `${trialDays}-day free trial started for "${mod.nameAr}"!`
+    );
+    return trialEntry;
+  };
+
+  const checkoutMarketplaceCart = async (cartModules = [], paymentDetails = {}) => {
+    if (!cartModules.length) return null;
+    const sub = settings.subscription || DEFAULT_SETTINGS.subscription;
+    const totalUsd = cartModules.reduce((s, m) => s + Number(m.priceUsd || 0), 0);
+    const inv = {
+      id: `APP-INV-${Date.now()}`,
+      type: 'purchase',
+      date: new Date().toISOString().slice(0, 10),
+      items: cartModules.map((m) => ({ id: m.id, nameAr: m.nameAr, priceUsd: m.priceUsd })),
+      totalUsd,
+      status: 'pending',
+      paymentMethod: paymentDetails.paymentMethod || 'تحويل محلي (01124158545)',
+      receiptName: paymentDetails.receiptName || '',
+      notes: paymentDetails.note || '',
+    };
+
+    await updateSettings({
+      subscription: {
+        ...sub,
+        moduleInvoices: [inv, ...(sub.moduleInvoices || [])],
+      },
+    });
+
+    // Forward activation request to Super Admin / Upgrade Requests stream
+    const virtualPlan = {
+      id: `addons-${cartModules.map((m) => m.id).join('+')}`,
+      nameAr: `إضافات السوق (${cartModules.map((m) => m.nameAr).join('، ')})`,
+      monthlyUsd: totalUsd,
+      annualUsd: totalUsd * 12,
+    };
+    await requestSubscriptionUpgrade(virtualPlan, 'monthly', {
+      finalUsd: totalUsd,
+      country: paymentDetails.country || 'مصر',
+      paymentMethod: paymentDetails.paymentMethod || 'فودافون كاش / محفظة (01124158545)',
+      receiptName: paymentDetails.receiptName || 'فاتورة سوق الإضافات',
+      receiptDataUrl: paymentDetails.receiptDataUrl || '',
+      note: `[سوق الإضافات] ${cartModules.map((m) => m.nameAr).join(' + ')}${paymentDetails.note ? ' — ' + paymentDetails.note : ''}`,
+    });
+    return inv;
+  };
+
   const requestSubscriptionUpgrade = async (plan, billingCycle = 'monthly', paymentDetails = '') => {
     const isObj = paymentDetails && typeof paymentDetails === 'object';
     const baseUsd = billingCycle === 'annual' ? plan.annualUsd : plan.monthlyUsd;
@@ -1355,17 +1451,48 @@ export function AppProvider({ children }) {
   };
 
   const adminApproveRequest = async (req, overridePlanId = null, overrideDays = null) => {
-    const matchedPlan = plans.find((p) => p.id === (overridePlanId || req.requestedPlanId)) || plans[1] || plans[0];
-    const days = Number(overrideDays) || (req.billingCycle === 'annual' ? 365 : 30);
-    const startDate = new Date().toISOString().slice(0, 10);
-    const endDate = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
-
-    // Resolve target tenant reliably by ID or fallback email / businessName
     const fallbackTenant =
       allTenants.find((x) => x.id === req.tenantId) ||
       allTenants.find((x) => req.email && x.email && x.email.toLowerCase() === req.email.toLowerCase()) ||
       allTenants.find((x) => req.businessName && x.businessName === req.businessName);
     const targetTenantId = fallbackTenant?.id || req.tenantId;
+
+    // Marketplace add-ons cart approval: enable & allow selected add-ons without replacing main plan
+    if (String(req.requestedPlanId || '').startsWith('addons-') && !overridePlanId) {
+      const requestedAddonIds = req.requestedPlanId.replace('addons-', '').split('+').filter(Boolean);
+      const currSub = fallbackTenant?.subscription || {};
+      const currAllowed = currSub.allowedModules || [];
+      const currEnabled = currSub.enabledModules || [];
+      const updatedInvoices = (currSub.moduleInvoices || []).map((inv) =>
+        inv.status === 'pending' && inv.type === 'purchase' ? { ...inv, status: 'approved' } : inv
+      );
+      await adminUpdateTenantSubscription(targetTenantId, {
+        allowedModules: Array.from(new Set([...currAllowed, ...requestedAddonIds])),
+        enabledModules: Array.from(new Set([...currEnabled, ...requestedAddonIds])),
+        moduleInvoices: updatedInvoices,
+      });
+      const addonReqPatch = {
+        status: 'approved',
+        approvedPlanId: req.requestedPlanId,
+        approvedPlanName: req.requestedPlanName,
+        approvedAt: new Date().toISOString(),
+        durationDays: Number(overrideDays) || 30,
+      };
+      if (authMode === 'firebase' && db) {
+        await setDoc(doc(db, 'subscriptionRequests', req.id), addonReqPatch, { merge: true });
+      } else {
+        setSubscriptionRequests((prev) =>
+          prev.map((r) => (r.id === req.id ? { ...r, ...addonReqPatch } : r))
+        );
+      }
+      showToast(lang === 'ar' ? `تم تفعيل إضافات السوق (${req.requestedPlanName}) لمنشأة ${req.businessName}` : 'Add-ons approved');
+      return;
+    }
+
+    const matchedPlan = plans.find((p) => p.id === (overridePlanId || req.requestedPlanId)) || plans[1] || plans[0];
+    const days = Number(overrideDays) || (req.billingCycle === 'annual' ? 365 : 30);
+    const startDate = new Date().toISOString().slice(0, 10);
+    const endDate = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
     const wasTrial = fallbackTenant?.subscription?.status === 'trial';
 
     await adminUpdateTenantSubscription(targetTenantId, {
@@ -1676,6 +1803,8 @@ export function AppProvider({ children }) {
         saveAddonRecord,
         removeAddonRecord,
         toggleModule,
+        startModuleTrial,
+        checkoutMarketplaceCart,
         requestSubscriptionUpgrade,
         adminUpdateTenantSubscription,
         adminApproveRequest,
