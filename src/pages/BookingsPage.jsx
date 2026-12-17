@@ -21,6 +21,9 @@ import {
   Sliders,
   MessageCircle,
   MapPin,
+  BedDouble,
+  Users,
+  Edit3,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
@@ -83,13 +86,56 @@ export function BookingsPage() {
     return [settings?.branchName || 'الفرع الرئيسي (BL0001)'];
   }, [settings]);
 
-  // Persisted booking records from Firebase
+  // Persisted booking records, resources (tables/suites/rooms), & service staff from Firebase
   const rawRecords = addonData?.bookings || [];
   const savedConfigRecord = rawRecords.find((r) => r.id === 'bookings-module-settings');
   const allBookings = useMemo(
     () => rawRecords.filter((r) => r.id !== 'bookings-module-settings'),
     [rawRecords]
   );
+
+  const savedBookingResources = useMemo(() => addonData?.booking_resources || [], [addonData?.booking_resources]);
+  const hotelRooms = useMemo(() => addonData?.hms_rooms || [], [addonData?.hms_rooms]);
+  const allResources = useMemo(() => {
+    const combined = [...savedBookingResources];
+    hotelRooms.forEach((rm) => {
+      const label = rm.name || `غرفة ${rm.roomNumber || rm.id}`;
+      if (!combined.some((x) => x.name === label)) {
+        combined.push({
+          id: `hms-${rm.id}`,
+          type: rm.roomType?.includes('جناح') ? 'جناح' : 'غرفة',
+          name: label,
+          branch: rm.branch || branches[0] || 'الفرع الرئيسي (BL0001)',
+          capacity: rm.capacity || '2',
+          description: rm.floor ? `الدور ${rm.floor}` : 'مرتبط من الفنادق',
+          fromHotels: true,
+        });
+      }
+    });
+    return combined;
+  }, [savedBookingResources, hotelRooms, branches]);
+
+  const savedBookingStaff = useMemo(() => addonData?.booking_staff || [], [addonData?.booking_staff]);
+  const allServiceStaff = useMemo(() => {
+    const map = new Map();
+    savedBookingStaff.forEach((s) => {
+      if (s?.name) map.set(s.name, s);
+    });
+    (staffMembers || []).forEach((st) => {
+      const nm = st.name || st.email;
+      if (nm && !map.has(nm)) {
+        map.set(nm, {
+          id: `sys-${st.id}`,
+          name: nm,
+          role: st.role || 'طاقم خدمة',
+          phone: st.phone || '',
+          branch: st.branch || branches[0] || '',
+          fromUsers: true,
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [savedBookingStaff, staffMembers, branches]);
 
   const [modSettings, setModSettings] = useState(DEFAULT_BOOKING_SETTINGS);
   useEffect(() => {
@@ -145,10 +191,17 @@ export function BookingsPage() {
   const [formSendNotify, setFormSendNotify] = useState(true);
   const [formItems, setFormItems] = useState([{ productId: '', name: '', qty: 1, price: 0 }]);
 
-  // Quick Add Customer Modal
+  // Quick Add Customer, Resource (Table/Suite/Room) & Service Staff Modals
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
   const [qcName, setQcName] = useState('');
   const [qcPhone, setQcPhone] = useState('');
+
+  const [showQuickResource, setShowQuickResource] = useState(false);
+  const [resForm, setResForm] = useState({ type: 'طاولة', name: '', branch: branches[0] || '', capacity: '4', description: '' });
+  const [resTypeFilter, setResTypeFilter] = useState('all');
+
+  const [showQuickStaff, setShowQuickStaff] = useState(false);
+  const [staffForm, setStaffForm] = useState({ name: '', role: 'كابتن صالة / استقبال', phone: '', branch: branches[0] || '' });
 
   // Quick Booking Detail Popover Modal (when clicking a booking on Calendar or Today's list)
   const [inspectBooking, setInspectBooking] = useState(null);
@@ -159,11 +212,11 @@ export function BookingsPage() {
     [allBookings, branchFilter]
   );
 
-  const openNewBookingModal = (presetDateStr = null, presetHour = null) => {
+  const openNewBookingModal = (presetDateStr = null, presetHour = null, presetTableName = '') => {
     setEditingBooking(null);
     setFormBranch(branchFilter !== 'all' ? branchFilter : branches[0] || 'الفرع الرئيسي (BL0001)');
     setFormCustomerId('walk-in');
-    setFormTable('');
+    setFormTable(presetTableName || '');
     setFormCorrespondent('');
     setFormStatus(modSettings.defaultBookingStatus || 'confirmed');
     if (presetDateStr) {
@@ -582,6 +635,7 @@ export function BookingsPage() {
     { id: 'bookings', label: t('الحجوزات', 'Bookings'), icon: Calendar },
     ...(modSettings.showOrdersTab ? [{ id: 'orders', label: t('الطلبيات', 'Orders'), icon: FileText }] : []),
     ...(modSettings.showInvoicesTab ? [{ id: 'invoices', label: t('الفواتير', 'Invoices'), icon: Receipt }] : []),
+    { id: 'resources', label: t('الطاولات والأجنحة والغرف والطاقم', 'Tables, Suites, Rooms & Staff'), icon: BedDouble },
     { id: 'settings', label: t('الإعدادات', 'Settings'), icon: Settings },
   ];
 
@@ -1345,6 +1399,288 @@ export function BookingsPage() {
       )}
 
       {/* =====================================================================
+          TAB 5 (Resources): الطاولات والأجنحة والغرف وطاقم الخدمة
+         ===================================================================== */}
+      {activeTab === 'resources' && (
+        <div className="space-y-6 text-xs">
+          {/* Section 1: Tables, Suites & Rooms */}
+          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="font-black text-base text-slate-900 flex items-center gap-2">
+                  <BedDouble className="w-5 h-5 text-blue-600" />
+                  {t('إدارة الطاولات والأجنحة والغرف', 'Tables, Suites & Rooms Management')} ({allResources.length})
+                </h2>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {t('أضف الطاولات أو الأجنحة أو الغرف أو القاعات لتظهر تلقائياً في شاشة إضافة الحجز واللوحة.', 'Add tables, suites, or rooms to select during booking.')}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {['all', 'طاولة', 'جناح', 'غرفة', 'قاعة'].map((tp) => (
+                  <button
+                    key={tp}
+                    type="button"
+                    onClick={() => setResTypeFilter(tp)}
+                    className={`px-3 py-1 rounded-full font-extrabold cursor-pointer transition ${
+                      resTypeFilter === tp ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {tp === 'all' ? t('الكل', 'All') : tp}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Inline Quick-Add Table / Suite / Room Form */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!resForm.name.trim()) return;
+                await saveAddonRecord('booking_resources', {
+                  id: `bres-${Date.now()}`,
+                  type: resForm.type || 'طاولة',
+                  name: resForm.name.trim(),
+                  branch: resForm.branch || branches[0] || 'الفرع الرئيسي (BL0001)',
+                  capacity: resForm.capacity || '2',
+                  description: resForm.description.trim(),
+                });
+                setResForm({ type: resForm.type, name: '', branch: resForm.branch || branches[0] || '', capacity: '4', description: '' });
+                showToast(t('تمت إضافة وحفظ المكان بنجاح', 'Table/Suite/Room saved'));
+              }}
+              className="grid sm:grid-cols-12 gap-2.5 bg-slate-50 border border-slate-200/80 rounded-2xl p-4 items-end"
+            >
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-600 mb-1">{t('النوع *', 'Type *')}</label>
+                <select
+                  value={resForm.type}
+                  onChange={(e) => setResForm({ ...resForm, type: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                >
+                  <option value="طاولة">طاولة</option>
+                  <option value="جناح">جناح</option>
+                  <option value="غرفة">غرفة</option>
+                  <option value="قاعة">قاعة / كابينة</option>
+                </select>
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block font-bold text-slate-600 mb-1">{t('الاسم أو الرقم *', 'Name / # *')}</label>
+                <input
+                  required
+                  placeholder={t('مثال: طاولة 5 / جناح VIP / غرفة 101', 'Table 5 / Suite VIP / Room 101')}
+                  value={resForm.name}
+                  onChange={(e) => setResForm({ ...resForm, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-600 mb-1">{t('الفرع', 'Branch')}</label>
+                <select
+                  value={resForm.branch || branches[0] || ''}
+                  onChange={(e) => setResForm({ ...resForm, branch: e.target.value })}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                >
+                  {branches.map((b, i) => <option key={i} value={b}>{b}</option>)}
+                </select>
+              </div>
+              <div className="sm:col-span-1">
+                <label className="block font-bold text-slate-600 mb-1">{t('السعة', 'Seats')}</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={resForm.capacity}
+                  onChange={(e) => setResForm({ ...resForm, capacity: e.target.value })}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-center font-bold"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-600 mb-1">{t('ملاحظة / موقع', 'Notes')}</label>
+                <input
+                  placeholder={t('الدور الأول / مطل...', 'Floor 1 / View...')}
+                  value={resForm.description}
+                  onChange={(e) => setResForm({ ...resForm, description: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer">
+                  + {t('حفظ وإضافة', 'Save & Add')}
+                </button>
+              </div>
+            </form>
+
+            {/* Tables / Suites / Rooms Grid */}
+            {allResources.filter((r) => resTypeFilter === 'all' || r.type === resTypeFilter).length === 0 ? (
+              <div className="rounded-2xl bg-slate-50 border border-slate-100 p-8 text-center text-slate-400 font-bold">
+                {t('لا توجد طاولات أو أجنحة أو غرف مضافة بعد — أضف أول عنصر من الأعلى', 'No tables, suites, or rooms added yet.')}
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {allResources
+                  .filter((r) => resTypeFilter === 'all' || r.type === resTypeFilter)
+                  .map((res) => {
+                    const busyToday = kpis.todayList.some(
+                      (b) => b.tableName === res.name && b.status !== 'cancelled' && b.status !== 'completed'
+                    );
+                    return (
+                      <div key={res.id} className={`rounded-2xl border p-4 space-y-2.5 transition ${busyToday ? 'bg-amber-50/50 border-amber-200' : 'bg-white border-slate-200/80 shadow-2xs'}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-black">{res.type}</span>
+                            <h3 className="font-black text-sm text-slate-900 mt-1">{res.name}</h3>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${busyToday ? 'bg-amber-200 text-amber-900' : 'bg-emerald-100 text-emerald-700'}`}>
+                            {busyToday ? t('محجوز اليوم', 'Booked Today') : t('متاح', 'Available')}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 space-y-0.5">
+                          <div>{t('الفرع:', 'Branch:')} <span className="font-bold text-slate-700">{res.branch}</span></div>
+                          <div>{t('السعة:', 'Capacity:')} <span className="font-bold text-slate-700">{res.capacity || 2} أفراد</span></div>
+                          {res.description && <div className="text-slate-400 truncate">{res.description}</div>}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => openNewBookingModal(null, null, res.name)}
+                            className="flex-1 py-1.5 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black cursor-pointer"
+                          >
+                            + {t('احجز الآن', 'Book Now')}
+                          </button>
+                          {!res.fromHotels && (
+                            <button
+                              type="button"
+                              onClick={() => removeAddonRecord('booking_resources', res.id)}
+                              className="p-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                              title={t('حذف', 'Delete')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+
+          {/* Section 2: Service Staff & Correspondents */}
+          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-4">
+            <div className="border-b border-slate-100 pb-3">
+              <h2 className="font-black text-base text-slate-900 flex items-center gap-2">
+                <Users className="w-5 h-5 text-emerald-600" />
+                {t('إدارة طاقم الخدمة والمراسلة', 'Service Staff & Correspondents')} ({allServiceStaff.length})
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {t('أضف أفراد طاقم الخدمة (نادل / كابتن صالة / استقبال / خدمة غرف) لاختيارهم عند الحجز.', 'Add service crew members to assign on bookings.')}
+              </p>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!staffForm.name.trim()) return;
+                await saveAddonRecord('booking_staff', {
+                  id: `bstaff-${Date.now()}`,
+                  name: staffForm.name.trim(),
+                  role: staffForm.role.trim() || 'طاقم خدمة',
+                  phone: staffForm.phone.trim(),
+                  branch: staffForm.branch || branches[0] || '',
+                });
+                setStaffForm({ name: '', role: staffForm.role, phone: '', branch: staffForm.branch || branches[0] || '' });
+                showToast(t('تمت إضافة فرد طاقم الخدمة بنجاح', 'Staff member saved'));
+              }}
+              className="grid sm:grid-cols-12 gap-2.5 bg-slate-50 border border-slate-200/80 rounded-2xl p-4 items-end"
+            >
+              <div className="sm:col-span-3">
+                <label className="block font-bold text-slate-600 mb-1">{t('اسم الموظف / الكابتن *', 'Staff Name *')}</label>
+                <input
+                  required
+                  placeholder={t('مثال: أحمد محمد...', 'Staff name...')}
+                  value={staffForm.name}
+                  onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block font-bold text-slate-600 mb-1">{t('الدور / التخصص', 'Role')}</label>
+                <input
+                  placeholder={t('كابتن صالة / استقبال / مشرف جناح', 'Role...')}
+                  value={staffForm.role}
+                  onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-600 mb-1">{t('الموبايل', 'Phone')}</label>
+                <input
+                  placeholder="01xxxxxxxxx"
+                  value={staffForm.phone}
+                  onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-600 mb-1">{t('الفرع', 'Branch')}</label>
+                <select
+                  value={staffForm.branch || branches[0] || ''}
+                  onChange={(e) => setStaffForm({ ...staffForm, branch: e.target.value })}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                >
+                  {branches.map((b, i) => <option key={i} value={b}>{b}</option>)}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black cursor-pointer">
+                  + {t('حفظ الطاقم', 'Add Staff')}
+                </button>
+              </div>
+            </form>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-2.5 text-start">{t('الاسم', 'Name')}</th>
+                    <th className="px-3 py-2.5 text-start">{t('الوظيفة / التخصص', 'Role')}</th>
+                    <th className="px-3 py-2.5 text-start">{t('الموبايل', 'Phone')}</th>
+                    <th className="px-3 py-2.5 text-start">{t('الفرع', 'Branch')}</th>
+                    <th className="px-3 py-2.5 text-center">{t('خيار', 'Action')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {allServiceStaff.length === 0 ? (
+                    <tr><td colSpan={5} className="p-6 text-center text-slate-400 font-bold">{t('لا يوجد طاقم خدمة مضاف بعد', 'No service staff yet')}</td></tr>
+                  ) : (
+                    allServiceStaff.map((st) => (
+                      <tr key={st.id} className="hover:bg-slate-50">
+                        <td className="px-3 py-2.5 font-black text-slate-900">{st.name}</td>
+                        <td className="px-3 py-2.5 font-bold text-blue-700">{st.role}</td>
+                        <td className="px-3 py-2.5 font-mono text-slate-500">{st.phone || '—'}</td>
+                        <td className="px-3 py-2.5 text-slate-600">{st.branch || '—'}</td>
+                        <td className="px-3 py-2.5 text-center">
+                          {st.fromUsers ? (
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">من الموظفين</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => removeAddonRecord('booking_staff', st.id)}
+                              className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
           TAB 5: الإعدادات (2-Column Cash Cloud Layout matching /bookings)
          ===================================================================== */}
       {activeTab === 'settings' && (
@@ -1549,15 +1885,56 @@ export function BookingsPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-600 mb-1">{t('الطاولة او الجناح', 'Table / Suite')}</label>
-                  <input value={formTable} onChange={(e) => setFormTable(e.target.value)} placeholder={t('طاولة 4 / جناح VIP...', 'Table 4 / VIP Suite...')} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold" />
+                  <label className="block font-bold text-slate-600 mb-1">{t('الطاولة او الجناح أو الغرفة', 'Table / Suite / Room')}</label>
+                  <div className="flex">
+                    <select
+                      value={formTable}
+                      onChange={(e) => setFormTable(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-s-xl border border-slate-200 bg-white font-bold"
+                    >
+                      <option value="">{t('— اختر الطاولة / الجناح / الغرفة —', '— Select Table/Suite/Room —')}</option>
+                      {allResources.map((r) => (
+                        <option key={r.id} value={r.name}>
+                          [{r.type}] {r.name} {r.capacity ? `(${r.capacity} أفراد)` : ''}
+                        </option>
+                      ))}
+                      {formTable && !allResources.some((r) => r.name === formTable) && (
+                        <option value={formTable}>{formTable}</option>
+                      )}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickResource(true)}
+                      className="px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-e-xl cursor-pointer font-black"
+                      title={t('إضافة طاولة أو جناح أو غرفة', 'Add Table / Suite / Room')}
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-600 mb-1">{t('اختر المراسلة (طاقم الخدمة)', 'Staff')}</label>
-                  <select value={formCorrespondent} onChange={(e) => setFormCorrespondent(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold">
-                    <option value="">{t('— غير محدد —', '— None —')}</option>
-                    {(staffMembers || []).map((st) => <option key={st.id} value={st.name || st.email}>{st.name || st.email}</option>)}
-                  </select>
+                  <div className="flex">
+                    <select value={formCorrespondent} onChange={(e) => setFormCorrespondent(e.target.value)} className="w-full px-2.5 py-2 rounded-s-xl border border-slate-200 bg-white font-bold">
+                      <option value="">{t('— غير محدد —', '— None —')}</option>
+                      {allServiceStaff.map((st) => (
+                        <option key={st.id} value={st.name}>
+                          {st.name} {st.role ? `— ${st.role}` : ''}
+                        </option>
+                      ))}
+                      {formCorrespondent && !allServiceStaff.some((s) => s.name === formCorrespondent) && (
+                        <option value={formCorrespondent}>{formCorrespondent}</option>
+                      )}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickStaff(true)}
+                      className="px-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-e-xl cursor-pointer font-black"
+                      title={t('إضافة فرد طاقم خدمة', 'Quick Add Staff')}
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-600 mb-1">{t('تغيير حالة الحجز', 'Booking Status')}</label>
@@ -1692,6 +2069,89 @@ export function BookingsPage() {
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setShowQuickCustomer(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
               <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold cursor-pointer">{t('حفظ', 'Save')}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quick Add Table / Suite / Room Modal */}
+      {showQuickResource && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!resForm.name.trim()) return;
+              const nm = resForm.name.trim();
+              await saveAddonRecord('booking_resources', {
+                id: `bres-${Date.now()}`,
+                type: resForm.type || 'طاولة',
+                name: nm,
+                branch: resForm.branch || formBranch || branches[0] || '',
+                capacity: resForm.capacity || '2',
+                description: resForm.description.trim(),
+              });
+              setFormTable(nm);
+              setResForm({ type: resForm.type, name: '', branch: branches[0] || '', capacity: '4', description: '' });
+              setShowQuickResource(false);
+              showToast(t(`تمت إضافة "${nm}" واختياره للحجز`, `Added "${nm}"`));
+            }}
+            className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h4 className="font-black text-sm text-slate-900">{t('إضافة طاولة / جناح / غرفة', 'Add Table / Suite / Room')}</h4>
+              <button type="button" onClick={() => setShowQuickResource(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <select value={resForm.type} onChange={(e) => setResForm({ ...resForm, type: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                <option value="طاولة">طاولة</option>
+                <option value="جناح">جناح</option>
+                <option value="غرفة">غرفة</option>
+                <option value="قاعة">قاعة / كابينة</option>
+              </select>
+              <input type="number" min="1" placeholder="السعة" value={resForm.capacity} onChange={(e) => setResForm({ ...resForm, capacity: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold text-center" />
+            </div>
+            <input required value={resForm.name} onChange={(e) => setResForm({ ...resForm, name: e.target.value })} placeholder={t('الاسم / الرقم (مثال: طاولة 3 أو جناح VIP) *', 'Name / Number *')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+            <input value={resForm.description} onChange={(e) => setResForm({ ...resForm, description: e.target.value })} placeholder={t('وصف / ملاحظة (اختياري)', 'Notes')} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setShowQuickResource(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+              <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold cursor-pointer">{t('حفظ واختيار', 'Save & Select')}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quick Add Service Staff Modal */}
+      {showQuickStaff && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!staffForm.name.trim()) return;
+              const nm = staffForm.name.trim();
+              await saveAddonRecord('booking_staff', {
+                id: `bstaff-${Date.now()}`,
+                name: nm,
+                role: staffForm.role.trim() || 'طاقم خدمة',
+                phone: staffForm.phone.trim(),
+                branch: staffForm.branch || formBranch || branches[0] || '',
+              });
+              setFormCorrespondent(nm);
+              setStaffForm({ name: '', role: 'كابتن صالة / استقبال', phone: '', branch: branches[0] || '' });
+              setShowQuickStaff(false);
+              showToast(t(`تمت إضافة "${nm}" لطاقم الخدمة واختياره`, `Added "${nm}"`));
+            }}
+            className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h4 className="font-black text-sm text-slate-900">{t('إضافة فرد طاقم خدمة', 'Quick Add Service Staff')}</h4>
+              <button type="button" onClick={() => setShowQuickStaff(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <input required value={staffForm.name} onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })} placeholder={t('اسم الموظف / الكابتن *', 'Name *')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+            <input value={staffForm.role} onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })} placeholder={t('الدور (كابتن صالة / استقبال / خدمة غرف)', 'Role')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+            <input value={staffForm.phone} onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })} placeholder={t('رقم الموبايل', 'Phone')} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setShowQuickStaff(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+              <button type="submit" className="px-5 py-2 rounded-xl bg-blue-600 text-white font-extrabold cursor-pointer">{t('حفظ واختيار', 'Save & Select')}</button>
             </div>
           </form>
         </div>
