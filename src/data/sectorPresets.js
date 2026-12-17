@@ -18,9 +18,33 @@ export function getSectorEssentials(sectorName = '') {
 
   if (s.includes('مطعم') || s.includes('مطاعم') || s.includes('كافيه') || s.includes('مقاهي') || s.includes('مخبز') || s.includes('حلويات')) {
     return {
-      coreGroups: ['group-sales', 'group-products', 'group-expenses', 'group-accounts', 'group-settings'],
+      coreGroups: ['group-sales', 'group-purchases', 'group-products', 'group-expenses', 'group-accounts', 'group-settings'],
       essentialModules: ['emenu', 'bookings', 'multi_printers'],
-      summaryAr: 'تم عرض إلزاميات المطاعم والكافيهات فقط: الكاشير والمبيعات، الأصناف، المصاريف، الحسابات، المنيو الإلكتروني، الحجوزات، وطابعات المطبخ والكاشير.',
+      summaryAr: 'تم عرض إلزاميات المطاعم والكافيهات فقط: الكاشير، شاشة المطبخ، الطاولات والإضافات، المنيو الإلكتروني، الحجوزات، وطابعات المطبخ.',
+    };
+  }
+
+  if (s.includes('هندس') || s.includes('تصميم داخلي') || s.includes('استشار')) {
+    return {
+      coreGroups: ['group-sales', 'group-purchases', 'group-expenses', 'group-contacts', 'group-users', 'group-accounts', 'group-settings'],
+      essentialModules: ['projects', 'tasks', 'crm', 'assets', 'hr'],
+      summaryAr: 'تم عرض إلزاميات المكاتب الهندسية والتصميم الداخلي فقط: إدارة المشاريع (PM)، سجلات الوقت والرسومات والمستخلصات، المهام، العملاء (CRM)، الأصول، والرواتب.',
+    };
+  }
+
+  if (s.includes('برمج') || s.includes('تسويق') || s.includes('تقني')) {
+    return {
+      coreGroups: ['group-sales', 'group-expenses', 'group-contacts', 'group-users', 'group-accounts', 'group-reports', 'group-settings'],
+      essentialModules: ['crm', 'projects', 'tasks', 'ecommerce', 'hr', 'api'],
+      summaryAr: 'تم عرض إلزاميات شركات البرمجيات والتسويق فقط: إدارة العملاء (CRM)، المشاريع وسجلات الوقت، المهام، المبيعات والفوترة، الرواتب، والربط البرمجي API.',
+    };
+  }
+
+  if (s.includes('بناء') || s.includes('حدائد') || s.includes('حديد') || s.includes('سيراميك')) {
+    return {
+      coreGroups: ['group-sales', 'group-purchases', 'group-products', 'group-contacts', 'group-expenses', 'group-accounts', 'group-reports', 'group-settings'],
+      essentialModules: ['multi_branches', 'installments', 'assets', 'multi_printers'],
+      summaryAr: 'تم عرض إلزاميات مواد البناء والحدائد فقط: الكاشير، المخازن والرفوف والوحدات الفرعية، النقل المخزني، الموردين والعملاء، عروض الأسعار، والشيكات والأقساط.',
     };
   }
 
@@ -72,11 +96,11 @@ export function getSectorEssentials(sectorName = '') {
     };
   }
 
-  if (s.includes('جيم') || s.includes('نادي') || s.includes('حجز')) {
+  if (s.includes('جيم') || s.includes('نادي') || s.includes('رياض') || s.includes('حجز')) {
     return {
-      coreGroups: ['group-sales', 'group-contacts', 'group-expenses', 'group-users', 'group-accounts'],
-      essentialModules: ['bookings', 'hr', 'installments'],
-      summaryAr: 'تم عرض إلزاميات الأندية والاشتراكات فقط: الحجوزات والاشتراكات، المبيعات، العملاء، الموظفين والرواتب، والحسابات.',
+      coreGroups: ['group-sales', 'group-contacts', 'group-expenses', 'group-users', 'group-accounts', 'group-settings'],
+      essentialModules: ['gym', 'bookings', 'hr'],
+      summaryAr: 'تم عرض إلزاميات الأندية الرياضية والجيم فقط: إدارة الجيم والأعضاء والقياسات الصحية والاشتراكات والفصول، الحضور، الحجوزات، والموظفين.',
     };
   }
 

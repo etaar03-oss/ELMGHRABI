@@ -43,6 +43,8 @@ import {
   Volume2,
   VolumeX,
   Cog,
+  Dumbbell,
+  ChefHat,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -271,6 +273,9 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               { id: 'pos-register', label: t('إدارة وتقرير الشيفتات', 'Shifts & POS Register') },
               { id: 'pos', label: t('الكاشير', 'POS') },
               { id: 'pos-terminals', label: t('نقاط البيع السريعة (POS)', 'POS Terminals') },
+              ...(settings?.toggles?.mod_kitchen !== false
+                ? [{ id: 'kitchen', label: t('شاشة المطبخ (المطعم)', 'Kitchen') }]
+                : []),
               { id: 'quotations', label: t('عروض الاسعار', 'Quotations') },
               { id: 'sell-return', label: t('مرجع المبيعات', 'Sales Return') },
               { id: 'shipments', label: t('الشحن والتوصيل', 'Shipments') },
@@ -440,7 +445,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               mod.id === 'multi_printers' ||
               mod.id === 'installments' ||
               mod.id === 'treasury' ||
-              mod.id === 'manufacturing'
+              mod.id === 'manufacturing' ||
+              mod.id === 'gym'
             ) {
               return false;
             }
@@ -472,8 +478,17 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
           ...(isModuleAllowed('bookings')
             ? [{ id: 'bookings', icon: CalendarCheck2, label: t('حجوزات', 'Bookings') }]
             : []),
+          ...(isModuleAllowed('gym')
+            ? [{ id: 'addon-gym', icon: Dumbbell, label: t('إدارة الجيم والاشتراكات', 'Gym Management') }]
+            : []),
           ...(isModuleAllowed('emenu')
             ? [{ id: 'emenu', icon: QrCode, label: t('المنيو الإلكتروني', 'Digital Menu') }]
+            : []),
+          ...(settings?.toggles?.mod_tables !== false && isGroupAllowed('group-settings')
+            ? [{ id: 'tables', icon: LayoutGrid, label: t('الطاولات والأجنحة', 'Tables & Suites') }]
+            : []),
+          ...(settings?.toggles?.mod_modifiers !== false && isGroupAllowed('group-products')
+            ? [{ id: 'modifiers', icon: ChefHat, label: t('منتجات إضافية (إضافات)', 'Modifiers') }]
             : []),
           ...(isGroupAllowed('group-settings')
             ? [{ id: 'types-of-service', icon: ConciergeBell, label: t('خدمات إضافية', 'Types of Service') }]
@@ -509,6 +524,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       settings.subscription?.moduleTrials,
       settings.subscription?.planId,
       settings.activeSector,
+      settings.toggles,
       plans,
     ]
   );

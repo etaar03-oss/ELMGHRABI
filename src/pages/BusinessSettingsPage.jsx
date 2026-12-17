@@ -47,6 +47,9 @@ const SYSTEM_MODULES = [
   { id: 'mod_quotations', label: 'عروض الأسعار' },
   { id: 'mod_shipments', label: 'الشحن والتوصيل' },
   { id: 'mod_services', label: 'الخدمات الإضافية' },
+  { id: 'mod_tables', label: 'الطاولات والأجنحة' },
+  { id: 'mod_modifiers', label: 'منتجات إضافية (إضافات المطعم)' },
+  { id: 'mod_kitchen', label: 'إدارة المطبخ (بالنسبة للمطعم)' },
   { id: 'mod_rewards', label: 'نقاط مكافأة العملاء' },
 ];
 

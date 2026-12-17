@@ -57,6 +57,11 @@ const EMPTY_PRODUCT_FORM = {
   description: '',
   productType: 'ثابت',
   variantSpecs: '',
+  subUnit: '',
+  subUnitQty: '1',
+  rack: '',
+  row: '',
+  position: '',
   batchNo: '',
   manufactureDate: '',
   expiryDate: '',
@@ -743,6 +748,29 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">{t('تاريخ انتهاء الصلاحية:', 'Expiry Date:')}</label>
                   <input type="date" value={form.expiryDate || ''} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
+              {/* Sub-Units, Racks, Rows & Positions (Building Materials & Hardware) */}
+              <div className="sm:col-span-3 grid sm:grid-cols-5 gap-2.5 bg-amber-50/40 p-3 rounded-xl border border-amber-200/70">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{t('الوحدة الفرعية (طن/متر/كرتونة):', 'Sub Unit:')}</label>
+                  <input value={form.subUnit || ''} onChange={(e) => setForm({ ...form, subUnit: e.target.value })} placeholder="مثال: طن / متر" className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{t('معامل التحويل:', 'Conversion:')}</label>
+                  <input type="number" min="1" step="0.01" value={form.subUnitQty || '1'} onChange={(e) => setForm({ ...form, subUnitQty: e.target.value })} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{t('الرف (Rack):', 'Rack:')}</label>
+                  <input value={form.rack || ''} onChange={(e) => setForm({ ...form, rack: e.target.value })} placeholder="A-1" className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{t('الصف (Row):', 'Row:')}</label>
+                  <input value={form.row || ''} onChange={(e) => setForm({ ...form, row: e.target.value })} placeholder="R-2" className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{t('المكان (Position):', 'Position:')}</label>
+                  <input value={form.position || ''} onChange={(e) => setForm({ ...form, position: e.target.value })} placeholder="P-04" className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono" />
                 </div>
               </div>
             </div>

@@ -143,7 +143,8 @@ const normalizeLoadedPlans = (rawPlans) => {
   if (!Array.isArray(rawPlans) || rawPlans.length === 0) return PRICING_PLANS;
   const hasTreasury = rawPlans.some((p) => p?._treasuryConfigured || (p.allowedModules || []).includes('treasury'));
   const hasIndustry = rawPlans.some((p) => p?._industryModulesConfigured);
-  if (hasTreasury && hasIndustry) return rawPlans;
+  const hasV2 = rawPlans.some((p) => p?._v2PlansConfigured);
+  if (hasTreasury && hasIndustry && hasV2) return rawPlans;
   return rawPlans.map((p) => {
     let nextMods = [...(p.allowedModules || [])];
     if (!hasTreasury && p.id === 'expansion') {
@@ -152,10 +153,22 @@ const normalizeLoadedPlans = (rawPlans) => {
     if (!hasIndustry && ['basic', 'growth', 'expansion'].includes(p.id)) {
       nextMods = Array.from(new Set([...nextMods, 'manufacturing', 'bookings']));
     }
+    if (!hasV2) {
+      if (p.id === 'basic') {
+        nextMods = Array.from(new Set([...nextMods, 'assets', 'manufacturing', 'bookings']));
+      } else if (p.id === 'growth') {
+        nextMods = Array.from(new Set([...nextMods, 'assets', 'hr', 'manufacturing', 'bookings'])).filter(
+          (m) => m !== 'projects' && m !== 'crm' && m !== 'multi-currency'
+        );
+      } else if (p.id === 'expansion') {
+        nextMods = Array.from(new Set([...nextMods, 'projects', 'crm', 'multi-currency', 'hr', 'treasury']));
+      }
+    }
     return {
       ...p,
       allowedModules: nextMods,
       _industryModulesConfigured: true,
+      _v2PlansConfigured: true,
     };
   });
 };

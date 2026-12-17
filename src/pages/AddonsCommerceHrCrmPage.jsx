@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { CURRENCIES } from '../data/seedData';
 import { QrCodeSvg } from '../components/QrCodeSvg';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 import { useApp } from '../context/AppContext';
 import { db } from '../firebase';
 import { buildCleanStoreUrl, resolveStoreSlug } from '../utils/cleanRoutes';
@@ -163,6 +164,7 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
   };
   const [newLead, setNewLead] = useState({ name: '', phone: '', value: '', source: 'واتساب' });
   const [newFollowup, setNewFollowup] = useState({ lead: '', date: new Date().toISOString().slice(0, 10), note: '' });
+  const [newCampaign, setNewCampaign] = useState({ name: '', channel: 'واتساب', sent: '50' });
 
   // ======================== RENDER 1: E-COMMERCE ========================
   if (moduleId === 'ecommerce') {
@@ -586,7 +588,21 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
   // ======================== RENDER 5: CRM (4 Full Tabs) ========================
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-black text-slate-900 flex items-center gap-2"><Handshake className="w-5 h-5 text-emerald-600" /> {t('إدارة علاقات العملاء (CRM)', 'CRM Pipeline & Follow-ups')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-black text-slate-900 flex items-center gap-2"><Handshake className="w-5 h-5 text-emerald-600" /> {t('إدارة علاقات العملاء (CRM)', 'CRM Pipeline & Follow-ups')}</h1>
+        <ExcelToolbar
+          compact
+          filename={`ELMGHRABI-CRM-Leads-${new Date().toISOString().slice(0, 10)}.xlsx`}
+          headers={['الاسم', 'الموبايل', 'المصدر', 'القيمة المتوقعة', 'المرحلة']}
+          rows={crm.leads.map((l) => [l.name, l.phone, l.source, l.value, l.stage])}
+        />
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="bg-white rounded-2xl p-3.5 border"><div className="text-slate-500 font-bold">العملاء المحتملون</div><div className="text-lg font-black mt-0.5">{crm.leads.length}</div></div>
+        <div className="bg-white rounded-2xl p-3.5 border"><div className="text-slate-500 font-bold">قيمة الفرص البيعية</div><div className="text-lg font-black text-blue-700 mt-0.5">{formatMoney(crm.leads.reduce((s, l) => s + Number(l.value || 0), 0))}</div></div>
+        <div className="bg-white rounded-2xl p-3.5 border"><div className="text-slate-500 font-bold">صفقات مغلقة بنجاح</div><div className="text-lg font-black text-emerald-700 mt-0.5">{crm.leads.filter((l) => l.stage === 'مغلق ناجح').length}</div></div>
+        <div className="bg-white rounded-2xl p-3.5 border"><div className="text-slate-500 font-bold">الحملات التسويقية</div><div className="text-lg font-black text-indigo-700 mt-0.5">{crm.campaigns.length}</div></div>
+      </div>
       <div className="flex flex-wrap gap-1.5">
         {[t('العملاء المحتملون (Leads)', 'Leads'), t('المتابعات والمكالمات', 'Follow-ups'), t('الحملات التسويقية', 'Campaigns')].map((lb, idx) => (
           <button key={idx} onClick={() => setSubTab(idx)} className={`px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${subTab === idx ? 'gradient-brand-rtl text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{lb}</button>
@@ -672,13 +688,38 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
       )}
 
       {subTab === 2 && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100">
-          {crm.campaigns.map((cp) => (
-            <div key={cp.id} className="p-4 flex items-center justify-between text-xs">
-              <div><div className="font-black text-slate-900">{cp.name}</div><div className="text-slate-500">{cp.channel} • {cp.sent} مستلم</div></div>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-extrabold">{cp.status}</span>
-            </div>
-          ))}
+        <div className="space-y-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!newCampaign.name.trim()) return;
+              updateAddonData('crm', {
+                ...crm,
+                campaigns: [{ id: Date.now(), name: newCampaign.name.trim(), channel: newCampaign.channel, sent: Number(newCampaign.sent || 0), status: 'مفعلة' }, ...crm.campaigns],
+              });
+              setNewCampaign({ name: '', channel: 'واتساب', sent: '50' });
+              showToast(t('تم إنشاء الحملة التسويقية بنجاح', 'Campaign created'));
+            }}
+            className="bg-white rounded-2xl p-4 border border-slate-200/80 grid sm:grid-cols-4 gap-2"
+          >
+            <input required placeholder={t('اسم الحملة التسويقية *', 'Campaign Name *')} value={newCampaign.name} onChange={(e) => setNewCampaign({ ...newCampaign, name: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            <select value={newCampaign.channel} onChange={(e) => setNewCampaign({ ...newCampaign, channel: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+              <option value="واتساب">واتساب</option>
+              <option value="بريد إلكتروني">بريد إلكتروني</option>
+              <option value="فيسبوك / سوشيال">فيسبوك / سوشيال</option>
+              <option value="رسائل SMS">رسائل SMS</option>
+            </select>
+            <input type="number" placeholder={t('العدد المستهدف', 'Reach')} value={newCampaign.sent} onChange={(e) => setNewCampaign({ ...newCampaign, sent: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            <button type="submit" className="px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">+ {t('إطلاق حملة جديدة', 'Add Campaign')}</button>
+          </form>
+          <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100">
+            {crm.campaigns.map((cp) => (
+              <div key={cp.id} className="p-4 flex items-center justify-between text-xs">
+                <div><div className="font-black text-slate-900">{cp.name}</div><div className="text-slate-500">{cp.channel} • {cp.sent} مستلم</div></div>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-extrabold">{cp.status}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

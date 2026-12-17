@@ -9,6 +9,7 @@ import { TasksAndProjectsPage } from './TasksAndProjectsPage';
 import { RepairMaintenancePage } from './RepairMaintenancePage';
 import { StoreDashboardPage } from './StoreDashboardPage';
 import { ManufacturingPage } from './ManufacturingPage';
+import { GymPage } from './GymPage';
 
 const COMMERCE_HR_CRM = new Set(['multi-currency', 'crm']);
 
@@ -22,6 +23,7 @@ export function AddonModulesPage({ moduleId, onSelectTab }) {
   if (moduleId === 'projects') return <TasksAndProjectsPage mode="projects" />;
   if (moduleId === 'maintenance') return <RepairMaintenancePage onSelectTab={onSelectTab} />;
   if (moduleId === 'manufacturing') return <ManufacturingPage />;
+  if (moduleId === 'gym') return <GymPage />;
   if (COMMERCE_HR_CRM.has(moduleId)) {
     return <AddonsCommerceHrCrmPage moduleId={moduleId} />;
   }

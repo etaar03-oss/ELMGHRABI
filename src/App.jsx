@@ -28,6 +28,7 @@ import { CreateInvoicePage } from './pages/CreateInvoicePage';
 import { InstallmentsPage } from './pages/InstallmentsPage';
 import { AddonModulesPage } from './pages/AddonModulesPage';
 import { BookingsPage } from './pages/BookingsPage';
+import { RestaurantKitchenPage } from './pages/RestaurantKitchenPage';
 import { DigitalMenuPage } from './pages/DigitalMenuPage';
 import { HrPayrollPage } from './pages/HrPayrollPage';
 import { AuditReconciliationReportPage } from './pages/AuditReconciliationReportPage';
@@ -257,6 +258,10 @@ const PAGE_TITLES = {
   subscription: ['الاشتراك والباقات', 'Subscription'],
   apps: ['سوق الإضافات', 'Marketplace'],
   'types-of-service': ['خدمات إضافية', 'Types of Service'],
+  kitchen: ['شاشة المطبخ (المطعم)', 'Kitchen Display'],
+  modifiers: ['مجموعة الإضافات (Modifiers)', 'Modifiers'],
+  tables: ['الطاولات والأجنحة', 'Tables & Suites'],
+  'addon-gym': ['إدارة الجيم والاشتراكات', 'Gym & Memberships'],
   'service-staff-report': ['تقرير موظفي الخدمة والأجنحة', 'Service Staff Report'],
   superadmin: ['لوحة المدير العام', 'Super Admin'],
   // Add-on modules
@@ -589,6 +594,12 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
         return <InstallmentsPage initialView="report" onSelectTab={guardedSelectTab} />;
       case 'bookings':
         return <BookingsPage />;
+      case 'kitchen':
+        return <RestaurantKitchenPage mode="kitchen" />;
+      case 'modifiers':
+        return <RestaurantKitchenPage mode="modifiers" />;
+      case 'tables':
+        return <RestaurantKitchenPage mode="tables" />;
       case 'emenu':
         return <DigitalMenuPage />;
       case 'hr-payroll':

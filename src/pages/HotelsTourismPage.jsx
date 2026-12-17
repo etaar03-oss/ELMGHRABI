@@ -41,7 +41,7 @@ export function HotelsTourismPage() {
     saveAddonRecord,
     removeAddonRecord,
     contacts,
-    saveInvoice,
+    createInvoice,
     settings,
     user,
     isSuperAdmin,
@@ -176,7 +176,7 @@ export function HotelsTourismPage() {
   };
 
   const handleConvertBookingToInvoice = async (b) => {
-    await saveInvoice({
+    await createInvoice({
       invoiceNumber: `HMS-INV-${String(Date.now()).slice(-5)}`,
       date: todayIso,
       customerName: b.customerName,
