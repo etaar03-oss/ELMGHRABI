@@ -6,111 +6,122 @@ export const TAB_ACCESS_RULES = {
   // Always accessible core navigation
   index: { alwaysAllowed: true, labelAr: 'الرئيسية', labelEn: 'Home' },
   dashboard: { alwaysAllowed: true, labelAr: 'لوحة المتابعة', labelEn: 'Dashboard' },
-  subscription: { alwaysAllowed: true, labelAr: 'الاشتراك والباقات', labelEn: 'Subscription' },
-  apps: { groupId: 'apps', labelAr: 'سوق الإضافات', labelEn: 'Marketplace' },
+  subscription: { rolePermsAny: ['subscription.view'], labelAr: 'الاشتراك والباقات', labelEn: 'Subscription' },
+  apps: { groupId: 'apps', rolePermsAny: ['marketplace.view'], labelAr: 'سوق الإضافات', labelEn: 'Marketplace' },
 
   // Sales & POS
-  pos: { groupId: 'group-sales', labelAr: 'الكاشير (POS)', labelEn: 'POS' },
-  'pos-repair': { groupId: 'group-sales', moduleId: 'maintenance', labelAr: 'إدارة قسم الصيانة (POS)', labelEn: 'POS Repair' },
-  'sales-create': { groupId: 'group-sales', labelAr: 'إضافة مبيعات', labelEn: 'Add Sale' },
-  sales: { groupId: 'group-sales', labelAr: 'كل المبيعات', labelEn: 'All Sales' },
-  quotations: { groupId: 'group-sales', labelAr: 'عروض الأسعار', labelEn: 'Quotations' },
-  'sell-return': { groupId: 'group-sales', labelAr: 'مرجع المبيعات', labelEn: 'Sales Return' },
-  shipments: { groupId: 'group-sales', labelAr: 'الشحن والتوصيل', labelEn: 'Shipments' },
-  discounts: { groupId: 'group-sales', labelAr: 'خصومات ترويجية', labelEn: 'Discounts' },
-  'import-sales': { groupId: 'group-sales', labelAr: 'استيراد المبيعات', labelEn: 'Import Sales' },
-  'product-sell-report': { groupId: 'group-sales', labelAr: 'تقرير المبيعات المفصل', labelEn: 'Sales Detail Report' },
+  pos: { groupId: 'group-sales', rolePermsAny: ['pos.view', 'pos.create'], labelAr: 'الكاشير (POS)', labelEn: 'POS' },
+  'pos-repair': { groupId: 'group-sales', moduleId: 'maintenance', rolePermsAny: ['repair.access', 'module.maintenance', 'pos.create'], labelAr: 'إدارة قسم الصيانة (POS)', labelEn: 'POS Repair' },
+  'sales-create': { groupId: 'group-sales', rolePermsAny: ['sell.create', 'pos.create'], labelAr: 'إضافة مبيعات', labelEn: 'Add Sale' },
+  sales: { groupId: 'group-sales', rolePermsAny: ['sell.view_all', 'sell.view_own', 'pos.view'], labelAr: 'كل المبيعات', labelEn: 'All Sales' },
+  quotations: { groupId: 'group-sales', rolePermsAny: ['quotation.view_all', 'quotation.view_own', 'sell.create'], labelAr: 'عروض الأسعار', labelEn: 'Quotations' },
+  'sell-return': { groupId: 'group-sales', rolePermsAny: ['sell.returns_all', 'sell.returns_own', 'sell.view_all'], labelAr: 'مرجع المبيعات', labelEn: 'Sales Return' },
+  shipments: { groupId: 'group-sales', rolePermsAny: ['shipment.view_all', 'shipment.view_own', 'shipment.pending_only'], labelAr: 'الشحن والتوصيل', labelEn: 'Shipments' },
+  discounts: { groupId: 'group-sales', rolePermsAny: ['sell.manage_discount'], labelAr: 'خصومات ترويجية', labelEn: 'Discounts' },
+  'import-sales': { groupId: 'group-sales', rolePermsAny: ['excel.import', 'sell.create'], labelAr: 'استيراد المبيعات', labelEn: 'Import Sales' },
+  'product-sell-report': { groupId: 'group-sales', rolePermsAny: ['report.purchase_sell', 'sell.view_all'], labelAr: 'تقرير المبيعات المفصل', labelEn: 'Sales Detail Report' },
 
   // Purchases
-  purchases: { groupId: 'group-purchases', labelAr: 'كل المشتريات', labelEn: 'All Purchases' },
-  'purchases-create': { groupId: 'group-purchases', labelAr: 'إضافة مشتريات', labelEn: 'Add Purchase' },
-  'purchase-requisition': { groupId: 'group-purchases', labelAr: 'طلب شراء', labelEn: 'Purchase Requisition' },
-  'purchase-order': { groupId: 'group-purchases', labelAr: 'طلبية الشراء', labelEn: 'Purchase Order' },
-  'purchase-return': { groupId: 'group-purchases', labelAr: 'مرجع المشتريات', labelEn: 'Purchase Return' },
-  'product-purchase-report': { groupId: 'group-purchases', labelAr: 'تقرير المشتريات', labelEn: 'Purchases Report' },
+  purchases: { groupId: 'group-purchases', rolePermsAny: ['purchase.view_all', 'purchase.view_own', 'purchase.create'], labelAr: 'كل المشتريات', labelEn: 'All Purchases' },
+  'purchases-create': { groupId: 'group-purchases', rolePermsAny: ['purchase.create'], labelAr: 'إضافة مشتريات', labelEn: 'Add Purchase' },
+  'purchase-requisition': { groupId: 'group-purchases', rolePermsAny: ['pr.view_all', 'pr.view_own', 'pr.create'], labelAr: 'طلب شراء', labelEn: 'Purchase Requisition' },
+  'purchase-order': { groupId: 'group-purchases', rolePermsAny: ['po.view_all', 'po.view_own', 'po.create'], labelAr: 'طلبية الشراء', labelEn: 'Purchase Order' },
+  'purchase-return': { groupId: 'group-purchases', rolePermsAny: ['purchase.view_all', 'purchase.update'], labelAr: 'مرجع المشتريات', labelEn: 'Purchase Return' },
+  'product-purchase-report': { groupId: 'group-purchases', rolePermsAny: ['report.purchase_sell', 'purchase.view_all'], labelAr: 'تقرير المشتريات', labelEn: 'Purchases Report' },
 
   // Expenses
-  expenses: { groupId: 'group-expenses', labelAr: 'قائمة المصاريف', labelEn: 'Expenses List' },
-  'expenses-create': { groupId: 'group-expenses', labelAr: 'إضافة مصروف', labelEn: 'Add Expense' },
-  'expense-categories': { groupId: 'group-expenses', labelAr: 'فئات المصاريف', labelEn: 'Expense Categories' },
-  'expense-report': { groupId: 'group-expenses', labelAr: 'تقرير المصاريف', labelEn: 'Expense Report' },
+  expenses: { groupId: 'group-expenses', rolePermsAny: ['expense.view_all', 'expense.view_own', 'expense.create'], labelAr: 'قائمة المصاريف', labelEn: 'Expenses List' },
+  'expenses-create': { groupId: 'group-expenses', rolePermsAny: ['expense.create'], labelAr: 'إضافة مصروف', labelEn: 'Add Expense' },
+  'expense-categories': { groupId: 'group-expenses', rolePermsAny: ['expense.view_all', 'expense.create'], labelAr: 'فئات المصاريف', labelEn: 'Expense Categories' },
+  'expense-report': { groupId: 'group-expenses', rolePermsAny: ['report.expenses', 'expense.view_all'], labelAr: 'تقرير المصاريف', labelEn: 'Expense Report' },
 
   // Contacts
-  contacts: { groupId: 'group-contacts', labelAr: 'الموردين والعملاء', labelEn: 'Contacts' },
-  'contacts-customers': { groupId: 'group-contacts', labelAr: 'العملاء', labelEn: 'Customers' },
-  'contacts-suppliers': { groupId: 'group-contacts', labelAr: 'الموردين', labelEn: 'Suppliers' },
-  'customer-groups': { groupId: 'group-contacts', labelAr: 'مجموعات العملاء', labelEn: 'Customer Groups' },
-  'contacts-report': { groupId: 'group-contacts', labelAr: 'تقرير الموردين والعملاء', labelEn: 'Contacts Report' },
-  'import-contacts': { groupId: 'group-contacts', labelAr: 'استيراد العملاء والموردين', labelEn: 'Import Contacts' },
+  contacts: { groupId: 'group-contacts', rolePermsAny: ['customer.view_all', 'customer.view_own', 'supplier.view_all', 'supplier.view_own'], labelAr: 'الموردين والعملاء', labelEn: 'Contacts' },
+  'contacts-customers': { groupId: 'group-contacts', rolePermsAny: ['customer.view_all', 'customer.view_own', 'customer.create'], labelAr: 'العملاء', labelEn: 'Customers' },
+  'contacts-suppliers': { groupId: 'group-contacts', rolePermsAny: ['supplier.view_all', 'supplier.view_own', 'supplier.create'], labelAr: 'الموردين', labelEn: 'Suppliers' },
+  'customer-groups': { groupId: 'group-contacts', rolePermsAny: ['customer.view_all', 'customer.update'], labelAr: 'مجموعات العملاء', labelEn: 'Customer Groups' },
+  'contacts-report': { groupId: 'group-contacts', rolePermsAny: ['report.contacts'], labelAr: 'تقرير الموردين والعملاء', labelEn: 'Contacts Report' },
+  'import-contacts': { groupId: 'group-contacts', rolePermsAny: ['excel.import', 'customer.create', 'supplier.create'], labelAr: 'استيراد العملاء والموردين', labelEn: 'Import Contacts' },
 
   // Products & Inventory
-  products: { groupId: 'group-products', labelAr: 'كل الأصناف', labelEn: 'All Products' },
-  'products-create': { groupId: 'group-products', labelAr: 'إضافة صنف', labelEn: 'Add Product' },
-  'stock-transfers': { groupId: 'group-products', labelAr: 'نقل مخزني', labelEn: 'Stock Transfers' },
-  'stock-adjustments': { groupId: 'group-products', labelAr: 'المخزون التالف', labelEn: 'Damaged Stock' },
-  'barcode-labels': { groupId: 'group-products', labelAr: 'طباعة الملصقات', labelEn: 'Barcode Labels' },
-  units: { groupId: 'group-products', labelAr: 'وحدات الأصناف', labelEn: 'Units' },
-  categories: { groupId: 'group-products', labelAr: 'مجموعات الأصناف', labelEn: 'Categories' },
-  'price-update': { groupId: 'group-products', labelAr: 'تحديث الأسعار', labelEn: 'Update Prices' },
-  'price-groups': { groupId: 'group-products', labelAr: 'مجموعات الأسعار', labelEn: 'Price Groups' },
-  brands: { groupId: 'group-products', labelAr: 'ماركات الأصناف', labelEn: 'Brands' },
-  'import-products': { groupId: 'group-products', labelAr: 'استيراد بيانات الأصناف', labelEn: 'Import Products' },
-  'import-opening-stock': { groupId: 'group-products', labelAr: 'استيراد كميات افتتاحية', labelEn: 'Import Opening Stock' },
-  'catalog-meta': { groupId: 'group-products', labelAr: 'بيانات الأصناف', labelEn: 'Catalog Meta' },
+  products: { groupId: 'group-products', rolePermsAny: ['product.view', 'product.create'], labelAr: 'كل الأصناف', labelEn: 'All Products' },
+  'products-create': { groupId: 'group-products', rolePermsAny: ['product.create'], labelAr: 'إضافة صنف', labelEn: 'Add Product' },
+  'stock-transfers': { groupId: 'group-products', rolePermsAny: ['product.update', 'purchase.create'], labelAr: 'نقل مخزني', labelEn: 'Stock Transfers' },
+  'stock-adjustments': { groupId: 'group-products', rolePermsAny: ['product.update', 'purchase.create'], labelAr: 'المخزون التالف', labelEn: 'Damaged Stock' },
+  'barcode-labels': { groupId: 'group-products', rolePermsAny: ['product.view'], labelAr: 'طباعة الملصقات', labelEn: 'Barcode Labels' },
+  units: { groupId: 'group-products', rolePermsAny: ['unit.view', 'unit.create', 'product.view'], labelAr: 'وحدات الأصناف', labelEn: 'Units' },
+  categories: { groupId: 'group-products', rolePermsAny: ['category.view', 'category.create', 'product.view'], labelAr: 'مجموعات الأصناف', labelEn: 'Categories' },
+  'price-update': { groupId: 'group-products', rolePermsAny: ['product.update'], labelAr: 'تحديث الأسعار', labelEn: 'Update Prices' },
+  'price-groups': { groupId: 'group-products', rolePermsAny: ['pg.default', 'pg.wholesale', 'pg.vip', 'product.view'], labelAr: 'مجموعات الأسعار', labelEn: 'Price Groups' },
+  brands: { groupId: 'group-products', rolePermsAny: ['brand.view', 'brand.create', 'product.view'], labelAr: 'ماركات الأصناف', labelEn: 'Brands' },
+  'import-products': { groupId: 'group-products', rolePermsAny: ['excel.import', 'product.create'], labelAr: 'استيراد بيانات الأصناف', labelEn: 'Import Products' },
+  'import-opening-stock': { groupId: 'group-products', rolePermsAny: ['product.opening_stock', 'product.create'], labelAr: 'استيراد كميات افتتاحية', labelEn: 'Import Opening Stock' },
+  'catalog-meta': { groupId: 'group-products', rolePermsAny: ['product.view', 'product.create'], labelAr: 'بيانات الأصناف', labelEn: 'Catalog Meta' },
 
   // Users & Roles
-  users: { groupId: 'group-users', labelAr: 'الموظفين', labelEn: 'Users' },
-  'sales-commission-agents': { groupId: 'group-users', labelAr: 'مندوبي المبيعات', labelEn: 'Sales Agents' },
-  roles: { groupId: 'group-users', labelAr: 'الأدوار والصلاحيات', labelEn: 'Roles & Permissions' },
-  'pos-register': { groupId: 'group-users', labelAr: 'حركة الشيفتات والمناوبات', labelEn: 'POS Register' },
-  'sales-rep-report': { groupId: 'group-users', labelAr: 'تقرير مندوبي المبيعات', labelEn: 'Sales Rep Report' },
+  users: { groupId: 'group-users', rolePermsAny: ['user.view', 'user.create', 'user.update', 'user.delete', 'user.change_password'], labelAr: 'الموظفين', labelEn: 'Users' },
+  'sales-commission-agents': { groupId: 'group-users', rolePermsAny: ['report.sales_rep', 'user.view'], labelAr: 'مندوبي المبيعات', labelEn: 'Sales Agents' },
+  roles: { groupId: 'group-users', rolePermsAny: ['roles.view', 'roles.create', 'roles.update', 'roles.delete'], labelAr: 'الأدوار والصلاحيات', labelEn: 'Roles & Permissions' },
+  'pos-register': { groupId: 'group-users', rolePermsAny: ['register.view', 'report.register', 'pos.view'], labelAr: 'حركة الشيفتات والمناوبات', labelEn: 'POS Register' },
+  'sales-rep-report': { groupId: 'group-users', rolePermsAny: ['report.sales_rep'], labelAr: 'تقرير مندوبي المبيعات', labelEn: 'Sales Rep Report' },
 
   // Accounting & Finance
-  'accounts-chart': { groupId: 'group-accounts', labelAr: 'قائمة الحسابات', labelEn: 'Chart of Accounts' },
-  'profit-loss': { groupId: 'group-accounts', labelAr: 'الدخل (الربح / الخسارة)', labelEn: 'Profit & Loss' },
-  'trading-report': { groupId: 'group-accounts', labelAr: 'تقرير المتاجرة', labelEn: 'Trading Report' },
-  'trial-balance': { groupId: 'group-accounts', labelAr: 'ميزان المراجعة', labelEn: 'Trial Balance' },
-  'cash-flow': { groupId: 'group-accounts', labelAr: 'التدفق النقدي', labelEn: 'Cash Flow' },
-  'balance-sheet': { groupId: 'group-accounts', labelAr: 'المركز المالي', labelEn: 'Balance Sheet' },
-  vouchers: { groupId: 'group-accounts', labelAr: 'السندات', labelEn: 'Vouchers' },
-  'account-movements': { groupId: 'group-accounts', labelAr: 'حركة الحسابات', labelEn: 'Account Movements' },
-  cheques: { groupId: 'group-accounts', labelAr: 'الشيكات', labelEn: 'Checks' },
-  checks: { groupId: 'group-accounts', labelAr: 'الشيكات', labelEn: 'Checks' },
-  'equity-partners': { groupId: 'group-accounts', labelAr: 'الشركاء', labelEn: 'Partners' },
-  partners: { groupId: 'group-accounts', labelAr: 'الشركاء', labelEn: 'Partners' },
+  'accounts-chart': { groupId: 'group-accounts', rolePermsAny: ['account.enable', 'account.edit_tx'], labelAr: 'قائمة الحسابات', labelEn: 'Chart of Accounts' },
+  'profit-loss': { groupId: 'group-accounts', rolePermsAny: ['report.profit_loss', 'account.enable'], labelAr: 'الدخل (الربح / الخسارة)', labelEn: 'Profit & Loss' },
+  'trading-report': { groupId: 'group-accounts', rolePermsAny: ['report.profit_loss', 'account.enable'], labelAr: 'تقرير المتاجرة', labelEn: 'Trading Report' },
+  'trial-balance': { groupId: 'group-accounts', rolePermsAny: ['account.enable', 'report.profit_loss'], labelAr: 'ميزان المراجعة', labelEn: 'Trial Balance' },
+  'cash-flow': { groupId: 'group-accounts', rolePermsAny: ['account.enable', 'report.profit_loss'], labelAr: 'التدفق النقدي', labelEn: 'Cash Flow' },
+  'balance-sheet': { groupId: 'group-accounts', rolePermsAny: ['account.enable', 'report.profit_loss'], labelAr: 'المركز المالي', labelEn: 'Balance Sheet' },
+  vouchers: { groupId: 'group-accounts', rolePermsAny: ['account.enable', 'account.edit_tx', 'sell.add_payment', 'purchase.add_payment'], labelAr: 'السندات', labelEn: 'Vouchers' },
+  'account-movements': { groupId: 'group-accounts', rolePermsAny: ['account.enable'], labelAr: 'حركة الحسابات', labelEn: 'Account Movements' },
+  cheques: { groupId: 'group-accounts', rolePermsAny: ['cheques.view', 'cheques.create', 'account.enable'], labelAr: 'الشيكات', labelEn: 'Checks' },
+  checks: { groupId: 'group-accounts', rolePermsAny: ['cheques.view', 'cheques.create', 'account.enable'], labelAr: 'الشيكات', labelEn: 'Checks' },
+  'equity-partners': { groupId: 'group-accounts', rolePermsAny: ['partners.view', 'partners.manage', 'partners.reports'], labelAr: 'الشركاء', labelEn: 'Partners' },
+  partners: { groupId: 'group-accounts', rolePermsAny: ['partners.view', 'partners.manage', 'partners.reports'], labelAr: 'الشركاء', labelEn: 'Partners' },
 
   // Reports
-  reports: { groupId: 'group-reports', labelAr: 'التقارير الشاملة', labelEn: 'Reports' },
-  'stock-report': { groupId: 'group-reports', labelAr: 'تقرير المخزون', labelEn: 'Stock Report' },
-  'stock-adjustment-report': { groupId: 'group-reports', labelAr: 'تقرير الجرد المخزني', labelEn: 'Stock Adjustment Report' },
-  'trending-products': { groupId: 'group-reports', labelAr: 'الأصناف الشائعة', labelEn: 'Trending Products' },
-  'items-report': { groupId: 'group-reports', labelAr: 'تقرير حركة الأصناف', labelEn: 'Items Movement' },
-  'purchase-payments-report': { groupId: 'group-reports', labelAr: 'تقرير المدفوعات', labelEn: 'Purchase Payments Report' },
-  'sell-payments-report': { groupId: 'group-reports', labelAr: 'تقرير المقبوضات', labelEn: 'Sell Payments Report' },
-  'customer-group-report': { groupId: 'group-reports', labelAr: 'تقرير مجموعات العملاء', labelEn: 'Customer Group Report' },
-  'tax-report': { groupId: 'group-reports', labelAr: 'تقرير وملخص الضريبة', labelEn: 'Tax Summary Report' },
-  'audit-report': { groupId: 'group-reports', labelAr: 'تقرير الجرد والمراجعة الشامل', labelEn: 'Audit Report' },
-  'activity-log': { groupId: 'group-reports', labelAr: 'سجل نشاطات الموظفين', labelEn: 'Activity Log' },
+  reports: { groupId: 'group-reports', rolePermsAny: ['report.purchase_sell', 'report.stock', 'report.profit_loss', 'report.tax', 'report.contacts', 'report.expenses'], labelAr: 'التقارير الشاملة', labelEn: 'Reports' },
+  'stock-report': { groupId: 'group-reports', rolePermsAny: ['report.stock'], labelAr: 'تقرير المخزون', labelEn: 'Stock Report' },
+  'stock-adjustment-report': { groupId: 'group-reports', rolePermsAny: ['report.stock'], labelAr: 'تقرير الجرد المخزني', labelEn: 'Stock Adjustment Report' },
+  'trending-products': { groupId: 'group-reports', rolePermsAny: ['report.trending', 'report.purchase_sell'], labelAr: 'الأصناف الشائعة', labelEn: 'Trending Products' },
+  'items-report': { groupId: 'group-reports', rolePermsAny: ['report.stock', 'report.purchase_sell'], labelAr: 'تقرير حركة الأصناف', labelEn: 'Items Movement' },
+  'purchase-payments-report': { groupId: 'group-reports', rolePermsAny: ['report.purchase_sell', 'purchase.view_all'], labelAr: 'تقرير المدفوعات', labelEn: 'Purchase Payments Report' },
+  'sell-payments-report': { groupId: 'group-reports', rolePermsAny: ['report.purchase_sell', 'sell.view_all'], labelAr: 'تقرير المقبوضات', labelEn: 'Sell Payments Report' },
+  'customer-group-report': { groupId: 'group-reports', rolePermsAny: ['report.contacts'], labelAr: 'تقرير مجموعات العملاء', labelEn: 'Customer Group Report' },
+  'tax-report': { groupId: 'group-reports', rolePermsAny: ['report.tax', 'tax.view'], labelAr: 'تقرير وملخص الضريبة', labelEn: 'Tax Summary Report' },
+  'audit-report': { groupId: 'group-reports', rolePermsAny: ['report.stock', 'report.profit_loss', 'user.view'], labelAr: 'تقرير الجرد والمراجعة الشامل', labelEn: 'Audit Report' },
+  'activity-log': { groupId: 'group-reports', rolePermsAny: ['user.view', 'roles.view'], labelAr: 'سجل نشاطات الموظفين', labelEn: 'Activity Log' },
 
   // Settings & Branch / Printer Add-ons
-  settings: { groupId: 'group-settings', labelAr: 'الإعدادات الرئيسية', labelEn: 'Main Settings' },
-  branches: { groupId: 'group-settings', moduleId: 'multi_branches', labelAr: 'إدارة الفروع والمخازن', labelEn: 'Branches & Warehouses' },
-  'invoice-schemes': { groupId: 'group-settings', labelAr: 'شكل الفاتورة', labelEn: 'Invoice Schemes' },
-  barcodes: { groupId: 'group-settings', labelAr: 'إعدادات الباركود', labelEn: 'Barcode Settings' },
-  printers: { groupId: 'group-settings', moduleId: 'multi_printers', labelAr: 'طابعات الإيصالات', labelEn: 'Receipt Printers' },
-  'tax-rates': { groupId: 'group-settings', labelAr: 'معدلات الضرائب', labelEn: 'Tax Rates' },
-  'notification-templates': { groupId: 'group-settings', labelAr: 'نماذج الإشعارات', labelEn: 'Notification Templates' },
-  'types-of-service': { groupId: 'group-settings', labelAr: 'خدمات إضافية', labelEn: 'Types of Service' },
+  settings: { groupId: 'group-settings', rolePermsAny: ['settings.business', 'settings.access'], labelAr: 'الإعدادات الرئيسية', labelEn: 'Main Settings' },
+  branches: { groupId: 'group-settings', moduleId: 'multi_branches', rolePermsAny: ['branches.view', 'branches.create', 'branches.update', 'settings.business'], labelAr: 'إدارة الفروع والمخازن', labelEn: 'Branches & Warehouses' },
+  'invoice-schemes': { groupId: 'group-settings', rolePermsAny: ['settings.invoice', 'settings.business'], labelAr: 'شكل الفاتورة', labelEn: 'Invoice Schemes' },
+  barcodes: { groupId: 'group-settings', rolePermsAny: ['settings.barcode', 'settings.business'], labelAr: 'إعدادات الباركود', labelEn: 'Barcode Settings' },
+  printers: { groupId: 'group-settings', moduleId: 'multi_printers', rolePermsAny: ['printers.view', 'printers.create', 'printers.update', 'settings.printers'], labelAr: 'طابعات الإيصالات', labelEn: 'Receipt Printers' },
+  'tax-rates': { groupId: 'group-settings', rolePermsAny: ['tax.view', 'tax.create', 'tax.update', 'settings.business'], labelAr: 'معدلات الضرائب', labelEn: 'Tax Rates' },
+  'notification-templates': { groupId: 'group-settings', rolePermsAny: ['settings.business'], labelAr: 'نماذج الإشعارات', labelEn: 'Notification Templates' },
+  'types-of-service': { groupId: 'group-settings', rolePermsAny: ['settings.business', 'sell.extra_services'], labelAr: 'خدمات إضافية', labelEn: 'Types of Service' },
 
   // Module-Gated Feature Tabs
-  installments: { moduleId: 'installments', labelAr: 'كشف الأقساط', labelEn: 'Installments' },
-  'installment-plans': { moduleId: 'installments', labelAr: 'خطط الأقساط', labelEn: 'Installment Plans' },
-  'installment-sells': { moduleId: 'installments', labelAr: 'كل مبيعات التقسيط', labelEn: 'Installment Sales' },
-  'installment-customers': { moduleId: 'installments', labelAr: 'عملاء التقسيط', labelEn: 'Installment Customers' },
-  'installment-report': { moduleId: 'installments', labelAr: 'تقرير الأقساط الإجمالي', labelEn: 'Installment Report' },
-  'hr-payroll': { moduleId: 'hr', labelAr: 'شؤون الموظفين والرواتب (HR)', labelEn: 'HR & Payroll' },
-  bookings: { moduleId: 'bookings', labelAr: 'إدارة الحجوزات', labelEn: 'Bookings' },
-  emenu: { moduleId: 'emenu', labelAr: 'المنيو الإلكتروني (QR)', labelEn: 'Digital Menu' },
+  installments: { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'كشف الأقساط', labelEn: 'Installments' },
+  'installment-plans': { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'خطط الأقساط', labelEn: 'Installment Plans' },
+  'installment-sells': { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'كل مبيعات التقسيط', labelEn: 'Installment Sales' },
+  'installment-customers': { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'عملاء التقسيط', labelEn: 'Installment Customers' },
+  'installment-report': { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'تقرير الأقساط الإجمالي', labelEn: 'Installment Report' },
+  'hr-payroll': { moduleId: 'hr', rolePermsAny: ['hr.access', 'module.hr'], labelAr: 'شؤون الموظفين والرواتب (HR)', labelEn: 'HR & Payroll' },
+  bookings: { moduleId: 'bookings', rolePermsAny: ['module.bookings', 'hms.access', 'sell.create'], labelAr: 'إدارة الحجوزات', labelEn: 'Bookings' },
+  emenu: { moduleId: 'emenu', rolePermsAny: ['module.emenu', 'product.view'], labelAr: 'المنيو الإلكتروني (QR)', labelEn: 'Digital Menu' },
+};
+
+const MODULE_ROLE_PERMS = {
+  hr: ['hr.access', 'module.hr'],
+  installments: ['installments.access', 'module.installments'],
+  hotels: ['hms.access', 'module.hotels'],
+  maintenance: ['repair.access', 'module.maintenance'],
+  tasks: ['tasks.access', 'module.tasks'],
+  projects: ['projects.access', 'module.projects'],
+  multi_branches: ['branches.view', 'branches.create', 'module.multi_branches'],
+  multi_printers: ['printers.view', 'printers.create', 'module.multi_printers'],
 };
 
 export function resolveTabAccessRule(tabId) {
@@ -120,6 +131,7 @@ export function resolveTabAccessRule(tabId) {
     const mod = MARKETPLACE_MODULES.find((m) => m.id === modId);
     return {
       moduleId: modId,
+      rolePermsAny: MODULE_ROLE_PERMS[modId] || [`module.${modId}`],
       labelAr: mod?.nameAr || modId,
       labelEn: mod?.id || modId,
     };
@@ -130,7 +142,13 @@ export function resolveTabAccessRule(tabId) {
   return TAB_ACCESS_RULES[tabId] || { alwaysAllowed: true, labelAr: tabId, labelEn: tabId };
 }
 
-export function getPlanAccessContext({ settings = {}, plans = [], isSuperAdmin = false }) {
+export function getPlanAccessContext({
+  settings = {},
+  plans = [],
+  isSuperAdmin = false,
+  isCompanyAdmin = true,
+  hasPermission = null,
+}) {
   const sub = settings.subscription || {};
   const activePlanObj = plans.find((p) => p.id === sub.planId) || null;
   const planAllowedModules = Array.isArray(activePlanObj?.allowedModules)
@@ -177,6 +195,17 @@ export function getPlanAccessContext({ settings = {}, plans = [], isSuperAdmin =
     return true;
   };
 
+  const isRoleAllowedForTab = (tabId) => {
+    if (isSuperAdmin || isCompanyAdmin || typeof hasPermission !== 'function') return true;
+    const rule = resolveTabAccessRule(tabId);
+    if (rule.superAdminOnly) return false;
+    if (rule.alwaysAllowed) return true;
+    if (Array.isArray(rule.rolePermsAny) && rule.rolePermsAny.length > 0) {
+      return rule.rolePermsAny.some((p) => hasPermission(p));
+    }
+    return true;
+  };
+
   const checkTabAccess = (tabId) => {
     const rule = resolveTabAccessRule(tabId);
     if (isSuperAdmin) return { allowed: true, rule };
@@ -205,6 +234,15 @@ export function getPlanAccessContext({ settings = {}, plans = [], isSuperAdmin =
         moduleId: rule.moduleId,
         moduleInfo: mod || null,
         minPlan,
+        rule,
+      };
+    }
+
+    if (!isRoleAllowedForTab(tabId)) {
+      return {
+        allowed: false,
+        reason: 'role',
+        requiredPerms: rule.rolePermsAny || [],
         rule,
       };
     }

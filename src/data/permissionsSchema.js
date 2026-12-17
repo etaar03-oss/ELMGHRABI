@@ -18,6 +18,7 @@ export const PERMISSION_GROUPS = [
       { id: 'user.view', label: 'عرض المستخدم' },
       { id: 'user.create', label: 'إضافة مستخدم' },
       { id: 'user.update', label: 'تعديل المستخدم' },
+      { id: 'user.change_password', label: 'تغيير كلمات المرور للمستخدمين' },
       { id: 'user.delete', label: 'حذف المستخدم' },
     ],
   },
@@ -392,6 +393,16 @@ export const PERMISSION_GROUPS = [
       { id: 'printers.create', label: 'إضافة طابعة إيصالات جديدة' },
       { id: 'printers.update', label: 'تعديل إعدادات الطابعات' },
       { id: 'printers.delete', label: 'حذف طابعة إيصالات' },
+    ],
+  },
+  {
+    id: 'platform_controls',
+    title: 'صلاحيات النظام والباقة وسوق الإضافات والروابط السريعة',
+    hasSelectAll: true,
+    items: [
+      { id: 'subscription.view', label: 'الاطلاع على الباقة والاشتراك وترقية الخطط' },
+      { id: 'marketplace.view', label: 'الاطلاع على سوق الإضافات وتجربة/شراء الموديولات' },
+      { id: 'quick_links.view', label: 'عرض الروابط السريعة أسفل الرئيسية ولوحة المتابعة' },
     ],
   },
 ];

@@ -161,14 +161,15 @@ export function AppProvider({ children }) {
     user?.email && SUPER_ADMIN_EMAILS.includes(user.email.toLowerCase())
   );
 
-  // Company Admin (Owner / Admin role / Super Admin) — exclusively allowed to Edit/Delete invoices & full Excel control
+  // Company Admin (Owner / Admin role / Super Admin) — exclusively allowed full control without bypassing custom roles
   const isCompanyAdmin = Boolean(
     isSuperAdmin ||
       (user &&
         (user.uid === activeBusinessId ||
           user.isOwner ||
           user.roleId === 'role-admin' ||
-          String(user.roleName || '').includes('مدير')))
+          (!user.roleId &&
+            (user.roleName === 'مدير عام (Admin)' || user.roleName === 'مدير المنشأة'))))
   );
 
   // Granular Role-based permission checker (Admin always allowed; staff checked against assigned Role)
@@ -1066,6 +1067,10 @@ export function AppProvider({ children }) {
   // Create a REAL Firebase Auth employee account strictly isolated to this company's businessId
   // Supports Arabic & English usernames and makes email optional!
   const createStaffAccount = async (payload = {}) => {
+    if (!isCompanyAdmin && !hasPermission('user.create')) {
+      denyNoPerm('إضافة موظفين');
+      throw new Error(lang === 'ar' ? 'غير مسموح: ليس لديك صلاحية إضافة موظفين' : 'Permission denied');
+    }
     const {
       username = '',
       name = '',
@@ -1243,6 +1248,14 @@ export function AppProvider({ children }) {
   };
 
   const updateStaffAccount = async (staffId, patch = {}) => {
+    if (patch?.newPassword && !isCompanyAdmin && !hasPermission('user.change_password')) {
+      denyNoPerm('تغيير كلمات المرور للمستخدمين');
+      throw new Error(lang === 'ar' ? 'غير مسموح: ليس لديك صلاحية تغيير كلمات المرور' : 'Permission denied');
+    }
+    if (!isCompanyAdmin && !hasPermission('user.update') && !hasPermission('branches.update')) {
+      denyNoPerm('تعديل بيانات الموظفين');
+      throw new Error(lang === 'ar' ? 'غير مسموح: ليس لديك صلاحية تعديل الموظفين' : 'Permission denied');
+    }
     const bizId = activeBusinessId || user?.uid || 'demo-elmghrabi';
     const existing = staffMembers.find((s) => s.id === staffId) || {};
     const oldAliasStrings = [existing.username, existing.email, existing.authEmail].filter(Boolean);
@@ -1637,6 +1650,10 @@ export function AppProvider({ children }) {
   };
 
   const createPurchase = async (purchaseData) => {
+    if (!hasPermission('purchase.create')) {
+      denyNoPerm('إضافة مشتريات');
+      return null;
+    }
     const ref = `PUR-${new Date().getFullYear()}-${String(purchases.length + 201)}`;
     const payload = {
       ...purchaseData,
@@ -1661,6 +1678,15 @@ export function AppProvider({ children }) {
   };
 
   const saveExpense = async (expense) => {
+    const isEdit = Boolean(expense.id && expenses.some((ex) => ex.id === expense.id));
+    if (isEdit && !hasPermission('expense.update')) {
+      denyNoPerm('تعديل المصاريف');
+      return null;
+    }
+    if (!isEdit && !hasPermission('expense.create')) {
+      denyNoPerm('إضافة مصروف');
+      return null;
+    }
     const saved = await upsertItem('expenses', setExpenses, {
       ...expense,
       date: expense.date || new Date().toISOString().slice(0, 10),
@@ -1676,23 +1702,45 @@ export function AppProvider({ children }) {
   };
 
   const saveCheck = async (check) => {
+    const isEdit = Boolean(check.id && checks.some((c) => c.id === check.id));
+    if (isEdit && !hasPermission('cheques.update') && !hasPermission('account.edit_tx')) {
+      denyNoPerm('تعديل الشيكات');
+      return null;
+    }
+    if (!isEdit && !hasPermission('cheques.create') && !hasPermission('account.enable')) {
+      denyNoPerm('إضافة شيك');
+      return null;
+    }
     const saved = await upsertItem('checks', setChecks, check);
     showToast(lang === 'ar' ? 'تم حفظ الشيك بنجاح' : 'Check saved');
     return saved;
   };
 
   const removeCheck = async (id) => {
+    if (!hasPermission('account.delete_tx') && !hasPermission('cheques.update')) {
+      return denyNoPerm('حذف الشيكات');
+    }
     await deleteItem('checks', setChecks, id);
     showToast(lang === 'ar' ? 'تم حذف الشيك' : 'Check deleted', 'info');
   };
 
   const saveRole = async (role) => {
+    const isEdit = Boolean(role.id && roles.some((r) => r.id === role.id));
+    if (isEdit && !hasPermission('roles.update')) {
+      denyNoPerm('تعديل الأدوار والصلاحيات');
+      return null;
+    }
+    if (!isEdit && !hasPermission('roles.create')) {
+      denyNoPerm('إضافة صلاحيات');
+      return null;
+    }
     const saved = await upsertItem('roles', setRoles, role);
     showToast(lang === 'ar' ? 'تم حفظ الدور والصلاحيات بنجاح' : 'Role & permissions saved');
     return saved;
   };
 
   const removeRole = async (id) => {
+    if (!hasPermission('roles.delete')) return denyNoPerm('حذف الأدوار والصلاحيات');
     await deleteItem('roles', setRoles, id);
     showToast(lang === 'ar' ? 'تم حذف الدور الوظيفي' : 'Role deleted', 'info');
   };

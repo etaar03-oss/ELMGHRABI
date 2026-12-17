@@ -63,7 +63,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     t,
   } = useApp();
 
-  const canManage = hasPermission('account.access') || hasPermission('settings.access') || user?.role === 'superadmin';
+  const canManage = hasPermission('account.edit_tx') || hasPermission('account.enable') || hasPermission('settings.business');
   const todayIso = new Date().toISOString().slice(0, 10);
   const yearStartIso = `${new Date().getFullYear()}-01-01`;
 

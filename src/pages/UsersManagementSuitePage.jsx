@@ -34,15 +34,18 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
     expenses,
     settings,
     user,
+    isCompanyAdmin,
     hasPermission,
     formatMoney,
     showToast,
     t,
   } = useApp();
 
-  const canCreateUser = hasPermission('user.create');
-  const canEditUser = hasPermission('user.update');
-  const canDeleteUser = hasPermission('user.delete');
+  const canViewUsers = isCompanyAdmin || hasPermission('user.view');
+  const canCreateUser = isCompanyAdmin || hasPermission('user.create');
+  const canEditUser = isCompanyAdmin || hasPermission('user.update');
+  const canChangePassword = isCompanyAdmin || hasPermission('user.change_password');
+  const canDeleteUser = isCompanyAdmin || hasPermission('user.delete');
   const todayIso = new Date().toISOString().slice(0, 10);
   const yearStartIso = `${new Date().getFullYear()}-01-01`;
 
@@ -380,32 +383,36 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {editingUserId ? t('كلمة سر جديدة (اختياري):', 'New Password (Optional):') : t('كلمة السر:*', 'Password:*')}
-                    </label>
-                    <input
-                      type="password"
-                      required={!editingUserId}
-                      value={uForm.password}
-                      onChange={(e) => setUForm({ ...uForm, password: e.target.value })}
-                      placeholder={editingUserId ? t('اتركه فارغاً للإبقاء على الحالية', 'Leave blank to keep current') : '••••••'}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {editingUserId ? t('تأكيد كلمة السر الجديدة:', 'Confirm New Password:') : t('تأكيد كلمة السر:*', 'Confirm Password:*')}
-                    </label>
-                    <input
-                      type="password"
-                      required={!editingUserId}
-                      value={uForm.confirmPassword}
-                      onChange={(e) => setUForm({ ...uForm, confirmPassword: e.target.value })}
-                      placeholder={editingUserId ? t('اتركه فارغاً للإبقاء على الحالية', 'Leave blank to keep current') : '••••••'}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
-                    />
-                  </div>
+                  {(!editingUserId || canChangePassword) && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          {editingUserId ? t('كلمة سر جديدة (اختياري):', 'New Password (Optional):') : t('كلمة السر:*', 'Password:*')}
+                        </label>
+                        <input
+                          type="password"
+                          required={!editingUserId}
+                          value={uForm.password}
+                          onChange={(e) => setUForm({ ...uForm, password: e.target.value })}
+                          placeholder={editingUserId ? t('اتركه فارغاً للإبقاء على الحالية', 'Leave blank to keep current') : '••••••'}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          {editingUserId ? t('تأكيد كلمة السر الجديدة:', 'Confirm New Password:') : t('تأكيد كلمة السر:*', 'Confirm Password:*')}
+                        </label>
+                        <input
+                          type="password"
+                          required={!editingUserId}
+                          value={uForm.confirmPassword}
+                          onChange={(e) => setUForm({ ...uForm, confirmPassword: e.target.value })}
+                          placeholder={editingUserId ? t('اتركه فارغاً للإبقاء على الحالية', 'Leave blank to keep current') : '••••••'}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -606,6 +613,11 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+          {!canViewUsers ? (
+            <div className="p-8 text-center text-rose-700 font-black text-xs">
+              {t('غير مسموح: ليس لديك صلاحية للاطلاع على قائمة الموظفين. تواصل مع مدير المنشأة.', 'Access denied: you do not have permission to view employees.')}
+            </div>
+          ) : (
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
@@ -699,6 +711,7 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
               ))}
             </tbody>
           </table>
+          )}
         </div>
 
         {userLimitModal && (
@@ -798,6 +811,11 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+          {!canViewUsers ? (
+            <div className="p-8 text-center text-rose-700 font-black text-xs">
+              {t('غير مسموح: ليس لديك صلاحية للاطلاع على قائمة الموظفين. تواصل مع مدير المنشأة.', 'Access denied: you do not have permission to view employees.')}
+            </div>
+          ) : (
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
@@ -835,6 +853,7 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
               )}
             </tbody>
           </table>
+          )}
         </div>
 
         {agentModal && (

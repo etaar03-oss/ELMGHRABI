@@ -267,6 +267,7 @@ const PAGE_TITLES = {
 };
 
 function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSubscription, onOpenMarketplace, onGoHome, allowMarketplace, t }) {
+  const isRoleBlocked = access?.reason === 'role' || access?.reason === 'admin';
   const cur = CURRENCIES.find((c) => c.code === currencyCode) || CURRENCIES[0];
   const reqTitle = access?.moduleInfo?.nameAr || access?.groupLabelAr || access?.rule?.labelAr || t('هذه الصفحة', 'this page');
   const minPlan = access?.minPlan;
@@ -281,20 +282,29 @@ function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSu
       </div>
       <div className="space-y-1.5">
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-black">
-          403 • {t('مقيّد حسب الباقة الحالية', 'Restricted by Current Plan')}
+          403 • {isRoleBlocked
+            ? t('غير مسموح حسب صلاحيات دورك الوظيفي', 'Restricted by Your Role Permissions')
+            : t('مقيّد حسب الباقة الحالية', 'Restricted by Current Plan')}
         </span>
         <h2 className="text-xl sm:text-2xl font-black text-slate-900">
-          {t(`صفحة «${reqTitle}» غير متاحة في باقتك الحالية`, `"${reqTitle}" is not included in your current plan`)}
+          {isRoleBlocked
+            ? t(`ليس لديك صلاحية للوصول إلى «${reqTitle}»`, `You do not have permission to access "${reqTitle}"`)
+            : t(`صفحة «${reqTitle}» غير متاحة في باقتك الحالية`, `"${reqTitle}" is not included in your current plan`)}
         </h2>
         <p className="text-xs sm:text-sm text-slate-500 font-semibold leading-relaxed">
-          {t(
-            `أنت تستخدم حالياً: ${currentPlanLabel}. قم بترقية الاشتراك لفتح هذه الصفحة وجميع صلاحياتها فوراً (مع خصم رصيد الأيام المتبقية).`,
-            `You are currently on ${currentPlanLabel}. Upgrade your subscription to unlock this feature immediately.`
-          )}
+          {isRoleBlocked
+            ? t(
+                'تم تقييد هذا القسم من قِبل مدير المنشأة ضمن صلاحيات دورك الوظيفي. تواصل مع المدير إذا كنت بحاجة لفتح هذه الصلاحية.',
+                'This section is restricted for your assigned role. Please contact your business administrator.'
+              )
+            : t(
+                `أنت تستخدم حالياً: ${currentPlanLabel}. قم بترقية الاشتراك لفتح هذه الصفحة وجميع صلاحياتها فوراً (مع خصم رصيد الأيام المتبقية).`,
+                `You are currently on ${currentPlanLabel}. Upgrade your subscription to unlock this feature immediately.`
+              )}
         </p>
       </div>
 
-      {minPlan && (
+      {!isRoleBlocked && minPlan && (
         <div className="rounded-2xl bg-blue-50/70 border border-blue-200/80 p-4 text-xs flex flex-wrap items-center justify-between gap-3">
           <div className="text-start">
             <div className="text-[11px] font-bold text-blue-700">{t('الباقة الموصى بها لفتح هذا القسم:', 'Recommended Plan:')}</div>
@@ -307,15 +317,17 @@ function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSu
       )}
 
       <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-        <button
-          type="button"
-          onClick={onOpenSubscription}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs sm:text-sm font-black shadow-md cursor-pointer"
-        >
-          <CreditCard className="w-4 h-4" />
-          {t('ترقية الباقة وعرض الخطط', 'Upgrade Plan')}
-        </button>
-        {access?.reason === 'module' && allowMarketplace && (
+        {!isRoleBlocked && (
+          <button
+            type="button"
+            onClick={onOpenSubscription}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs sm:text-sm font-black shadow-md cursor-pointer"
+          >
+            <CreditCard className="w-4 h-4" />
+            {t('ترقية الباقة وعرض الخطط', 'Upgrade Plan')}
+          </button>
+        )}
+        {!isRoleBlocked && access?.reason === 'module' && allowMarketplace && (
           <button
             type="button"
             onClick={onOpenMarketplace}
@@ -339,8 +351,8 @@ function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSu
 }
 
 function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePromo = false }) {
-  const { user, authLoading, settings, plans, isSuperAdmin, accountLockState, logout, lang, t } = useApp();
-  const planAccess = getPlanAccessContext({ settings, plans, isSuperAdmin });
+  const { user, authLoading, settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission, accountLockState, logout, lang, t } = useApp();
+  const planAccess = getPlanAccessContext({ settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission });
   const [publicPage, setPublicPage] = useState(initialPublicPage);
   const [showingPromo, setShowingPromo] = useState(forcePromo);
   const [activeTab, setActiveTab] = useState(initialTab);

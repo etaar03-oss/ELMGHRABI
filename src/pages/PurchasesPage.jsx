@@ -4,7 +4,8 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 
 export function PurchasesPage() {
-  const { purchases, products, contacts, createPurchase, formatMoney, t } = useApp();
+  const { purchases, products, contacts, createPurchase, hasPermission, formatMoney, t } = useApp();
+  const canCreatePurchase = hasPermission('purchase.create');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({
     supplierName: '',
@@ -69,13 +70,15 @@ export function PurchasesPage() {
               return count;
             }}
           />
-          <button
-            onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            {t('تسجيل فاتورة مشتريات', 'Record Purchase')}
-          </button>
+          {canCreatePurchase && (
+            <button
+              onClick={() => setModalOpen(true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl gradient-brand text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              {t('تسجيل فاتورة مشتريات', 'Record Purchase')}
+            </button>
+          )}
         </div>
       </div>
 

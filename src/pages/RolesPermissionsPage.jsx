@@ -16,7 +16,10 @@ import { PERMISSION_GROUPS, ALL_PERMISSION_IDS } from '../data/permissionsSchema
 import { useApp } from '../context/AppContext';
 
 export function RolesPermissionsPage() {
-  const { roles, saveRole, removeRole, showToast, t } = useApp();
+  const { roles, saveRole, removeRole, isCompanyAdmin, hasPermission, showToast, t } = useApp();
+  const canCreateRole = isCompanyAdmin || hasPermission('roles.create');
+  const canEditRole = isCompanyAdmin || hasPermission('roles.update');
+  const canDeleteRole = isCompanyAdmin || hasPermission('roles.delete');
   const [view, setView] = useState('list'); // 'list' | 'editor'
   const [editingId, setEditingId] = useState(null);
   const [roleName, setRoleName] = useState('');
@@ -366,13 +369,15 @@ export function RolesPermissionsPage() {
           </p>
         </div>
 
-        <button
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          {t('إضافة صلاحيات', 'Add Role')}
-        </button>
+        {canCreateRole && (
+          <button
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            {t('إضافة صلاحيات', 'Add Role')}
+          </button>
+        )}
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -417,21 +422,25 @@ export function RolesPermissionsPage() {
                 </td>
                 <td className="px-4 py-3.5">
                   <div className="flex items-center justify-center gap-1.5">
-                    <button
-                      onClick={() => openEdit(role)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      {t('تعديل', 'Edit')}
-                    </button>
-                    <button
-                      onClick={() => duplicateRole(role)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-bold cursor-pointer"
-                      title={t('نسخ الدور', 'Duplicate')}
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                    {!role.isSystem && (
+                    {canEditRole && (
+                      <button
+                        onClick={() => openEdit(role)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        {t('تعديل', 'Edit')}
+                      </button>
+                    )}
+                    {canCreateRole && (
+                      <button
+                        onClick={() => duplicateRole(role)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-bold cursor-pointer"
+                        title={t('نسخ الدور', 'Duplicate')}
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {!role.isSystem && canDeleteRole && (
                       <button
                         onClick={() => removeRole(role.id)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold cursor-pointer"

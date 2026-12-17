@@ -56,7 +56,7 @@ function getLiveAppOriginUrl() {
 }
 
 export function QuickLinksStrip({ onSelectTab }) {
-  const { quickLinksConfig, tutorialVideos, showToast, t } = useApp();
+  const { quickLinksConfig, tutorialVideos, isCompanyAdmin, hasPermission, showToast, t } = useApp();
   const cfg = sanitizeQuickLinks(quickLinksConfig);
 
   const [deferredPrompt, setDeferredPrompt] = useState(() =>
@@ -86,6 +86,10 @@ export function QuickLinksStrip({ onSelectTab }) {
   const winLiveUrl = `${liveAppUrl}downloads/ELMGHRABI-Desktop-Windows.bat`;
   const macLiveUrl = `${liveAppUrl}downloads/ELMGHRABI-Desktop-Mac.command`;
   const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=8&data=${encodeURIComponent(liveAppUrl)}`;
+
+  if (!isCompanyAdmin && !hasPermission('quick_links.view')) {
+    return null;
+  }
 
   const triggerPwaOrModal = async (targetPlatform) => {
     const promptObj = deferredPrompt || (typeof window !== 'undefined' ? window.__elmghrabiPwaPrompt : null);

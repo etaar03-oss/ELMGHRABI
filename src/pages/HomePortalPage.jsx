@@ -27,8 +27,8 @@ import { QuickLinksStrip } from '../components/QuickLinksStrip';
 import { getPlanAccessContext } from '../utils/planAccess';
 
 export function HomePortalPage({ onSelectTab }) {
-  const { user, settings, plans, isSuperAdmin, t } = useApp();
-  const planAccess = getPlanAccessContext({ settings, plans, isSuperAdmin });
+  const { user, settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission, t } = useApp();
+  const planAccess = getPlanAccessContext({ settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission });
 
   // Exact 4-column Cash Cloud /index shortcut cards
   const portalCards = [

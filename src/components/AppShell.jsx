@@ -56,6 +56,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     t,
     user,
     isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
     settings,
     plans,
     invoices,
@@ -229,10 +231,10 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const toggleGroup = (id) =>
     setOpenGroups((prev) => (prev[id] ? {} : { [id]: true }));
 
-  // Plan + Per-Account Individual Module & Section Permission Check + Trial Sector Focus Mode
+  // Plan + Per-Account + Per-Role Permission Check + Trial Sector Focus Mode
   const planAccess = useMemo(
-    () => getPlanAccessContext({ settings, plans, isSuperAdmin }),
-    [settings, plans, isSuperAdmin]
+    () => getPlanAccessContext({ settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission }),
+    [settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission]
   );
   const {
     activePlanObj,
@@ -484,6 +486,10 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     [
       t,
       isSuperAdmin,
+      isCompanyAdmin,
+      hasPermission,
+      user?.roleId,
+      user?.roleName,
       pendingReqCount,
       effectiveAllowedModules,
       restrictedGroups,
@@ -568,14 +574,30 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
         )}
         {sidebarSections.map((group, gIdx) => {
           const q = menuSearch.trim().toLowerCase();
-          const visibleItems = group.items.filter((item) => {
-            if (item.id === 'apps' && !isSuperAdmin && restrictedGroups.includes('apps')) return false;
-            if (item.id.startsWith('group-') && !isGroupAllowed(item.id)) return false;
-            if (!q) return true;
-            if (item.label.toLowerCase().includes(q)) return true;
-            if (item.children?.some((c) => c.label.toLowerCase().includes(q))) return true;
-            return false;
-          });
+          const visibleItems = group.items
+            .map((item) => {
+              if (item.id === 'superadmin') return isSuperAdmin ? item : null;
+              if (item.children?.length) {
+                if (item.id.startsWith('group-') && !isGroupAllowed(item.id)) return null;
+                const allowedChildren = item.children.filter((c) => checkTabAccess(c.id).allowed);
+                if (allowedChildren.length === 0) return null;
+                const filteredChildren = q
+                  ? allowedChildren.filter(
+                      (c) =>
+                        c.label.toLowerCase().includes(q) ||
+                        item.label.toLowerCase().includes(q)
+                    )
+                  : allowedChildren;
+                if (q && filteredChildren.length === 0 && !item.label.toLowerCase().includes(q)) {
+                  return null;
+                }
+                return { ...item, children: q ? filteredChildren : allowedChildren };
+              }
+              if (!checkTabAccess(item.id).allowed) return null;
+              if (q && !item.label.toLowerCase().includes(q)) return null;
+              return item;
+            })
+            .filter(Boolean);
           if (visibleItems.length === 0) return null;
 
           return (
@@ -905,7 +927,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             </div>
 
             {/* POS Shortcut (الكاشير) */}
-            {isGroupAllowed('group-sales') && (
+            {checkTabAccess('pos').allowed && (
               <button
                 onClick={() => onSelectTab('pos')}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-extrabold cursor-pointer"
@@ -918,8 +940,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             {/* How to Start? Video Tutorials Widget (كيف أبدأ؟) */}
             <HowToStartWidget onSelectTab={onSelectTab} />
 
-            {/* DYNAMIC Repair Quick Button (إدارة قسم الصيانة -> opens /pos/create?sub_type=repair directly like Cash Cloud) */}
-            {isModuleAllowed('maintenance') && isGroupAllowed('group-sales') && (
+            {/* DYNAMIC Repair Quick Button */}
+            {checkTabAccess('pos-repair').allowed && (
               <button
                 onClick={() => onSelectTab('pos-repair')}
                 className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer transition"
@@ -930,18 +952,20 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               </button>
             )}
 
-            <button
-              onClick={() => onSelectTab('subscription')}
-              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-bold cursor-pointer"
-              title={t('إدارة الاشتراك والباقة الحالية', 'Current Plan & Subscription')}
-            >
-              <CreditCard className="w-4 h-4" />
-              <span>
-                {!isSuperAdmin && (activePlanObj?.nameAr || settings.subscription?.planName)
-                  ? `${t('باقتك:', 'Plan:')} ${activePlanObj?.nameAr || settings.subscription?.planName} (${settings.subscription?.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})`
-                  : t('الباقات', 'Plans')}
-              </span>
-            </button>
+            {checkTabAccess('subscription').allowed && (
+              <button
+                onClick={() => onSelectTab('subscription')}
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-bold cursor-pointer"
+                title={t('إدارة الاشتراك والباقة الحالية', 'Current Plan & Subscription')}
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>
+                  {!isSuperAdmin && (activePlanObj?.nameAr || settings.subscription?.planName)
+                    ? `${t('باقتك:', 'Plan:')} ${activePlanObj?.nameAr || settings.subscription?.planName} (${settings.subscription?.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})`
+                    : t('الباقات', 'Plans')}
+                </span>
+              </button>
+            )}
 
             {isSuperAdmin && (
               <button

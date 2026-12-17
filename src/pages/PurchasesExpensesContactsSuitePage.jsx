@@ -47,7 +47,7 @@ export function PurchasesExpensesContactsSuitePage({ mode, onSelectTab }) {
   } = useApp();
 
   const canCreatePurchase = hasPermission('purchase.create');
-  const canCreateExpense = hasPermission('expense.add');
+  const canCreateExpense = hasPermission('expense.create');
   const canCreateContact = hasPermission('customer.create') || hasPermission('supplier.create');
   const todayIso = new Date().toISOString().slice(0, 10);
   const yearStartIso = `${new Date().getFullYear()}-01-01`;
