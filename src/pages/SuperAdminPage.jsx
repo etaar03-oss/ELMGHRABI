@@ -28,6 +28,7 @@ import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
 import { buildCleanPromoUrl } from '../utils/cleanRoutes';
+import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
 
 export function SuperAdminPage() {
   const {
@@ -36,6 +37,7 @@ export function SuperAdminPage() {
     plans,
     globalAnnouncement,
     tutorialVideos,
+    trialSettings,
     adminUpdateTenantSubscription,
     adminApproveRequest,
     adminRejectRequest,
@@ -43,6 +45,7 @@ export function SuperAdminPage() {
     adminSavePlans,
     adminSaveAnnouncement,
     adminSaveTutorials,
+    adminSaveTrialSettings,
     showToast,
     t,
   } = useApp();
@@ -81,6 +84,15 @@ export function SuperAdminPage() {
     setEditingPlans(plans.map((p) => ({ ...p, featuresAr: [...(p.featuresAr || [])] })));
   }, [plans]);
   const [announceText, setAnnounceText] = useState(globalAnnouncement || '');
+  const [trialDraft, setTrialDraft] = useState(() => ({
+    ...DEFAULT_TRIAL_SETTINGS,
+    ...(trialSettings || {}),
+  }));
+  useEffect(() => {
+    setTrialDraft({ ...DEFAULT_TRIAL_SETTINGS, ...(trialSettings || {}) });
+  }, [trialSettings]);
+  const previewTrialLabels = buildTrialLabels(trialDraft);
+  const activeTrialDays = Math.max(1, Number(trialSettings?.trialDays || 30));
   const [previewReceipt, setPreviewReceipt] = useState(null);
   const [editingTenantMods, setEditingTenantMods] = useState(null);
   const [suspendingTenant, setSuspendingTenant] = useState(null);
@@ -539,6 +551,7 @@ export function SuperAdminPage() {
             label: `${t('طلبات الترقية والتفعيل وتفعيل الباقات', 'Plan Activation & Upgrade Requests')} (${pendingReqs.length})`,
           },
           { id: 'plans', icon: Sliders, label: t('التحكم في الباقات والأسعار', 'Plans & Pricing') },
+          { id: 'trial-settings', icon: Clock, label: t('إعدادات الفترة التجريبية', 'Trial Settings') },
           { id: 'tutorials', icon: PlayCircle, label: t('فيديوهات الشرح (كيف أبدأ؟)', 'Tutorial Videos') },
           { id: 'broadcast', icon: Megaphone, label: t('إشعار عام للمنصة', 'Global Announcement') },
         ].map((tab) => (
@@ -607,13 +620,13 @@ export function SuperAdminPage() {
                     new Date().toISOString().slice(0, 10);
                   const effectiveTrialEnd =
                     sub.status === 'trial' && !sub.endDateManuallySet && trialStart
-                      ? new Date(new Date(`${trialStart}T00:00:00`).getTime() + 30 * 86400000)
+                      ? new Date(new Date(`${trialStart}T00:00:00`).getTime() + activeTrialDays * 86400000)
                           .toISOString()
                           .slice(0, 10)
                       : sub.endDate || '';
                   const trialDaysLeft = effectiveTrialEnd
                     ? Math.ceil((new Date(`${effectiveTrialEnd}T23:59:59`).getTime() - Date.now()) / 86400000)
-                    : 30;
+                    : activeTrialDays;
                   const isTenantExpired =
                     sub.status !== 'suspended' &&
                     (sub.status === 'expired' ||
@@ -760,8 +773,8 @@ export function SuperAdminPage() {
                             }`}
                           >
                             {trialDaysLeft <= 0
-                              ? t('انتهى الشهر التجريبي', '30-day Trial Ended')
-                              : t(`متبقي ${trialDaysLeft} يوم (من 30 يوم)`, `${trialDaysLeft}d left of 30d`)}
+                              ? t(`انتهت الفترة التجريبية (${activeTrialDays} يوم)`, `${activeTrialDays}-day Trial Ended`)
+                              : t(`متبقي ${trialDaysLeft} يوم (من ${activeTrialDays} يوم)`, `${trialDaysLeft}d left of ${activeTrialDays}d`)}
                           </span>
                         </div>
                       </td>
@@ -1408,6 +1421,201 @@ export function SuperAdminPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: Free Trial Duration & Dynamic Copy Settings */}
+      {activeSubTab === 'trial-settings' && (
+        <div className="grid lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-5">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                  <Clock className="w-5 h-5 text-blue-600" />
+                  {t('إعدادات الفترة التجريبية المجانية للتطبيق', 'App Free Trial Duration Settings')}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  {t(
+                    'عند تغيير عدد الأيام، تتحدث جميع العناوين والأزرار في الصفحة الترويجية والتسجيل والاشتراكات وشاشة القفل وتواريخ انتهاء الحسابات التجريبية تلقائياً.',
+                    'Changing the trial days automatically updates all headings, CTA buttons, lock notices, and active trial end dates platform-wide.'
+                  )}
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-black shrink-0">
+                {previewTrialLabels.daysTextAr}
+              </span>
+            </div>
+
+            {/* Main App Free Trial Days Presets + Custom Input */}
+            <div className="space-y-2.5">
+              <label className="block text-xs font-black text-slate-800">
+                {t('1) مدة الفترة التجريبية الرئيسية للتطبيق (بالأيام):', '1) Main App Free Trial Duration (Days):')}
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { d: 7, lbl: '7 أيام (أسبوع)' },
+                  { d: 14, lbl: '14 يوم (أسبوعين)' },
+                  { d: 21, lbl: '21 يوم' },
+                  { d: 30, lbl: '30 يوم (شهر)' },
+                  { d: 45, lbl: '45 يوم' },
+                  { d: 60, lbl: '60 يوم (شهرين)' },
+                  { d: 90, lbl: '90 يوم (3 أشهر)' },
+                ].map((preset) => (
+                  <button
+                    key={preset.d}
+                    type="button"
+                    onClick={() => setTrialDraft((p) => ({ ...p, trialDays: preset.d }))}
+                    className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                      Number(trialDraft.trialDays) === preset.d
+                        ? 'gradient-brand-rtl text-white border-transparent shadow-sm'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-400'
+                    }`}
+                  >
+                    {preset.lbl}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-3 pt-1">
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={trialDraft.trialDays}
+                  onChange={(e) => setTrialDraft((p) => ({ ...p, trialDays: e.target.value }))}
+                  className="w-32 px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-black text-center font-mono focus:border-blue-500 outline-none"
+                />
+                <span className="text-xs font-bold text-slate-500">
+                  {t('يوم (من يوم تسجيل العميل الجديد — أو إعادة تعيين مخصص)', 'days from new business registration')}
+                </span>
+              </div>
+            </div>
+
+            {/* Marketplace Module Trial Days */}
+            <div className="space-y-2 pt-3 border-t border-slate-100">
+              <label className="block text-xs font-black text-slate-800">
+                {t('2) مدة التجربة المجانية لإضافات سوق الموديولات (بالأيام):', '2) Marketplace Add-on Module Trial Duration (Days):')}
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                {[3, 7, 14, 30].map((md) => (
+                  <button
+                    key={md}
+                    type="button"
+                    onClick={() => setTrialDraft((p) => ({ ...p, moduleTrialDays: md }))}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                      Number(trialDraft.moduleTrialDays) === md
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-emerald-400'
+                    }`}
+                  >
+                    {md} {md <= 10 ? 'أيام' : 'يوم'}
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={trialDraft.moduleTrialDays}
+                  onChange={(e) => setTrialDraft((p) => ({ ...p, moduleTrialDays: e.target.value }))}
+                  className="w-24 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-black text-center font-mono outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Optional Custom Overrides */}
+            <div className="space-y-3 pt-3 border-t border-slate-100">
+              <div className="text-xs font-black text-slate-800">
+                {t('3) تخصيص اختياري للعناوين والأزرار (اتركه فارغاً للتحديث التلقائي الذكي):', '3) Optional Custom Copy (Leave blank for automatic smart titles):')}
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  {t('شريط العرض العلوي (الصفحة الترويجية):', 'Top Promo Ribbon Text (Optional):')}
+                </label>
+                <input
+                  value={trialDraft.customHeadlineAr || ''}
+                  onChange={(e) => setTrialDraft((p) => ({ ...p, customHeadlineAr: e.target.value }))}
+                  placeholder={previewTrialLabels.ribbonAr}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  {t('نص زر البدء الرئيسي (Hero CTA Button):', 'Hero Primary Button Label (Optional):')}
+                </label>
+                <input
+                  value={trialDraft.customHeroBtnAr || ''}
+                  onChange={(e) => setTrialDraft((p) => ({ ...p, customHeroBtnAr: e.target.value }))}
+                  placeholder={previewTrialLabels.heroBtnAr}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => adminSaveTrialSettings(trialDraft)}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold shadow-md cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                {t('حفظ وتطبيق الفترة التجريبية على كل التطبيق', 'Save & Apply Trial Settings Platform-Wide')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTrialDraft({ ...DEFAULT_TRIAL_SETTINGS })}
+                className="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                {t('استعادة الافتراضي (30 يوم / 7 أيام)', 'Reset Default (30d / 7d)')}
+              </button>
+            </div>
+          </div>
+
+          {/* Live Automatic Headings & Buttons Preview */}
+          <div className="lg:col-span-5 bg-slate-900 text-white rounded-2xl p-6 shadow-xl space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <span className="font-black text-sm text-emerald-300">
+                {t('معاينة مباشرة للعناوين والأزرار التلقائية', 'Live Auto-Generated UI Preview')}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-white/10 font-mono text-[11px]">
+                {previewTrialLabels.days}d / {previewTrialLabels.moduleDays}d
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <div className="rounded-xl bg-white/5 border border-white/10 p-3">
+                <div className="text-[10px] text-slate-400 font-bold mb-1">1. الشريط الترويجي العلوي:</div>
+                <div className="font-extrabold text-amber-300">{previewTrialLabels.ribbonAr}</div>
+              </div>
+
+              <div className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-2">
+                <div className="text-[10px] text-slate-400 font-bold">2. زر البداية وبطاقة الباقات:</div>
+                <div className="inline-block px-4 py-2 rounded-xl gradient-brand text-white font-black">
+                  {previewTrialLabels.heroBtnAr}
+                </div>
+                <div>
+                  <span className="inline-block px-4 py-2 rounded-xl bg-white text-slate-900 font-black">
+                    {previewTrialLabels.planBtnAr}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-white/5 border border-white/10 p-3">
+                <div className="text-[10px] text-slate-400 font-bold mb-1">3. عنوان صفحة إنشاء الحساب:</div>
+                <div className="text-slate-200 font-bold">{previewTrialLabels.registerSubAr}</div>
+              </div>
+
+              <div className="rounded-xl bg-white/5 border border-white/10 p-3">
+                <div className="text-[10px] text-slate-400 font-bold mb-1">4. تنبيه انتهاء المدة التجريبية:</div>
+                <div className="text-rose-300 font-black">{previewTrialLabels.endedHeadingAr}</div>
+              </div>
+
+              <div className="rounded-xl bg-white/5 border border-white/10 p-3">
+                <div className="text-[10px] text-slate-400 font-bold mb-1">5. زر تجربة إضافات سوق الموديولات:</div>
+                <span className="inline-block px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-extrabold">
+                  {previewTrialLabels.moduleTrialBtnAr}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       )}

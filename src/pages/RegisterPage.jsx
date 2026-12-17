@@ -26,7 +26,7 @@ const COUNTRY_CODES = [
 ];
 
 export function RegisterPage({ onNavigate }) {
-  const { t, registerBusiness } = useApp();
+  const { t, registerBusiness, trialLabels } = useApp();
   const [mathA, setMathA] = useState(() => Math.floor(Math.random() * 7) + 2);
   const [mathB, setMathB] = useState(() => Math.floor(Math.random() * 7) + 2);
 
@@ -101,7 +101,7 @@ export function RegisterPage({ onNavigate }) {
           {t('ابدأ رحلتك مع ELMGHRABI', 'Start Your Journey with ELMGHRABI')}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-1 font-semibold">
-          {t('أنشئ حسابك خلال دقائق واحصل على شهر تجريبي مجاني (30 يوم) من يوم التسجيل', 'Create your account in minutes & get a 30-day free trial from registration day')}
+          {t(trialLabels.registerSubAr, trialLabels.registerSubEn)}
         </p>
       </div>
 

@@ -219,6 +219,7 @@ export function MarketplacePage({ onSelectTab }) {
     toggleModule,
     startModuleTrial,
     checkoutMarketplaceCart,
+    trialLabels,
     showToast,
     lang,
     t,
@@ -292,7 +293,7 @@ export function MarketplacePage({ onSelectTab }) {
   };
 
   const handleStartFreeTrial = async (mod) => {
-    await startModuleTrial?.(mod, 7);
+    await startModuleTrial?.(mod);
   };
 
   const handleOpenModule = (modId) => {
@@ -566,7 +567,7 @@ export function MarketplacePage({ onSelectTab }) {
                               : 'bg-blue-100 text-blue-700'
                           }`}
                         >
-                          {inv.type === 'trial' ? t('تجربة مجانية (7 أيام)', 'Free Trial (7 Days)') : t('طلب شراء', 'Purchase')}
+                          {inv.type === 'trial' ? t(trialLabels.moduleTrialBadgeAr, trialLabels.moduleTrialBadgeEn) : t('طلب شراء', 'Purchase')}
                         </span>
                       </td>
                       <td className="py-3 px-3 font-bold text-slate-900">
@@ -941,7 +942,7 @@ export function MarketplacePage({ onSelectTab }) {
                             <Gift className="w-3.5 h-3.5 text-emerald-600" />
                             {isInPlan
                               ? t('تفعيل فوري', 'Activate Free')
-                              : t('جرب مجانًا', 'Try Free')}
+                              : t(`جرب مجانًا (${trialLabels.modDaysTextAr})`, `Try Free (${trialLabels.moduleDays}d)`)}
                           </button>
                         </>
                       )}
@@ -1076,7 +1077,7 @@ export function MarketplacePage({ onSelectTab }) {
                       className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer inline-flex items-center gap-1.5"
                     >
                       <Gift className="w-4 h-4" />
-                      {t('جرب مجانًا لمدة 7 أيام', 'Start 7-Day Free Trial')}
+                      {t(trialLabels.moduleTrialBtnAr, trialLabels.moduleTrialBtnEn)}
                     </button>
                     <button
                       type="button"

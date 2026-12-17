@@ -12,7 +12,7 @@ import {
 import { useApp } from '../context/AppContext';
 
 export function AccountLockScreen({ onOpenSubscription, onLogout }) {
-  const { accountLockState, settings, t } = useApp();
+  const { accountLockState, settings, trialLabels, t } = useApp();
   const isSuspended = accountLockState.isSuspended;
   const isTrialExpired = !isSuspended && accountLockState.isTrial;
 
@@ -37,7 +37,7 @@ export function AccountLockScreen({ onOpenSubscription, onLogout }) {
             {isSuspended
               ? t('الحساب موقوف من قِبل الإدارة', 'Account Suspended')
               : isTrialExpired
-              ? t('انتهت مدة الشهر التجريبي المجاني', '30-Day Trial Ended')
+              ? t(trialLabels.endedBadgeAr, trialLabels.endedBadgeEn)
               : t('انتهت فترة اشتراك الباقة', 'Subscription Expired')}
           </span>
 
@@ -45,7 +45,7 @@ export function AccountLockScreen({ onOpenSubscription, onLogout }) {
             {isSuspended
               ? t('تم إيقاف الوصول إلى هذا الحساب مؤقتاً', 'Access to This Account is Suspended')
               : isTrialExpired
-              ? t('انتهت المدة التجريبية — اشترك الآن لتفعيل حسابك', 'Trial Period Ended — Subscribe to Activate')
+              ? t(trialLabels.endedHeadingAr, trialLabels.endedHeadingEn)
               : t('انتهت صلاحية باقتك — يرجى التجديد للمتابعة', 'Your Plan Has Expired — Renew to Continue')}
           </h1>
 
@@ -54,8 +54,8 @@ export function AccountLockScreen({ onOpenSubscription, onLogout }) {
               ? accountLockState.suspendReason
               : isTrialExpired
               ? t(
-                  `انتهت مدة الشهر التجريبي المجاني (30 يوم) لنشاط (${settings?.businessName || ''}) التي بدأت في ${accountLockState.startDate || '—'} وانتهت بتاريخ ${accountLockState.endDate || '—'}. تم إغلاق الحساب تلقائياً — اختر باقة واشترك الآن لتفعيل حسابك والعودة للعمل دون فقدان أي بيانات.`,
-                  `Your 30-day free trial for (${settings?.businessName || ''}) ended on ${accountLockState.endDate}. Please subscribe to a plan to activate your account.`
+                  `انتهت مدة ${trialLabels.periodNounAr} لنشاط (${settings?.businessName || ''}) التي بدأت في ${accountLockState.startDate || '—'} وانتهت بتاريخ ${accountLockState.endDate || '—'}. تم إغلاق الحساب تلقائياً — اختر باقة واشترك الآن لتفعيل حسابك والعودة للعمل دون فقدان أي بيانات.`,
+                  `Your ${trialLabels.days}-day free trial for (${settings?.businessName || ''}) ended on ${accountLockState.endDate}. Please subscribe to a plan to activate your account.`
                 )
               : t(
                   `انتهت فترة باقة (${accountLockState.planName || 'الحالية'}) الخاصة بنشاط (${settings?.businessName || ''}) بتاريخ ${accountLockState.endDate || '—'}. تم إغلاق جميع صفحات النظام مؤقتاً لحين تجديد الاشتراك.`,
@@ -122,7 +122,7 @@ export function AccountLockScreen({ onOpenSubscription, onLogout }) {
 }
 
 export function AccountBlockPopupModal({ open, attemptedPageName, onClose, onOpenSubscription, onLogout }) {
-  const { accountLockState, settings, t } = useApp();
+  const { accountLockState, settings, trialLabels, t } = useApp();
   if (!open) return null;
 
   const isSuspended = accountLockState.isSuspended;
@@ -145,7 +145,7 @@ export function AccountBlockPopupModal({ open, attemptedPageName, onClose, onOpe
                 {isSuspended
                   ? t('تنبيه: الحساب موقوف', 'Notice: Account Suspended')
                   : isTrialExpired
-                  ? t('انتهت الفترة التجريبية (شهر)', 'Trial Ended')
+                  ? t(trialLabels.endedBadgeAr, trialLabels.endedBadgeEn)
                   : t('تنبيه: انتهى الاشتراك', 'Notice: Subscription Expired')}
               </h3>
               {attemptedPageName && (
@@ -169,8 +169,8 @@ export function AccountBlockPopupModal({ open, attemptedPageName, onClose, onOpe
             ? accountLockState.suspendReason
             : isTrialExpired
             ? t(
-                `انتهت مدة الشهر التجريبي بتاريخ (${accountLockState.endDate || '—'}). تم إغلاق الحساب تلقائياً — يرجى الاشتراك في إحدى الباقات لتفعيل الحساب.`,
-                `Your 30-day trial expired on (${accountLockState.endDate}). Subscribe to activate your account.`
+                `انتهت مدة ${trialLabels.periodNounAr} بتاريخ (${accountLockState.endDate || '—'}). تم إغلاق الحساب تلقائياً — يرجى الاشتراك في إحدى الباقات لتفعيل الحساب.`,
+                `Your ${trialLabels.days}-day trial expired on (${accountLockState.endDate}). Subscribe to activate your account.`
               )
             : t(
                 `انتهت صلاحية اشتراكك بتاريخ (${accountLockState.endDate || '—'}). تم إغلاق التنقل بين صفحات التطبيق لحين تجديد الاشتراك من صفحة الباقات.`,

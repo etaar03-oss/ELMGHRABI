@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -35,6 +35,7 @@ import {
 import { SEED_ROLES } from '../data/permissionsSchema';
 import { playSaveSound, playAlertSound } from '../utils/soundEffects';
 import { buildCleanPortalUrl } from '../utils/cleanRoutes';
+import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
 
 const AppContext = createContext(null);
 const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
@@ -140,6 +141,10 @@ export function AppProvider({ children }) {
   const [tutorialVideos, setTutorialVideos] = useState(() =>
     loadLocal('tutorialVideos', SEED_TUTORIAL_VIDEOS)
   );
+  const [trialSettings, setTrialSettings] = useState(() =>
+    loadLocal('trialSettings', DEFAULT_TRIAL_SETTINGS)
+  );
+  const trialLabels = useMemo(() => buildTrialLabels(trialSettings), [trialSettings]);
 
   const isSuperAdmin = Boolean(
     user?.email && SUPER_ADMIN_EMAILS.includes(user.email.toLowerCase())
@@ -286,6 +291,11 @@ export function AppProvider({ children }) {
         if (Array.isArray(data.tutorialVideos) && data.tutorialVideos.length > 0) {
           setTutorialVideos(data.tutorialVideos);
         }
+        if (data.trialSettings && typeof data.trialSettings === 'object') {
+          const nextTS = { ...DEFAULT_TRIAL_SETTINGS, ...data.trialSettings };
+          setTrialSettings(nextTS);
+          saveLocal('trialSettings', nextTS);
+        }
       }
     } catch {
       // ignore offline fallback
@@ -308,6 +318,11 @@ export function AppProvider({ children }) {
           if (Array.isArray(data.tutorialVideos) && data.tutorialVideos.length > 0) {
             setTutorialVideos(data.tutorialVideos);
           }
+          if (data.trialSettings && typeof data.trialSettings === 'object') {
+            const nextTS = { ...DEFAULT_TRIAL_SETTINGS, ...data.trialSettings };
+            setTrialSettings(nextTS);
+            saveLocal('trialSettings', nextTS);
+          }
         }
       },
       () => {}
@@ -318,6 +333,16 @@ export function AppProvider({ children }) {
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed) && parsed.length > 0) setPlans(parsed);
+        } catch {
+          // ignore
+        }
+      }
+      if (e.key === `${LOCAL_PREFIX}trialSettings` && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed && typeof parsed === 'object') {
+            setTrialSettings({ ...DEFAULT_TRIAL_SETTINGS, ...parsed });
+          }
         } catch {
           // ignore
         }
@@ -352,7 +377,8 @@ export function AppProvider({ children }) {
               new Date().toISOString().slice(0, 10);
             let effectiveEndDate = rawSub.endDate || DEFAULT_SETTINGS.subscription.endDate;
             if (rawSub.status === 'trial' && !rawSub.endDateManuallySet && regStart) {
-              effectiveEndDate = new Date(new Date(`${regStart}T00:00:00`).getTime() + 30 * 86400000)
+              const cfgTrialDays = Math.max(1, Number(trialSettings.trialDays || 30));
+              effectiveEndDate = new Date(new Date(`${regStart}T00:00:00`).getTime() + cfgTrialDays * 86400000)
                 .toISOString()
                 .slice(0, 10);
             }
@@ -489,6 +515,7 @@ export function AppProvider({ children }) {
       saveLocal('subscriptionRequests', subscriptionRequests);
       saveLocal('globalAnnouncement', globalAnnouncement);
       saveLocal('tutorialVideos', tutorialVideos);
+      saveLocal('trialSettings', trialSettings);
     }
   }, [
     authMode,
@@ -507,6 +534,7 @@ export function AppProvider({ children }) {
     subscriptionRequests,
     globalAnnouncement,
     tutorialVideos,
+    trialSettings,
   ]);
 
   // Initialize a brand-new company with ZERO fake/demo business data (100% clean workspace!)
@@ -619,7 +647,8 @@ export function AppProvider({ children }) {
   const registerBusiness = async (form) => {
     const now = new Date();
     const startDate = now.toISOString().slice(0, 10);
-    const trialEnd = new Date(now.getTime() + 30 * 86400000).toISOString().slice(0, 10);
+    const activeTrialDays = Math.max(1, Number(trialSettings.trialDays || 30));
+    const trialEnd = new Date(now.getTime() + activeTrialDays * 86400000).toISOString().slice(0, 10);
     const newSettings = {
       ...DEFAULT_SETTINGS,
       businessName: form.businessName || DEFAULT_SETTINGS.businessName,
@@ -630,7 +659,7 @@ export function AppProvider({ children }) {
       currency: form.currency || 'EGP',
       subscription: {
         planId: 'basic',
-        planName: 'فترة تجريبية مجانية (شهر — 30 يوم)',
+        planName: trialLabels.planNameAr,
         status: 'trial',
         billingCycle: 'monthly',
         startDate,
@@ -1208,7 +1237,8 @@ export function AppProvider({ children }) {
     });
   };
 
-  const startModuleTrial = async (mod, trialDays = 7) => {
+  const startModuleTrial = async (mod, overrideDays) => {
+    const trialDays = Math.max(1, Number(overrideDays ?? trialSettings.moduleTrialDays ?? 7));
     if (!mod?.id) return null;
     const sub = settings.subscription || DEFAULT_SETTINGS.subscription;
     const existingTrial = sub.moduleTrials?.[mod.id];
@@ -1736,6 +1766,67 @@ export function AppProvider({ children }) {
     showToast(lang === 'ar' ? 'تم حفظ فيديوهات الشرح بنجاح!' : 'Tutorial videos saved!');
   };
 
+  const adminSaveTrialSettings = async (nextRaw) => {
+    const cleaned = {
+      ...DEFAULT_TRIAL_SETTINGS,
+      ...nextRaw,
+      trialDays: Math.max(1, Math.min(365, Number(nextRaw?.trialDays || 30))),
+      moduleTrialDays: Math.max(1, Math.min(90, Number(nextRaw?.moduleTrialDays || 7))),
+    };
+    const nextLabels = buildTrialLabels(cleaned);
+    setTrialSettings(cleaned);
+    saveLocal('trialSettings', cleaned);
+
+    // Dynamically recalculate endDate & planName for active trial businesses without manual endDate override
+    const updatedTenants = allTenants.map((ten) => {
+      const sub = ten.subscription || {};
+      if (sub.status === 'trial' && !sub.endDateManuallySet) {
+        const regStart =
+          sub.startDate ||
+          String(ten.registeredAt || ten.createdAt || '').slice(0, 10) ||
+          new Date().toISOString().slice(0, 10);
+        const calcEnd = new Date(new Date(`${regStart}T00:00:00`).getTime() + cleaned.trialDays * 86400000)
+          .toISOString()
+          .slice(0, 10);
+        return {
+          ...ten,
+          subscription: {
+            ...sub,
+            startDate: regStart,
+            endDate: calcEnd,
+            planName: nextLabels.planNameAr,
+          },
+        };
+      }
+      return ten;
+    });
+    setAllTenants(updatedTenants);
+    saveLocal('allTenants', updatedTenants);
+
+    if (authMode === 'firebase' && db) {
+      try {
+        await setDoc(doc(db, 'platform', 'config'), { trialSettings: cleaned }, { merge: true });
+        for (const ten of updatedTenants) {
+          if (ten.subscription?.status === 'trial' && !ten.subscription?.endDateManuallySet) {
+            await setDoc(
+              doc(db, 'businesses', ten.id),
+              { subscription: ten.subscription },
+              { merge: true }
+            ).catch(() => {});
+          }
+        }
+      } catch {
+        // fallback already stored locally
+      }
+    }
+    showToast(
+      lang === 'ar'
+        ? `تم حفظ وتطبيق إعدادات الفترة التجريبية (${cleaned.trialDays} يوم) وتحديث العناوين والأزرار تلقائياً!`
+        : `Trial settings (${cleaned.trialDays} days) saved & applied platform-wide!`
+    );
+    return cleaned;
+  };
+
   const loadSampleData = async () => {
     if (authMode === 'firebase' && db && user?.uid) {
       await seedFirebaseForUser(user.uid, settings);
@@ -1768,11 +1859,22 @@ export function AppProvider({ children }) {
   // Real-time Account Suspension & Trial/Subscription Expiry Lock State (never locks Super Admin)
   const subInfo = settings?.subscription || {};
   const isTrial = subInfo.status === 'trial';
+  const liveTrialEnd =
+    isTrial && !subInfo.endDateManuallySet && (subInfo.startDate || settings?.registeredAt)
+      ? new Date(
+          new Date(
+            `${subInfo.startDate || String(settings.registeredAt).slice(0, 10)}T00:00:00`
+          ).getTime() +
+            Math.max(1, Number(trialSettings.trialDays || 30)) * 86400000
+        )
+          .toISOString()
+          .slice(0, 10)
+      : subInfo.endDate || '';
   const isSuspended = !isSuperAdmin && subInfo.status === 'suspended';
   const isDateExpired = Boolean(
-    subInfo.endDate &&
-      !Number.isNaN(Date.parse(`${subInfo.endDate}T23:59:59`)) &&
-      new Date(`${subInfo.endDate}T23:59:59`).getTime() < nowTick
+    liveTrialEnd &&
+      !Number.isNaN(Date.parse(`${liveTrialEnd}T23:59:59`)) &&
+      new Date(`${liveTrialEnd}T23:59:59`).getTime() < nowTick
   );
   const isExpired =
     !isSuperAdmin && !isSuspended && (subInfo.status === 'expired' || isDateExpired);
@@ -1788,7 +1890,7 @@ export function AppProvider({ children }) {
         ? 'تم إيقاف هذا الحساب من قِبل إدارة المنصة. يرجى التواصل مع الإدارة لإعادة التفعيل.'
         : 'This account has been suspended by the platform administrator.'),
     startDate: subInfo.startDate || '',
-    endDate: subInfo.endDate || '',
+    endDate: liveTrialEnd,
     planName: subInfo.planName || '',
   };
 
@@ -1828,6 +1930,8 @@ export function AppProvider({ children }) {
         subscriptionRequests,
         globalAnnouncement,
         tutorialVideos,
+        trialSettings,
+        trialLabels,
         currencyInfo,
         formatMoney,
         loginWithEmail,
@@ -1873,6 +1977,7 @@ export function AppProvider({ children }) {
         refreshPlatformConfig,
         adminSaveAnnouncement,
         adminSaveTutorials,
+        adminSaveTrialSettings,
         loadSampleData,
       }}
     >

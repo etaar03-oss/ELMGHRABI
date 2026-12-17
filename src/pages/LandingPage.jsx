@@ -29,7 +29,7 @@ import { useApp } from '../context/AppContext';
 import { buildCleanPromoUrl, getAppBasePath } from '../utils/cleanRoutes';
 
 export function LandingPage({ onNavigate, isLoggedIn = false }) {
-  const { lang, setLang, t, plans, showToast, isSuperAdmin } = useApp();
+  const { lang, setLang, t, plans, showToast, isSuperAdmin, trialLabels } = useApp();
   const [sectorCat, setSectorCat] = useState('all');
   const [billingAnnual, setBillingAnnual] = useState(true);
   const [pricingCurrency, setPricingCurrency] = useState('EGP');
@@ -48,7 +48,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
     `✅ إدارة المخزون والفروع المتعددة + الجرد والنقل المخزني\n` +
     `✅ إدارة الأقساط والشيكات + شؤون الموظفين والرواتب (HR)\n` +
     `✅ قسم الصيانة والورش + الحجوزات والفنادق + الفاتورة الإلكترونية\n\n` +
-    `🎁 عرض خاص: احصل على شهر تجريبي مجاني كامل (30 يوم) ببيانات معزولة تماماً!\n` +
+    `${trialLabels.socialPostLineAr}\n` +
     `👇 سجل وابدأ الآن:\n${promoUrl}\n\n` +
     `📲 للتواصل والاستفسار عبر واتساب: 01124158545`;
 
@@ -80,10 +80,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
       <div className="gradient-brand-rtl text-white text-center py-2 px-4 text-xs font-extrabold flex flex-wrap items-center justify-center gap-3">
         <span className="inline-flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-          {t(
-            '🎁 عرض الإطلاق: شهر تجريبي مجاني كامل (30 يوم) من يوم التسجيل — بدون بطاقة بنكية!',
-            '🎁 Launch Offer: Full 30-Day Free Trial from registration day — No Credit Card Required!'
-          )}
+          {t(trialLabels.ribbonAr, trialLabels.ribbonEn)}
         </span>
         <button
           onClick={() => onNavigate(isLoggedIn ? 'dashboard' : 'register')}
@@ -161,10 +158,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
               {t('كاشير • مخزون وفروع • متجر إلكتروني • أقساط • صيانة • موظفين — في مكان واحد!', 'POS • Inventory • E-Commerce • Installments • Repair • HR — All in One!')}
             </p>
             <p className="text-slate-600 max-w-2xl mx-auto lg:mx-0 text-sm sm:text-base leading-relaxed">
-              {t(
-                'صُمّم خصيصاً لأصحاب المحلات والشركات والمطاعم ومراكز الصيانة والمشاريع: ابدأ بشهر تجريبي مجاني (30 يوم) ببياناتك المعزولة تماماً، وأصدر فواتيرك ومتجرك الإلكتروني خلال دقائق.',
-                'Built for retail stores, restaurants, repair centers & enterprises. Start your 30-day free trial with isolated cloud data in minutes.'
-              )}
+              {t(trialLabels.heroDescAr, trialLabels.heroDescEn)}
             </p>
 
             <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
@@ -173,7 +167,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
                 className="px-7 py-3.5 rounded-2xl gradient-brand text-white font-black text-sm sm:text-base shadow-xl shadow-blue-500/25 hover:opacity-95 transition flex items-center gap-2 cursor-pointer"
               >
                 <Zap className="w-5 h-5" />
-                {isLoggedIn ? t('الانتقال للوحة التحكم', 'Open Dashboard') : t('سجل وابدأ شهرك المجاني (30 يوم)', 'Start Your 30-Day Free Trial')}
+                {isLoggedIn ? t('الانتقال للوحة التحكم', 'Open Dashboard') : t(trialLabels.heroBtnAr, trialLabels.heroBtnEn)}
               </button>
               <a
                 href={`https://wa.me/201124158545?text=${encodeURIComponent('مرحباً، شاهدت الصفحة الترويجية لتطبيق المغربي كلاود وأريد الاستفسار والاشتراك.')}`}
@@ -189,7 +183,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
             {/* Social Proof Metrics */}
             <div className="grid grid-cols-3 gap-3 pt-3 max-w-lg mx-auto lg:mx-0">
               <div className="bg-white/90 rounded-2xl p-3 border border-slate-200/80 shadow-xs text-center">
-                <div className="text-xl sm:text-2xl font-black text-blue-600">30 يوم</div>
+                <div className="text-xl sm:text-2xl font-black text-blue-600">{t(trialLabels.shortBadgeAr, `${trialLabels.days}d`)}</div>
                 <div className="text-[11px] font-bold text-slate-500">{t('تجربة مجانية كاملة', 'Free Full Trial')}</div>
               </div>
               <div className="bg-white/90 rounded-2xl p-3 border border-slate-200/80 shadow-xs text-center">
@@ -441,7 +435,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
                     : 'bg-slate-900 text-white hover:bg-slate-800'
                 }`}
               >
-                {t('ابدأ شهرك المجاني ثم اشترك', 'Start Free Trial & Subscribe')}
+                {t(trialLabels.planBtnAr, trialLabels.planBtnEn)}
               </button>
             </div>
           ))}
@@ -500,7 +494,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
               💬 نشر عبر واتساب
             </a>
             <a
-              href={`https://t.me/share/url?url=${encodeURIComponent(promoUrl)}&text=${encodeURIComponent('نظام المغربي كلاود — شهر تجريبي مجاني (30 يوم) لإدارة الكاشير والمبيعات والمخزون والمتجر الإلكتروني!')}`}
+              href={`https://t.me/share/url?url=${encodeURIComponent(promoUrl)}&text=${encodeURIComponent(trialLabels.telegramTextAr)}`}
               target="_blank"
               rel="noopener noreferrer"
               className="px-4 py-2.5 rounded-xl bg-[#229ED9] hover:opacity-95 text-white font-extrabold inline-flex items-center gap-1.5"
@@ -508,7 +502,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
               ✈️ نشر على تيليجرام
             </a>
             <a
-              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent('أدر مشروعك بالكامل مع المغربي كلاود — شهر مجاني (30 يوم)!')}&url=${encodeURIComponent(promoUrl)}`}
+              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(trialLabels.twitterTextAr)}&url=${encodeURIComponent(promoUrl)}`}
               target="_blank"
               rel="noopener noreferrer"
               className="px-4 py-2.5 rounded-xl bg-black hover:bg-slate-800 text-white font-extrabold inline-flex items-center gap-1.5 border border-white/20"

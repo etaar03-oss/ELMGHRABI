@@ -72,6 +72,8 @@ export function SubscriptionPage({ onSelectTab }) {
     settings,
     plans,
     subscriptionRequests,
+    trialLabels,
+    accountLockState,
     requestSubscriptionUpgrade,
     refreshPlatformConfig,
     showToast,
@@ -281,9 +283,11 @@ export function SubscriptionPage({ onSelectTab }) {
     );
   });
 
+  const effectiveSubEnd =
+    sub.status === 'trial' && accountLockState?.endDate ? accountLockState.endDate : sub.endDate;
   const trialDaysLeft =
-    sub.endDate
-      ? Math.max(0, Math.ceil((new Date(`${sub.endDate}T23:59:59`).getTime() - Date.now()) / 86400000))
+    effectiveSubEnd
+      ? Math.max(0, Math.ceil((new Date(`${effectiveSubEnd}T23:59:59`).getTime() - Date.now()) / 86400000))
       : 0;
 
   // =========================================================================
@@ -1023,8 +1027,8 @@ export function SubscriptionPage({ onSelectTab }) {
             >
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               {sub.status === 'trial'
-                ? t(`تجربتك المجانية نشطة (${trialDaysLeft} يوم متبقي)`, `Free Trial Active (${trialDaysLeft} days left)`)
-                : t('ابدأ تجربتك الكاملة مجانًا', 'Start Free Full Trial')}
+                ? t(`تجربتك المجانية نشطة (${trialDaysLeft} من ${trialLabels.shortBadgeAr})`, `Free Trial Active (${trialDaysLeft}/${trialLabels.days} days left)`)
+                : t(`ابدأ تجربتك (${trialLabels.shortBadgeAr}) مجانًا`, `Start ${trialLabels.days}-Day Free Trial`)}
             </button>
           </div>
 
@@ -1295,11 +1299,11 @@ export function SubscriptionPage({ onSelectTab }) {
                 {t('بداية / نهاية الاشتراك', 'Start / End Date')}
               </div>
               <div className="text-xs font-mono font-black text-slate-900 mt-1">
-                {sub.startDate || '—'} ← {sub.endDate || '—'}
+                {sub.startDate || '—'} ← {effectiveSubEnd || '—'}
               </div>
               {sub.status === 'trial' && (
                 <div className="text-[11px] font-black text-amber-700 mt-0.5">
-                  {t(`متبقي ${trialDaysLeft} يوم من الشهر التجريبي`, `${trialDaysLeft} trial days remaining`)}
+                  {t(`متبقي ${trialDaysLeft} يوم من ${trialLabels.periodNounAr}`, `${trialDaysLeft} trial days remaining (${trialLabels.days}d total)`)}
                 </div>
               )}
             </div>
