@@ -20,7 +20,7 @@ import { useApp } from '../context/AppContext';
 import { getAppBasePath } from '../utils/cleanRoutes';
 
 export function AuthShell({ mode = 'login', onNavigate, wideCard = false, children }) {
-  const { lang, setLang, t } = useApp();
+  const { lang, setLang, t, trialLabels } = useApp();
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showStartModal, setShowStartModal] = useState(false);
   const [helpQuery, setHelpQuery] = useState('');
@@ -133,7 +133,7 @@ export function AuthShell({ mode = 'login', onNavigate, wideCard = false, childr
                 onClick={() => onNavigate('register')}
                 className="px-4 py-2 rounded-xl border-2 border-blue-600 text-blue-600 hover:bg-blue-50 text-xs font-extrabold transition cursor-pointer"
               >
-                {t('جرب مجاناً', 'Try Free')}
+                {t(`جرب مجاناً (${trialLabels.shortBadgeAr})`, `Try ${trialLabels.days}d Free`)}
               </button>
             )}
 

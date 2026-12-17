@@ -131,7 +131,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
                   onClick={() => onNavigate('register')}
                   className="px-4 py-2 rounded-full gradient-brand text-white text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer"
                 >
-                  {t('ابدأ شهرك المجاني', 'Try 30 Days Free')}
+                  {t(trialLabels.headerBtnAr, trialLabels.headerBtnEn)}
                 </button>
               </>
             )}

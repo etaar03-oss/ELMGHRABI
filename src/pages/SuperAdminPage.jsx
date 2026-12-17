@@ -1588,9 +1588,14 @@ export function SuperAdminPage() {
               </div>
 
               <div className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-2">
-                <div className="text-[10px] text-slate-400 font-bold">2. زر البداية وبطاقة الباقات:</div>
-                <div className="inline-block px-4 py-2 rounded-xl gradient-brand text-white font-black">
-                  {previewTrialLabels.heroBtnAr}
+                <div className="text-[10px] text-slate-400 font-bold">2. زر الشريط العلوي وزر البداية وبطاقة الباقات:</div>
+                <div className="flex flex-wrap gap-2">
+                  <span className="inline-block px-3 py-1.5 rounded-full gradient-brand text-white font-bold">
+                    {previewTrialLabels.headerBtnAr}
+                  </span>
+                  <span className="inline-block px-4 py-1.5 rounded-xl gradient-brand text-white font-black">
+                    {previewTrialLabels.heroBtnAr}
+                  </span>
                 </div>
                 <div>
                   <span className="inline-block px-4 py-2 rounded-xl bg-white text-slate-900 font-black">

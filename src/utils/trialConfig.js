@@ -47,6 +47,13 @@ export function buildTrialLabels(rawSettings = {}) {
         ? 'سجل وابدأ أسبوعك المجاني (7 أيام)'
         : `سجل وابدأ تجربتك المجانية (${daysTextAr})`);
 
+  const headerBtnAr =
+    days === 30
+      ? 'ابدأ شهرك المجاني'
+      : days === 7
+        ? 'ابدأ أسبوعك المجاني'
+        : `ابدأ تجربتك (${daysTextAr})`;
+
   const planBtnAr =
     days === 30
       ? 'ابدأ شهرك المجاني (30 يوم) ثم اشترك'
@@ -70,6 +77,8 @@ export function buildTrialLabels(rawSettings = {}) {
         : `فترة تجريبية مجانية (${daysTextAr})`,
     ribbonAr,
     ribbonEn: `🎁 Launch Offer: Full ${days}-Day Free Trial from registration day — No Credit Card Required!`,
+    headerBtnAr,
+    headerBtnEn: `Try ${days} Days Free`,
     heroDescAr: `صُمّم خصيصاً لأصحاب المحلات والشركات والمطاعم ومراكز الصيانة والمشاريع: ابدأ بـ ${periodTitleAr} ببياناتك المعزولة تماماً، وأصدر فواتيرك ومتجرك الإلكتروني خلال دقائق.`,
     heroDescEn: `Built for retail stores, restaurants, repair centers & enterprises. Start your ${days}-day free trial with isolated cloud data in minutes.`,
     heroBtnAr,
