@@ -403,6 +403,19 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    id: 'assets_module',
+    title: 'إدارة الأصول (AM)',
+    hasSelectAll: true,
+    items: [
+      { id: 'asset.view', label: 'عرض الأصول' },
+      { id: 'asset.create', label: 'شراء أصل جديد' },
+      { id: 'asset.edit', label: 'تحرير الأصل' },
+      { id: 'asset.delete', label: 'Delete asset' },
+      { id: 'asset.view_all_maintenance', label: 'عرض كل الصيانة', radioGroup: 'view_maintenance' },
+      { id: 'asset.view_own_maintenance', label: 'عرض الصيانة الخاصة بك', radioGroup: 'view_maintenance' },
+    ],
+  },
+  {
     id: 'gym_module',
     title: 'ادارة الجيم والاشتراكات (Gym)',
     hasSelectAll: true,

@@ -14,8 +14,16 @@ import {
   Search,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { AssetsManagementModule } from '../components/AssetsManagementModule';
 
 export function AddonsOpsTechPage({ moduleId }) {
+  if (moduleId === 'assets') {
+    return <AssetsManagementModule />;
+  }
+  return <AddonsOpsTechLegacy moduleId={moduleId} />;
+}
+
+function AddonsOpsTechLegacy({ moduleId }) {
   const {
     products,
     invoices,
