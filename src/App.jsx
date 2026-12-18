@@ -387,6 +387,15 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
       setBlockPopup({ open: true, pageName });
       return;
     }
+    if (nextTab === 'index') {
+      setTabHistory([]);
+      setBlockPopup({ open: false, pageName: '' });
+      if (activeTab !== 'index') {
+        setActiveTab('index');
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (nextTab && nextTab !== activeTab) {
       setTabHistory((prev) => [...prev, activeTab].slice(-40));
       setActiveTab(nextTab);
@@ -404,20 +413,27 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
         break;
       }
     }
-    setTabHistory(nextStack);
-    if (target) {
-      setActiveTab(target);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else if (activeTab !== 'index') {
+    if (target === 'index' || !target) {
+      setTabHistory([]);
       setActiveTab('index');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
     }
+    setTabHistory(nextStack);
+    setActiveTab(target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const jumpToHistoryIndex = (idx) => {
     if (idx < 0 || idx >= tabHistory.length) return;
     const target = tabHistory[idx];
     if (!target || !planAccess.checkTabAccess(target).allowed) return;
+    if (target === 'index') {
+      setTabHistory([]);
+      setActiveTab('index');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setTabHistory(tabHistory.slice(0, idx));
     setActiveTab(target);
     window.scrollTo({ top: 0, behavior: 'smooth' });

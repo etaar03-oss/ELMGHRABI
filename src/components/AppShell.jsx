@@ -119,6 +119,24 @@ export function AppShell({
   const prevBellCountRef = useRef(null);
   const [showProfitModal, setShowProfitModal] = useState(false);
 
+  // Close all open sidebar menus, accordions, search, popovers, and modals whenever returning to Home ('index')
+  useEffect(() => {
+    if (activeTab === 'index') {
+      setOpenGroups({});
+      setAddonSectionOpen(false);
+      setMenuSearch('');
+      setMobileOpen(false);
+      setShowCalc(false);
+      setShowQuickCreate(false);
+      setShowSyncApps(false);
+      setShowCalHelp(false);
+      setShowClockModal(false);
+      setShowUserMenu(false);
+      setShowBellMenu(false);
+      setShowProfitModal(false);
+    }
+  }, [activeTab]);
+
   const pendingReqs = useMemo(
     () => subscriptionRequests.filter((r) => r.status === 'pending'),
     [subscriptionRequests]
@@ -657,6 +675,9 @@ export function AppShell({
       <div className="h-14 px-4 bg-[#05b874] text-white flex items-center justify-between shrink-0">
         <button
           onClick={() => {
+            setOpenGroups({});
+            setAddonSectionOpen(false);
+            setMenuSearch('');
             onSelectTab('index');
             if (isMobile) setMobileOpen(false);
           }}
@@ -793,6 +814,18 @@ export function AppShell({
                           }
                         } else {
                           setOpenGroups({});
+                          if (item.id === 'index') {
+                            setAddonSectionOpen(false);
+                            setMenuSearch('');
+                            setShowCalc(false);
+                            setShowQuickCreate(false);
+                            setShowSyncApps(false);
+                            setShowCalHelp(false);
+                            setShowClockModal(false);
+                            setShowUserMenu(false);
+                            setShowBellMenu(false);
+                            setShowProfitModal(false);
+                          }
                           onSelectTab(item.id);
                           if (isMobile) setMobileOpen(false);
                         }
