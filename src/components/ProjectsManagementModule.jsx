@@ -35,6 +35,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from './ExcelToolbar';
 import { InvoiceReceiptModal } from './InvoiceReceiptModal';
+import { ProjectTutorialPlayerModal } from './ProjectTutorialPlayerModal';
 
 const PM_STATUSES = [
   { id: 'لم يبدأ', key: 'not_started', label: 'لم يبدأ', pill: 'bg-slate-100 text-slate-700 border-slate-200', dot: 'bg-slate-400', topBar: 'border-t-slate-400' },
@@ -2949,24 +2950,9 @@ export function ProjectsManagementModule() {
         </div>
       )}
 
-      {/* Tutorial Modal (شرح القسم) */}
+      {/* Tutorial Modal (شرح القسم — المغربي كلاود) */}
       {showTutorialModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-5 shadow-2xl space-y-3 text-xs">
-            <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-black text-base flex items-center gap-2"><PlayCircle className="w-5 h-5 text-emerald-600" /> شرح قسم إدارة المشاريع (PM)</h3>
-              <button type="button" onClick={() => setShowTutorialModal(false)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
-            </div>
-            <div className="aspect-video rounded-2xl overflow-hidden bg-slate-900">
-              <iframe
-                src="https://www.youtube.com/embed/-vvLtRbhnv4"
-                title="شرح إدارة المشاريع"
-                className="w-full h-full"
-                allowFullScreen
-              />
-            </div>
-          </div>
-        </div>
+        <ProjectTutorialPlayerModal onClose={() => setShowTutorialModal(false)} />
       )}
 
       {/* Print Preview Invoice Receipt Modal */}
