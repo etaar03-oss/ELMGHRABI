@@ -354,12 +354,15 @@ export function buildAccountingSnapshot({
     };
   });
 
-  // Aggregate core financial metrics
-  const totalSales = invoices.reduce((s, i) => s + Number(i.total || 0), 0);
-  const totalSalesDiscount = invoices.reduce((s, i) => s + Number(i.discount || 0), 0);
-  const totalSalesShipping = invoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
-  const totalSalesVat = invoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
-  const totalSalesCollected = invoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+  // Aggregate core financial metrics (exclude returned & quotation invoices, avoid VAT/shipping profit distortion)
+  const activeInvoices = invoices.filter((i) => i.status !== 'returned' && i.status !== 'quotation');
+  const totalSales = activeInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
+  const totalSalesDiscount = activeInvoices.reduce((s, i) => s + Number(i.discount || 0), 0);
+  const totalSalesShipping = activeInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
+  const totalSalesVat = activeInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
+  const totalSalesExtra = activeInvoices.reduce((s, i) => s + Number(i.serviceFee || i.extraCharges || 0), 0);
+  const netSalesExTaxShip = Math.max(0, totalSales - totalSalesVat - totalSalesShipping - totalSalesExtra);
+  const totalSalesCollected = activeInvoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
   const totalCustomerDue = Math.max(0, totalSales - totalSalesCollected);
 
   const totalPurchases = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
@@ -372,26 +375,34 @@ export function buildAccountingSnapshot({
     0
   );
 
-  // Compute COGS from actual invoice items costPrice if available, fallback 62%
+  // Compute COGS from actual product costPrice matched by id, sku, or name (never invent 62% fake cost)
   let computedCogs = 0;
-  const prodCostMap = {};
+  const prodCostById = {};
+  const prodCostBySku = {};
+  const prodCostByName = {};
   products.forEach((p) => {
-    prodCostMap[p.id] = Number(p.costPrice || 0);
+    const cp = Number(p.costPrice || 0);
+    prodCostById[p.id] = cp;
+    if (p.sku) prodCostBySku[String(p.sku).trim()] = cp;
+    if (p.name) prodCostByName[String(p.name).trim().toLowerCase()] = cp;
   });
-  invoices.forEach((inv) => {
+  activeInvoices.forEach((inv) => {
     if (Array.isArray(inv.items) && inv.items.length > 0) {
       inv.items.forEach((it) => {
-        const unitCost = Number(it.costPrice ?? prodCostMap[it.productId] ?? Number(it.price || 0) * 0.62);
+        const matchedCost =
+          prodCostById[it.productId] ??
+          prodCostBySku[String(it.sku || '').trim()] ??
+          prodCostByName[String(it.name || '').trim().toLowerCase()] ??
+          0;
+        const unitCost = Number(it.costPrice ?? matchedCost);
         computedCogs += unitCost * Number(it.qty || 1);
       });
-    } else {
-      computedCogs += Number(inv.total || 0) * 0.62;
     }
   });
   computedCogs = Math.round(computedCogs * 100) / 100;
 
-  const grossProfit = totalSales - computedCogs;
-  const netProfit = grossProfit - totalExpenses + totalSalesShipping;
+  const grossProfit = Math.round((netSalesExTaxShip - computedCogs) * 100) / 100;
+  const netProfit = Math.round((grossProfit + totalSalesShipping + totalSalesExtra - totalExpenses) * 100) / 100;
 
   const partnersCapital = (addonData.equity_partners || []).reduce((s, p) => s + Number(p.capital || 0), 0);
   const unlinkedCount = unifiedTxns.filter((tx) => !tx.accountId || !accById[tx.accountId]).length;

@@ -53,6 +53,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     purchases,
     expenses,
     products,
+    installments,
     contacts,
     checks,
     settings,
@@ -1167,54 +1168,166 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
   }
 
   // =========================================================================
-  // 3. /reports/profit-loss — الدخل (الربح / الخسارة) + 8 Breakdown Tabs
+  // 3. /reports/profit-loss — الدخل (الربح / الخسارة) + 8 Breakdown Tabs (دقة محاسبية كاملة)
   // =========================================================================
   if (mode === 'profit-loss') {
+    const matchPlBranch = (b) => {
+      if (branchFilter === 'all') return true;
+      const na = String(b || settings.branchName || 'الفرع الرئيسي').trim();
+      const nb = String(branchFilter).trim();
+      if (na === nb) return true;
+      const baseA = na.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const baseB = nb.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      return Boolean(baseA && baseB && baseA === baseB);
+    };
+
     const fInvoices = invoices.filter(
       (i) =>
         i.status !== 'returned' &&
         i.status !== 'quotation' &&
-        (branchFilter === 'all' || (i.branch || settings.branchName) === branchFilter) &&
+        matchPlBranch(i.branch || i.branchName) &&
         (!dateFrom || (i.date || '') >= dateFrom) &&
         (!dateTo || (i.date || '') <= dateTo)
     );
+    const fReturnedInvoices = invoices.filter((i) => {
+      if (i.status !== 'returned') return false;
+      if (!matchPlBranch(i.branch || i.branchName)) return false;
+      const retDate = String(i.returnedAt || i.date || '').slice(0, 10);
+      if (dateFrom && retDate < dateFrom) return false;
+      if (dateTo && retDate > dateTo) return false;
+      return true;
+    });
     const fPurchases = purchases.filter(
       (p) =>
-        (branchFilter === 'all' || (p.branch || settings.branchName) === branchFilter) &&
+        p.status !== 'returned' &&
+        matchPlBranch(p.branch) &&
         (!dateFrom || (p.date || '') >= dateFrom) &&
         (!dateTo || (p.date || '') <= dateTo)
     );
+    const fPurchaseReturns = (addonData.purchase_returns || []).filter(
+      (r) =>
+        matchPlBranch(r.branch) &&
+        (!dateFrom || (r.date || '') >= dateFrom) &&
+        (!dateTo || (r.date || '') <= dateTo)
+    );
     const fExpenses = expenses.filter(
       (e) =>
-        (branchFilter === 'all' || (e.branch || settings.branchName) === branchFilter) &&
+        matchPlBranch(e.branch) &&
         (!dateFrom || (e.date || '') >= dateFrom) &&
         (!dateTo || (e.date || '') <= dateTo)
     );
+    const fTransfers = (addonData.stock_transfers || []).filter(
+      (tr) =>
+        (branchFilter === 'all' || matchPlBranch(tr.fromBranch) || matchPlBranch(tr.toBranch)) &&
+        (!dateFrom || (tr.date || '') >= dateFrom) &&
+        (!dateTo || (tr.date || '') <= dateTo)
+    );
+    const fAdjustments = (addonData.stock_adjustments || []).filter(
+      (adj) =>
+        matchPlBranch(adj.branch) &&
+        (!dateFrom || (adj.date || '') >= dateFrom) &&
+        (!dateTo || (adj.date || '') <= dateTo)
+    );
 
-    const pSales = fInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
-    const pSalesDisc = fInvoices.reduce((s, i) => s + Number(i.discount || 0), 0);
-    const pSalesShip = fInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
-    const pPurch = fPurchases.reduce((s, p) => s + Number(p.total || 0), 0);
-    const pExp = fExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
-
-    const prodMap = {};
-    products.forEach((p) => { prodMap[p.id] = p; });
-    let pCogs = 0;
-    fInvoices.forEach((inv) => {
-      if (Array.isArray(inv.items) && inv.items.length) {
-        inv.items.forEach((it) => {
-          const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
-          pCogs += uc * Number(it.qty || 1);
-        });
-      } else {
-        pCogs += Number(inv.total || 0) * 0.62;
-      }
+    // Product lookup by id, sku, and normalized name
+    const prodById = {};
+    const prodBySku = {};
+    const prodByName = {};
+    products.forEach((p) => {
+      prodById[p.id] = p;
+      if (p.sku) prodBySku[String(p.sku).trim()] = p;
+      if (p.name) prodByName[String(p.name).trim().toLowerCase()] = p;
     });
-    pCogs = Math.round(pCogs * 100) / 100;
-    const pGross = pSales - pCogs;
-    const pNet = pGross - pExp + pSalesShip;
 
-    // Build 8 breakdown dimensions
+    const resolveProd = (it) =>
+      prodById[it.productId] ||
+      prodBySku[String(it.sku || '').trim()] ||
+      prodByName[String(it.name || '').trim().toLowerCase()] ||
+      null;
+
+    // Exact Merchandise Revenues (ex-VAT & ex-Shipping so tax isn't mistaken as profit and shipping isn't double-counted)
+    const pSalesInclAll = Math.round(fInvoices.reduce((s, i) => s + Number(i.total || 0), 0) * 100) / 100;
+    const pSalesDisc = Math.round(fInvoices.reduce((s, i) => s + Number(i.discount || 0), 0) * 100) / 100;
+    const pSalesVat = Math.round(fInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0) * 100) / 100;
+    const pSalesShip = Math.round(fInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0) * 100) / 100;
+    const pSalesExtraFees = Math.round(
+      fInvoices.reduce((s, i) => s + Number(i.serviceFee || i.extraCharges || 0), 0) * 100
+    ) / 100;
+    const pRoundOff = Math.round(fInvoices.reduce((s, i) => s + Number(i.roundOff || 0), 0) * 100) / 100;
+
+    // Net Merchandise Sales = Total - VAT - Shipping - ExtraFees - RoundOff (already net of discounts & returns)
+    const getInvNetSales = (inv) => {
+      if (inv.subtotal != null && inv.items?.length) {
+        return Math.max(0, Number(inv.subtotal || 0) - Number(inv.discount || 0));
+      }
+      return Math.max(
+        0,
+        Number(inv.total || 0) -
+          Number(inv.vatAmount || 0) -
+          Number(inv.shipping || 0) -
+          Number(inv.serviceFee || inv.extraCharges || 0) -
+          Number(inv.roundOff || 0)
+      );
+    };
+
+    const pNetSales = Math.round(fInvoices.reduce((s, i) => s + getInvNetSales(i), 0) * 100) / 100;
+    const pGrossSalesBeforeDisc = Math.round((pNetSales + pSalesDisc) * 100) / 100;
+
+    // Sales Returns (shown transparently as memorandum deduction from Gross Billings)
+    const pSalesReturnsVal = Math.round(
+      fReturnedInvoices.reduce((s, i) => s + getInvNetSales(i), 0) * 100
+    ) / 100;
+    let pReturnedCogs = 0;
+    fReturnedInvoices.forEach((inv) => {
+      (inv.items || []).forEach((it) => {
+        const prod = resolveProd(it);
+        const uc = Number(it.costPrice ?? prod?.costPrice ?? 0);
+        pReturnedCogs += uc * Number(it.qty || 1);
+      });
+    });
+    pReturnedCogs = Math.round(pReturnedCogs * 100) / 100;
+
+    // Purchases & Stock Transfers / Adjustments
+    const pPurch = Math.round(fPurchases.reduce((s, p) => s + Number(p.total || 0), 0) * 100) / 100;
+    const pPurchShip = Math.round(fPurchases.reduce((s, p) => s + Number(p.shipping || 0), 0) * 100) / 100;
+    const pPurchExtra = Math.round(
+      fPurchases.reduce((s, p) => s + Number(p.extraExpenses || p.additionalExpenses || 0), 0) * 100
+    ) / 100;
+    const pPurchaseDiscounts = Math.round(fPurchases.reduce((s, p) => s + Number(p.discount || 0), 0) * 100) / 100;
+    const pPurchaseReturns = Math.round(
+      fPurchaseReturns.reduce((s, r) => s + Number(r.total || r.amount || 0), 0) * 100
+    ) / 100;
+    const pExp = Math.round(fExpenses.reduce((s, e) => s + Number(e.amount || 0), 0) * 100) / 100;
+    const pTransferCosts = Math.round(
+      fTransfers.reduce((s, tr) => s + Number(tr.shippingCost || 0), 0) * 100
+    ) / 100;
+    const pStockAdjTotalLoss = fAdjustments.reduce((s, a) => s + Number(a.total || 0), 0);
+    const pStockAdjRecovered = fAdjustments.reduce((s, a) => s + Number(a.recoveredAmount || 0), 0);
+    const pStockAdjNetLoss = Math.round((pStockAdjTotalLoss - pStockAdjRecovered) * 100) / 100;
+
+    // Realized Installment Interest Revenue (pro-rata earned on collected installment amounts)
+    let pInstallmentInterest = 0;
+    (installments || []).forEach((pl) => {
+      (pl.schedule || []).forEach((r) => {
+        const paidAmt = Number(r.paidAmount || 0);
+        const totalRow = Number(r.totalAmount ?? r.amount ?? 0);
+        const rowInt = Number(r.interest || 0);
+        if (paidAmt <= 0 || totalRow <= 0 || rowInt <= 0) return;
+        const pDate = r.paidDate || pl.startDate || '';
+        if (dateFrom && pDate && pDate < dateFrom) return;
+        if (dateTo && pDate && pDate > dateTo) return;
+        if (branchFilter !== 'all' && r.branch && !matchPlBranch(r.branch)) return;
+        const ratio = Math.min(1, paidAmt / totalRow);
+        pInstallmentInterest += rowInt * ratio;
+      });
+    });
+    pInstallmentInterest = Math.round(pInstallmentInterest * 100) / 100;
+
+    // Exact COGS for active sales + uncosted item count transparency
+    let pCogs = 0;
+    let uncostedItemsCount = 0;
+
+    // Build 8 exact breakdown dimensions matching pNetSales - pCogs === pGross down to the penny
     const breakdownTabs = [
       { id: 'products', label: 'الربح حسب الاصناف' },
       { id: 'categories', label: 'الربح حسب المجموعات' },
@@ -1227,66 +1340,121 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     ];
 
     const weekdayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-    const breakdownMap = {};
-    const addBreakdown = (key, amt) => {
+    const breakdownMap = {}; // key -> { sales, cost, profit }
+    const addBreakdown = (key, salesVal, costVal) => {
       const k = key || 'غير محدد';
-      breakdownMap[k] = (breakdownMap[k] || 0) + Number(amt || 0);
+      if (!breakdownMap[k]) breakdownMap[k] = { sales: 0, cost: 0, profit: 0 };
+      breakdownMap[k].sales += Number(salesVal || 0);
+      breakdownMap[k].cost += Number(costVal || 0);
+      breakdownMap[k].profit += Number(salesVal || 0) - Number(costVal || 0);
     };
 
     fInvoices.forEach((inv) => {
-      const invProfit = Array.isArray(inv.items) && inv.items.length
-        ? inv.items.reduce((s, it) => {
-            const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
-            return s + (Number(it.price || 0) - uc) * Number(it.qty || 1);
-          }, 0)
-        : Number(inv.total || 0) * 0.38;
+      const invNetSales = getInvNetSales(inv);
+      const items = Array.isArray(inv.items) ? inv.items : [];
+      const rawItemsSum = items.reduce((s, it) => s + Number(it.price || 0) * Number(it.qty || 1), 0);
+
+      let invCogs = 0;
+      const itemEntries = items.map((it) => {
+        const qty = Number(it.qty || 1);
+        const rawLine = Number(it.price || 0) * qty;
+        const prod = resolveProd(it);
+        const hasExplicitCost = it.costPrice != null || prod?.costPrice != null;
+        const uc = Number(it.costPrice ?? prod?.costPrice ?? 0);
+        if (!hasExplicitCost && Number(it.price || 0) > 0) uncostedItemsCount += 1;
+        else if (uc === 0 && Number(it.price || 0) > 0 && prod && prod.stock < 900 && !prod.isService) uncostedItemsCount += 1;
+
+        const lineCost = uc * qty;
+        invCogs += lineCost;
+        // Allocate invoice-level discount proportionally so line sales ALWAYS sum exactly to invNetSales
+        const lineSalesNet = rawItemsSum > 0 ? rawLine * (invNetSales / rawItemsSum) : (items.length ? invNetSales / items.length : 0);
+        return { it, prod, lineSalesNet, lineCost };
+      });
+
+      pCogs += invCogs;
 
       if (plTab === 'products') {
-        (inv.items || []).forEach((it) => {
-          const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
-          addBreakdown(it.name || 'صنف', (Number(it.price || 0) - uc) * Number(it.qty || 1));
-        });
+        if (itemEntries.length) {
+          itemEntries.forEach(({ it, lineSalesNet, lineCost }) => addBreakdown(it.name || 'صنف', lineSalesNet, lineCost));
+        } else {
+          addBreakdown(`فاتورة ${inv.invoiceNumber || inv.id}`, invNetSales, 0);
+        }
       } else if (plTab === 'categories') {
-        (inv.items || []).forEach((it) => {
-          const cat = prodMap[it.productId]?.category || 'عام';
-          const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
-          addBreakdown(cat, (Number(it.price || 0) - uc) * Number(it.qty || 1));
-        });
+        if (itemEntries.length) {
+          itemEntries.forEach(({ prod, lineSalesNet, lineCost }) => addBreakdown(prod?.category || 'عام', lineSalesNet, lineCost));
+        } else {
+          addBreakdown('عام', invNetSales, 0);
+        }
       } else if (plTab === 'brands') {
-        (inv.items || []).forEach((it) => {
-          const br = prodMap[it.productId]?.brand || 'بدون ماركة';
-          const uc = Number(it.costPrice ?? prodMap[it.productId]?.costPrice ?? Number(it.price || 0) * 0.62);
-          addBreakdown(br, (Number(it.price || 0) - uc) * Number(it.qty || 1));
-        });
+        if (itemEntries.length) {
+          itemEntries.forEach(({ prod, lineSalesNet, lineCost }) => addBreakdown(prod?.brand || 'بدون ماركة', lineSalesNet, lineCost));
+        } else {
+          addBreakdown('بدون ماركة', invNetSales, 0);
+        }
       } else if (plTab === 'branches') {
-        addBreakdown(inv.branch || settings.branchName || 'الفرع الرئيسي', invProfit);
+        addBreakdown(inv.branch || inv.branchName || settings.branchName || 'الفرع الرئيسي', invNetSales, invCogs);
       } else if (plTab === 'invoices') {
-        addBreakdown(`${inv.invoiceNumber || inv.id} — ${inv.customerName || 'عميل نقدي'}`, invProfit);
+        addBreakdown(`${inv.invoiceNumber || inv.id} — ${inv.customerName || 'عميل نقدي'}`, invNetSales, invCogs);
       } else if (plTab === 'dates') {
-        addBreakdown(inv.date || todayIso, invProfit);
+        addBreakdown(inv.date || todayIso, invNetSales, invCogs);
       } else if (plTab === 'customers') {
-        addBreakdown(inv.customerName || 'عميل نقدي', invProfit);
+        addBreakdown(inv.customerName || 'عميل نقدي', invNetSales, invCogs);
       } else if (plTab === 'weekdays') {
         const d = new Date(inv.date || todayIso);
-        addBreakdown(weekdayNames[isNaN(d.getDay()) ? 0 : d.getDay()], invProfit);
+        addBreakdown(weekdayNames[isNaN(d.getDay()) ? 0 : d.getDay()], invNetSales, invCogs);
       }
     });
 
+    pCogs = Math.round(pCogs * 100) / 100;
+    const pGross = Math.round((pNetSales - pCogs) * 100) / 100;
+    const pOtherRevenues = Math.round(
+      (pSalesShip + pSalesExtraFees + pInstallmentInterest + pPurchaseDiscounts + pRoundOff) * 100
+    ) / 100;
+    const pOperatingCosts = Math.round(
+      (pExp + pPurchShip + pPurchExtra + pTransferCosts + Math.max(0, pStockAdjNetLoss)) * 100
+    ) / 100;
+    const pNet = Math.round((pGross + pOtherRevenues - pOperatingCosts + (pStockAdjNetLoss < 0 ? Math.abs(pStockAdjNetLoss) : 0)) * 100) / 100;
+    const pNetMarginPct = pNetSales > 0 ? Math.round((pNet / pNetSales) * 1000) / 10 : 0;
+    const pGrossMarginPct = pNetSales > 0 ? Math.round((pGross / pNetSales) * 1000) / 10 : 0;
+
     const breakdownRows = Object.entries(breakdownMap)
-      .map(([label, profit]) => ({ label, profit: Number(profit.toFixed(2)) }))
+      .map(([label, vals]) => ({
+        label,
+        sales: Math.round(vals.sales * 100) / 100,
+        cost: Math.round(vals.cost * 100) / 100,
+        profit: Math.round(vals.profit * 100) / 100,
+        marginPct: vals.sales > 0 ? Math.round((vals.profit / vals.sales) * 1000) / 10 : 0,
+      }))
       .filter((r) => !plSearch.trim() || r.label.toLowerCase().includes(plSearch.trim().toLowerCase()))
       .sort((a, b) => b.profit - a.profit);
-    const breakdownTotal = breakdownRows.reduce((s, r) => s + r.profit, 0);
+    const breakdownTotalSales = Math.round(breakdownRows.reduce((s, r) => s + r.sales, 0) * 100) / 100;
+    const breakdownTotalCost = Math.round(breakdownRows.reduce((s, r) => s + r.cost, 0) * 100) / 100;
+    const breakdownTotal = Math.round(breakdownRows.reduce((s, r) => s + r.profit, 0) * 100) / 100;
 
     return (
       <div className="space-y-4">
         {renderAccountingNavStrip()}
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
-            <TrendingUp className="w-5 h-5 text-emerald-600" />
-            {t('الدخل (الربح / الخسارة)', 'Profit & Loss Statement')}
-          </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2 print:border-b print:border-slate-300 print:pb-3">
+          <div>
+            <div className="hidden print:flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1">
+              <span>{settings?.businessName || 'المغــــــربي كلاود'}</span>
+              <span>
+                {t('القائم بالطباعة:', 'Printed by:')}{' '}
+                {user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير'}
+              </span>
+            </div>
+            <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+              <TrendingUp className="w-5 h-5 text-emerald-600 no-print" />
+              {t('الدخل (الربح / الخسارة)', 'Profit & Loss Statement')}
+            </h1>
+            <div className="hidden print:block text-[11px] font-bold text-slate-700 mt-1">
+              {dateFrom || dateTo
+                ? `الفترة: من ${dateFrom || '—'} إلى ${dateTo || todayIso}`
+                : `تاريخ التقرير: ${todayIso}`}
+              {branchFilter !== 'all' ? ` • الفرع: ${branchFilter}` : ''}
+            </div>
+          </div>
           <div className="flex items-center gap-2 no-print">
             <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
               <option value="all">{t('كل الفروع', 'All Branches')}</option>
@@ -1301,27 +1469,42 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
           </div>
         </div>
 
+        {uncostedItemsCount > 0 && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-2.5 flex items-center gap-2 text-xs font-bold text-amber-900 no-print">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              {t(
+                `تنبيه دقة التكلفة: يوجد ${uncostedItemsCount} بند في الفواتير بدون "سعر شراء/تكلفة" مسجل؛ يُحتسب بتكلفة 0 لحين تحديد سعر التكلفة في الأصناف لضمان عدم وضع نسبة وهمية.`,
+                `Cost Notice: ${uncostedItemsCount} sold item(s) have no costPrice configured (counted as 0 until set in Products).`
+              )}
+            </span>
+          </div>
+        )}
+
         {/* 2 Side-by-Side Tables */}
         <div className="grid lg:grid-cols-2 gap-4">
           {/* Table 1: Revenues & Gains */}
           <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
-            <div className="px-4 py-3 bg-emerald-50 border-b border-emerald-100 font-black text-sm text-emerald-800">
-              {t('الإيرادات والمكاسب', 'Revenues & Gains')}
+            <div className="px-4 py-3 bg-emerald-50 border-b border-emerald-100 font-black text-sm text-emerald-800 flex items-center justify-between">
+              <span>{t('الإيرادات والمكاسب (صافي بدون ضريبة)', 'Revenues & Gains (Net ex-VAT)')}</span>
+              <span className="text-xs font-black">{formatMoney(pNetSales + pOtherRevenues)}</span>
             </div>
             <div className="divide-y divide-slate-100 text-xs">
               {[
-                ['اجمالي المبيعات: (السعر, الخصم)', pSales],
-                ['رسوم شحن وتوصيل المبيعات:', pSalesShip],
-                ['رسوم بيعية مضافة:', 0],
-                ['إجمالي المخزون المسترد:', 0],
-                ['اجمالى مرجع المشتريات:', 0],
-                ['خصومات مشتريات مكتسبة:', 0],
-                ['فروقات تقريب السعر:', 0],
-                ['ايرادات الموديولات المضافة:', 0],
-              ].map(([lbl, val], idx) => (
-                <div key={idx} className="px-4 py-2.5 flex items-center justify-between">
-                  <span className="font-bold text-slate-700">{lbl}</span>
-                  <span className="font-black text-emerald-700">{formatMoney(val)}</span>
+                ['صافي مبيعات البضاعة والخدمات (بعد الخصم والمرتجع):', pNetSales, true],
+                ['إجمالي الفواتير قبل الخصم (للمعلومية):', pGrossSalesBeforeDisc, false],
+                ['رسوم شحن وتوصيل المبيعات:', pSalesShip, true],
+                ['رسوم بيعية وإدارية مضافة:', pSalesExtraFees, true],
+                ['فوائد التقسيط المحققة (المحصلة فعلياً):', pInstallmentInterest, true],
+                ['خصومات مشتريات مكتسبة:', pPurchaseDiscounts, true],
+                ['فروقات تقريب السعر:', pRoundOff, true],
+                ['إجمالي المخزون المسترد من المرتجعات (بالتكلفة):', pReturnedCogs, false],
+                ['إجمالي مرجع المشتريات (مسترد من الموردين):', pPurchaseReturns, false],
+                ['ضريبة القيمة المضافة المحصلة (مستبعدة من الربح):', pSalesVat, false],
+              ].map(([lbl, val, isCounted], idx) => (
+                <div key={idx} className={`px-4 py-2.5 flex items-center justify-between ${isCounted ? '' : 'bg-slate-50/60'}`}>
+                  <span className={`font-bold ${isCounted ? 'text-slate-700' : 'text-slate-500'}`}>{lbl}</span>
+                  <span className={`font-black ${isCounted ? 'text-emerald-700' : 'text-slate-600'}`}>{formatMoney(val)}</span>
                 </div>
               ))}
             </div>
@@ -1329,24 +1512,26 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
 
           {/* Table 2: Costs & Expenses */}
           <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
-            <div className="px-4 py-3 bg-rose-50 border-b border-rose-100 font-black text-sm text-rose-800">
-              {t('التكاليف والمصروفات', 'Costs & Expenses')}
+            <div className="px-4 py-3 bg-rose-50 border-b border-rose-100 font-black text-sm text-rose-800 flex items-center justify-between">
+              <span>{t('التكاليف والمصروفات الفعلية', 'Actual Costs & Operating Expenses')}</span>
+              <span className="text-xs font-black">{formatMoney(pCogs + pOperatingCosts)}</span>
             </div>
             <div className="divide-y divide-slate-100 text-xs">
               {[
-                ['إجمالي المشتريات: (السعر, الخصم)', pPurch],
-                ['رسوم شحن وتوصيل المشتريات:', 0],
-                ['نفقات اضافية للمشتريات:', 0],
-                ['تكاليف النقل المخزني:', 0],
-                ['اجمالى مرجع المبيعات:', 0],
-                ['خصومات مبيعات مسموح بها:', pSalesDisc],
-                ['خصومات نقاط مكافأة العملاء:', 0],
-                ['مجموع المصاريف:', pExp],
-                ['مكاسب | مخاسر عمليات الجرد:', 0],
-              ].map(([lbl, val], idx) => (
-                <div key={idx} className="px-4 py-2.5 flex items-center justify-between">
-                  <span className="font-bold text-slate-700">{lbl}</span>
-                  <span className="font-black text-rose-700">{formatMoney(val)}</span>
+                ['تكلفة البضاعة المباعة (COGS — الفواتير النشطة):', pCogs, true],
+                ['مجموع المصاريف التشغيلية:', pExp, true],
+                ['رسوم شحن وتوصيل المشتريات:', pPurchShip, true],
+                ['نفقات إضافية للمشتريات:', pPurchExtra, true],
+                ['تكاليف النقل المخزني:', pTransferCosts, true],
+                ['صافي خسائر / فروقات الجرد والتالف:', Math.max(0, pStockAdjNetLoss), true],
+                ['إجمالي مرجع المبيعات (مخصوم من المبيعات النشطة):', pSalesReturnsVal, false],
+                ['خصومات مبيعات مسموح بها (مخصومة للوصول للصافي):', pSalesDisc, false],
+                ['إجمالي المشتريات للفترة (مرجعي — المخزون غير المباع أصل):', pPurch, false],
+                ['إجمالي المبيعات شامل الضريبة والشحن (مرجعي):', pSalesInclAll, false],
+              ].map(([lbl, val, isCounted], idx) => (
+                <div key={idx} className={`px-4 py-2.5 flex items-center justify-between ${isCounted ? '' : 'bg-slate-50/60'}`}>
+                  <span className={`font-bold ${isCounted ? 'text-slate-700' : 'text-slate-500'}`}>{lbl}</span>
+                  <span className={`font-black ${isCounted ? 'text-rose-700' : 'text-slate-600'}`}>{formatMoney(val)}</span>
                 </div>
               ))}
             </div>
@@ -1357,8 +1542,9 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         <div className="grid sm:grid-cols-3 gap-4">
           <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex items-center justify-between">
             <div>
-              <div className="text-xs font-bold text-slate-500">{t('تكلفة البضاعة المباعة:', 'COGS:')}</div>
+              <div className="text-xs font-bold text-slate-500">{t('تكلفة البضاعة المباعة (COGS):', 'COGS:')}</div>
               <div className="text-xl font-black text-slate-900 mt-1">{formatMoney(pCogs)}</div>
+              <div className="text-[10px] text-slate-400 font-bold mt-0.5">{t('مخزون حالي بالتكلفة:', 'Stock Value:')} {formatMoney(metrics.stockValue)}</div>
             </div>
             <button onClick={() => setPlExplainModal('cogs')} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold cursor-pointer no-print">
               <Info className="w-3.5 h-3.5 inline me-1" />
@@ -1367,8 +1553,9 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
           </div>
           <div className="bg-white rounded-2xl p-4 border border-blue-200 flex items-center justify-between">
             <div>
-              <div className="text-xs font-bold text-blue-600">{t('اجمالي الربح:', 'Gross Profit:')}</div>
+              <div className="text-xs font-bold text-blue-600">{t('مجمل الربح (المبيعات − التكلفة):', 'Gross Profit:')}</div>
               <div className="text-xl font-black text-blue-700 mt-1">{formatMoney(pGross)}</div>
+              <div className="text-[10px] text-blue-600/80 font-bold mt-0.5">{t('هامش مجمل الربح:', 'Gross Margin:')} {pGrossMarginPct}%</div>
             </div>
             <button onClick={() => setPlExplainModal('gross')} className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-bold cursor-pointer no-print">
               {t('عرض الإيضاح', 'Explain')}
@@ -1376,8 +1563,11 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
           </div>
           <div className={`rounded-2xl p-4 border flex items-center justify-between ${pNet >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
             <div>
-              <div className={`text-xs font-bold ${pNet >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{t('صافى الربح:', 'Net Profit:')}</div>
+              <div className={`text-xs font-bold ${pNet >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{t('صافي الربح / الخسارة:', 'Net Profit / Loss:')}</div>
               <div className={`text-xl font-black mt-1 ${pNet >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>{formatMoney(pNet)}</div>
+              <div className={`text-[10px] font-bold mt-0.5 ${pNet >= 0 ? 'text-emerald-700/80' : 'text-rose-700/80'}`}>
+                {t('هامش صافي الربح:', 'Net Margin:')} {pNetMarginPct}%
+              </div>
             </div>
             <button onClick={() => setPlExplainModal('net')} className="px-2.5 py-1 rounded-lg bg-white text-slate-700 text-[11px] font-bold cursor-pointer no-print">
               {t('عرض الإيضاح', 'Explain')}
@@ -1410,8 +1600,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
             <ExcelToolbar
               fileName={`تقرير-الربح-${plTab}`}
               sheetName="الربح"
-              headers={['البند', 'اجمالي الربح']}
-              rows={breakdownRows.map((r) => [r.label, r.profit])}
+              headers={['البند', 'صافي المبيعات', 'التكلفة', 'مجمل الربح', 'هامش %']}
+              rows={breakdownRows.map((r) => [r.label, r.sales, r.cost, r.profit, `${r.marginPct}%`])}
             />
           </div>
           <div className="overflow-x-auto">
@@ -1419,21 +1609,27 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
                   <th className="px-4 py-2.5 text-start">{breakdownTabs.find((b) => b.id === plTab)?.label}</th>
-                  <th className="px-4 py-2.5 text-end">{t('اجمالي الربح', 'Total Profit')}</th>
+                  <th className="px-4 py-2.5 text-end">{t('صافي المبيعات', 'Net Sales')}</th>
+                  <th className="px-4 py-2.5 text-end">{t('التكلفة (COGS)', 'Cost')}</th>
+                  <th className="px-4 py-2.5 text-end">{t('اجمالي الربح', 'Gross Profit')}</th>
+                  <th className="px-4 py-2.5 text-end">{t('الهامش %', 'Margin %')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {breakdownRows.length === 0 ? (
                   <tr>
-                    <td colSpan={2} className="px-4 py-6 text-center text-slate-400 font-bold">{t('لا توجد بيانات للفترة المحددة', 'No data')}</td>
+                    <td colSpan={5} className="px-4 py-6 text-center text-slate-400 font-bold">{t('لا توجد بيانات للفترة المحددة', 'No data')}</td>
                   </tr>
                 ) : (
                   breakdownRows.map((r, i) => (
                     <tr key={i} className="hover:bg-slate-50/70">
                       <td className="px-4 py-2.5 font-extrabold text-slate-800">{r.label}</td>
+                      <td className="px-4 py-2.5 text-end font-bold text-slate-700">{formatMoney(r.sales)}</td>
+                      <td className="px-4 py-2.5 text-end font-bold text-rose-600">{formatMoney(r.cost)}</td>
                       <td className={`px-4 py-2.5 text-end font-black ${r.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
                         {formatMoney(r.profit)}
                       </td>
+                      <td className="px-4 py-2.5 text-end font-mono font-bold text-slate-600">{r.marginPct}%</td>
                     </tr>
                   ))
                 )}
@@ -1441,7 +1637,12 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
               <tfoot className="bg-slate-100 font-black">
                 <tr>
                   <td className="px-4 py-2.5">{t('المجموع:', 'Total:')}</td>
+                  <td className="px-4 py-2.5 text-end text-slate-800">{formatMoney(breakdownTotalSales)}</td>
+                  <td className="px-4 py-2.5 text-end text-rose-700">{formatMoney(breakdownTotalCost)}</td>
                   <td className="px-4 py-2.5 text-end text-blue-700">{formatMoney(breakdownTotal)}</td>
+                  <td className="px-4 py-2.5 text-end font-mono text-blue-700">
+                    {breakdownTotalSales > 0 ? Math.round((breakdownTotal / breakdownTotalSales) * 1000) / 10 : 0}%
+                  </td>
                 </tr>
               </tfoot>
             </table>
@@ -1450,7 +1651,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
 
         {/* Explain Popup */}
         {plExplainModal && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print">
             <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-3">
               <div className="flex justify-between items-center border-b border-slate-100 pb-2">
                 <h3 className="font-black text-sm text-slate-900">{t('الإيضاح المحاسبي', 'Accounting Explanation')}</h3>
@@ -1458,11 +1659,11 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {plExplainModal === 'cogs' &&
-                  `تكلفة البضاعة المباعة (${formatMoney(pCogs)}) تُحتسب تلقائياً من سعر التكلفة لكل صنف مباع مضروباً في الكمية المباعة. قيمة المخزون الحالي بالتكلفة = ${formatMoney(metrics.stockValue)}.`}
+                  `تكلفة البضاعة المباعة الفعلية (${formatMoney(pCogs)}) تُحتسب من سعر التكلفة الحقيقي لكل صنف مباع مضروباً في الكمية للفواتير النشطة فقط (مستبعداً المرتجعات وعروض الأسعار). قيمة المخزون الحالي بالتكلفة = ${formatMoney(metrics.stockValue)}.`}
                 {plExplainModal === 'gross' &&
-                  `إجمالي الربح = إجمالي المبيعات (${formatMoney(pSales)}) - تكلفة البضاعة المباعة (${formatMoney(pCogs)}) = ${formatMoney(pGross)}.`}
+                  `مجمل الربح = صافي المبيعات قبل الضريبة والشحن (${formatMoney(pNetSales)}) − تكلفة البضاعة المباعة (${formatMoney(pCogs)}) = ${formatMoney(pGross)} (بنسبة هامش ${pGrossMarginPct}%). تم استبعاد ضريبة القيمة المضافة (${formatMoney(pSalesVat)}) لأنها مستحقة للضرائب وليست ربحاً.`}
                 {plExplainModal === 'net' &&
-                  `صافي الربح = إجمالي الربح (${formatMoney(pGross)}) + رسوم الشحن (${formatMoney(pSalesShip)}) - مجموع المصاريف (${formatMoney(pExp)}) = ${formatMoney(pNet)}.`}
+                  `صافي الربح = مجمل الربح (${formatMoney(pGross)}) + الإيرادات التشغيلية الإضافية مثل الشحن والفوائد وخصم المشتريات (${formatMoney(pOtherRevenues)}) − مجموع المصاريف والتكاليف التشغيلية (${formatMoney(pOperatingCosts)}) = ${formatMoney(pNet)}.`}
               </p>
               <button onClick={() => setPlExplainModal(null)} className="w-full py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
                 {t('حسناً', 'OK')}

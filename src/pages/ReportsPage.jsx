@@ -5,11 +5,30 @@ import { useApp } from '../context/AppContext';
 export function ReportsPage() {
   const { invoices, purchases, expenses, products, settings, formatMoney, t } = useApp();
 
-  const totalSales = invoices.reduce((s, i) => s + Number(i.total || 0), 0);
-  const totalVat = invoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
-  const netSalesBeforeTax = totalSales - totalVat;
+  const activeInvoices = invoices.filter((i) => i.status !== 'returned' && i.status !== 'quotation');
+  const totalSales = activeInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
+  const totalVat = activeInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
+  const totalShipping = activeInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
+  const netSalesBeforeTax = Math.max(0, totalSales - totalVat - totalShipping);
   const totalPurchases = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
   const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const prodCostById = {};
+  const prodCostByName = {};
+  products.forEach((p) => {
+    prodCostById[p.id] = Number(p.costPrice || 0);
+    if (p.name) prodCostByName[String(p.name).trim().toLowerCase()] = Number(p.costPrice || 0);
+  });
+  const totalCogs = Math.round(
+    activeInvoices.reduce((sum, inv) => {
+      return (
+        sum +
+        (inv.items || []).reduce((ls, it) => {
+          const uc = Number(it.costPrice ?? prodCostById[it.productId] ?? prodCostByName[String(it.name || '').trim().toLowerCase()] ?? 0);
+          return ls + uc * Number(it.qty || 1);
+        }, 0)
+      );
+    }, 0) * 100
+  ) / 100;
   const inventoryCostValue = products.reduce(
     (s, p) => s + (p.stock < 900 ? Number(p.stock) * Number(p.costPrice || 0) : 0),
     0
@@ -18,7 +37,8 @@ export function ReportsPage() {
     (s, p) => s + (p.stock < 900 ? Number(p.stock) * Number(p.salePrice || 0) : 0),
     0
   );
-  const estimatedNetProfit = netSalesBeforeTax - totalExpenses;
+  const grossProfit = Math.round((netSalesBeforeTax - totalCogs) * 100) / 100;
+  const estimatedNetProfit = Math.round((grossProfit + totalShipping - totalExpenses) * 100) / 100;
 
   const exportCsv = () => {
     const header = ['Invoice Number', 'Date', 'Customer', 'Subtotal', 'VAT', 'Total', 'Status'];
@@ -80,7 +100,15 @@ export function ReportsPage() {
             <span className="font-bold">{formatMoney(netSalesBeforeTax)}</span>
           </div>
           <div className="flex justify-between text-sm">
-            <span className="text-slate-600">{t('إجمالي المشتريات المسجلة', 'Total Purchases')}</span>
+            <span className="text-slate-600">{t('تكلفة البضاعة المباعة (COGS)', 'Cost of Goods Sold (COGS)')}</span>
+            <span className="font-bold text-rose-600">- {formatMoney(totalCogs)}</span>
+          </div>
+          <div className="flex justify-between text-sm">
+            <span className="text-slate-600 font-bold">{t('مجمل الربح', 'Gross Profit')}</span>
+            <span className="font-black text-blue-600">{formatMoney(grossProfit)}</span>
+          </div>
+          <div className="flex justify-between text-sm">
+            <span className="text-slate-600">{t('إجمالي المشتريات المسجلة (مرجعي)', 'Total Purchases (Ref)')}</span>
             <span className="font-bold text-indigo-600">{formatMoney(totalPurchases)}</span>
           </div>
           <div className="flex justify-between text-sm">
