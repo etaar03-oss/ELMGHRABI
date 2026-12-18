@@ -37,12 +37,15 @@ export function initAutoUpdateSync() {
 
   const applyUpdateNow = () => {
     if (reloadScheduled) return;
-    reloadScheduled = true;
     try {
+      const lastTs = Number(sessionStorage.getItem('elmghrabi_last_auto_reload_ts') || 0);
+      if (lastTs && Date.now() - lastTs < 45000) return;
+      sessionStorage.setItem('elmghrabi_last_auto_reload_ts', String(Date.now()));
       sessionStorage.setItem('elmghrabi_just_updated', pendingUpdateHash || '1');
     } catch {
       // ignore
     }
+    reloadScheduled = true;
     if ('caches' in window) {
       caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
     }

@@ -1687,7 +1687,10 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             <div className="text-end">
               <div className="font-black text-sm text-slate-900">
                 {(() => {
-                  const found = navItems.flatMap((g) => (g.children ? [g, ...g.children] : [g])).find((it) => it.id === activeTab);
+                  const allItems = (sidebarSections || [])
+                    .flatMap((sec) => sec.items || [])
+                    .flatMap((g) => (g.children ? [g, ...g.children] : [g]));
+                  const found = allItems.find((it) => it.id === activeTab);
                   return found?.label || t('تقرير النظام', 'System Report');
                 })()}
               </div>
