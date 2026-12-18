@@ -354,12 +354,13 @@ export function buildAccountingSnapshot({
     };
   });
 
-  // Aggregate core financial metrics (exclude returned & quotation invoices, avoid VAT/shipping profit distortion)
+  // Aggregate core financial metrics (exclude returned & quotation invoices, respect taxExempt/0% setting)
+  const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
   const activeInvoices = invoices.filter((i) => i.status !== 'returned' && i.status !== 'quotation');
   const totalSales = activeInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
   const totalSalesDiscount = activeInvoices.reduce((s, i) => s + Number(i.discount || 0), 0);
   const totalSalesShipping = activeInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
-  const totalSalesVat = activeInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
+  const totalSalesVat = isTaxExempt ? 0 : activeInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
   const totalSalesExtra = activeInvoices.reduce((s, i) => s + Number(i.serviceFee || i.extraCharges || 0), 0);
   const netSalesExTaxShip = Math.max(0, totalSales - totalSalesVat - totalSalesShipping - totalSalesExtra);
   const totalSalesCollected = activeInvoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0);

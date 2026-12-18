@@ -5,9 +5,10 @@ import { useApp } from '../context/AppContext';
 export function ReportsPage() {
   const { invoices, purchases, expenses, products, settings, formatMoney, t } = useApp();
 
+  const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
   const activeInvoices = invoices.filter((i) => i.status !== 'returned' && i.status !== 'quotation');
   const totalSales = activeInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
-  const totalVat = activeInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
+  const totalVat = isTaxExempt ? 0 : activeInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
   const totalShipping = activeInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
   const netSalesBeforeTax = Math.max(0, totalSales - totalVat - totalShipping);
   const totalPurchases = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
@@ -131,7 +132,7 @@ export function ReportsPage() {
             </h3>
             <div className="flex justify-between text-sm">
               <span className="text-slate-600">{t('نسبة الضريبة المفعّلة', 'Configured VAT Rate')}</span>
-              <span className="font-bold">{settings.vatRate}%</span>
+              <span className="font-bold">{isTaxExempt ? t('معفى ضريبة (0%)', 'Tax Exempt (0%)') : `${settings.vatRate}%`}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-slate-600">{t('ضريبة المخرجات المحصلة على الفواتير', 'Output VAT Collected')}</span>

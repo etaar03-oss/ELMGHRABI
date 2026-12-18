@@ -470,7 +470,8 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       : Number(discountVal) || 0;
   const safeDiscount = Math.min(rawDiscount, subtotal);
   const taxable = Math.max(0, subtotal - safeDiscount);
-  const vatAmount = Math.round(((taxable * Number(settings.vatRate || 0)) / 100) * 100) / 100;
+  const activeVatRate = settings?.taxExempt ? 0 : Number(settings?.vatRate || 0);
+  const vatAmount = Math.round(((taxable * activeVatRate) / 100) * 100) / 100;
   const safeShipping = Math.max(0, Number(shipping) || 0);
   const total = Math.round((taxable + vatAmount + safeShipping) * 100) / 100;
 

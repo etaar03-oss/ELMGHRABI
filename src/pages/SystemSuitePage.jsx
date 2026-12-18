@@ -114,6 +114,7 @@ export function SystemSuitePage({ mode }) {
     e.preventDefault();
     await updateSettings({
       ...form,
+      taxExempt: Number(form.vatRate || 0) === 0,
       vatRate: Number(form.vatRate || 0),
     });
   };
@@ -451,7 +452,7 @@ export function SystemSuitePage({ mode }) {
                   <td className="px-4 py-3 font-extrabold text-slate-900">{tr.name}</td>
                   <td className="px-4 py-3 text-center font-black text-blue-600">{tr.rate}%</td>
                   <td className="px-4 py-3 text-center">
-                    <button onClick={() => updateSettings({ vatRate: tr.rate })} className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${Number(settings.vatRate) === tr.rate ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                    <button onClick={() => updateSettings({ vatRate: tr.rate, taxExempt: Number(tr.rate) === 0 })} className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${Number(settings.vatRate) === tr.rate ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
                       {Number(settings.vatRate) === tr.rate ? t('مفعّل حالياً', 'Active') : t('تفعيل', 'Activate')}
                     </button>
                   </td>

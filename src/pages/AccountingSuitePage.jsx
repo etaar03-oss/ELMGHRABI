@@ -1245,18 +1245,29 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
       prodByName[String(it.name || '').trim().toLowerCase()] ||
       null;
 
-    // Exact Merchandise Revenues (ex-VAT & ex-Shipping so tax isn't mistaken as profit and shipping isn't double-counted)
+    const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
+
+    // Exact Merchandise Revenues (ex-VAT & ex-Shipping; when taxExempt is set, no VAT is calculated or deducted)
     const pSalesInclAll = Math.round(fInvoices.reduce((s, i) => s + Number(i.total || 0), 0) * 100) / 100;
     const pSalesDisc = Math.round(fInvoices.reduce((s, i) => s + Number(i.discount || 0), 0) * 100) / 100;
-    const pSalesVat = Math.round(fInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0) * 100) / 100;
+    const pSalesVat = isTaxExempt ? 0 : Math.round(fInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0) * 100) / 100;
     const pSalesShip = Math.round(fInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0) * 100) / 100;
     const pSalesExtraFees = Math.round(
       fInvoices.reduce((s, i) => s + Number(i.serviceFee || i.extraCharges || 0), 0) * 100
     ) / 100;
     const pRoundOff = Math.round(fInvoices.reduce((s, i) => s + Number(i.roundOff || 0), 0) * 100) / 100;
 
-    // Net Merchandise Sales = Total - VAT - Shipping - ExtraFees - RoundOff (already net of discounts & returns)
+    // Net Merchandise Sales = Total - (VAT if taxable) - Shipping - ExtraFees - RoundOff
     const getInvNetSales = (inv) => {
+      if (isTaxExempt) {
+        return Math.max(
+          0,
+          Number(inv.total || 0) -
+            Number(inv.shipping || 0) -
+            Number(inv.serviceFee || inv.extraCharges || 0) -
+            Number(inv.roundOff || 0)
+        );
+      }
       if (inv.subtotal != null && inv.items?.length) {
         return Math.max(0, Number(inv.subtotal || 0) - Number(inv.discount || 0));
       }
@@ -1500,7 +1511,9 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                 ['فروقات تقريب السعر:', pRoundOff, true],
                 ['إجمالي المخزون المسترد من المرتجعات (بالتكلفة):', pReturnedCogs, false],
                 ['إجمالي مرجع المشتريات (مسترد من الموردين):', pPurchaseReturns, false],
-                ['ضريبة القيمة المضافة المحصلة (مستبعدة من الربح):', pSalesVat, false],
+                isTaxExempt
+                  ? ['الوضع الضريبي (معفى ضريبة 0% — لا تُحسب بالربح والخسارة):', 0, false]
+                  : ['ضريبة القيمة المضافة المحصلة (مستبعدة من الربح):', pSalesVat, false],
               ].map(([lbl, val, isCounted], idx) => (
                 <div key={idx} className={`px-4 py-2.5 flex items-center justify-between ${isCounted ? '' : 'bg-slate-50/60'}`}>
                   <span className={`font-bold ${isCounted ? 'text-slate-700' : 'text-slate-500'}`}>{lbl}</span>
@@ -1661,7 +1674,9 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                 {plExplainModal === 'cogs' &&
                   `تكلفة البضاعة المباعة الفعلية (${formatMoney(pCogs)}) تُحتسب من سعر التكلفة الحقيقي لكل صنف مباع مضروباً في الكمية للفواتير النشطة فقط (مستبعداً المرتجعات وعروض الأسعار). قيمة المخزون الحالي بالتكلفة = ${formatMoney(metrics.stockValue)}.`}
                 {plExplainModal === 'gross' &&
-                  `مجمل الربح = صافي المبيعات قبل الضريبة والشحن (${formatMoney(pNetSales)}) − تكلفة البضاعة المباعة (${formatMoney(pCogs)}) = ${formatMoney(pGross)} (بنسبة هامش ${pGrossMarginPct}%). تم استبعاد ضريبة القيمة المضافة (${formatMoney(pSalesVat)}) لأنها مستحقة للضرائب وليست ربحاً.`}
+                  (isTaxExempt
+                    ? `مجمل الربح = صافي المبيعات (${formatMoney(pNetSales)}) − تكلفة البضاعة المباعة (${formatMoney(pCogs)}) = ${formatMoney(pGross)} (بنسبة هامش ${pGrossMarginPct}%). الحساب مضبوط على "معفى ضريبة (0%)" لذا لا تُحسب أي ضريبة في الربح والخسارة.`
+                    : `مجمل الربح = صافي المبيعات قبل الضريبة والشحن (${formatMoney(pNetSales)}) − تكلفة البضاعة المباعة (${formatMoney(pCogs)}) = ${formatMoney(pGross)} (بنسبة هامش ${pGrossMarginPct}%). تم استبعاد ضريبة القيمة المضافة (${formatMoney(pSalesVat)}) لأنها مستحقة للضرائب وليست ربحاً.`)}
                 {plExplainModal === 'net' &&
                   `صافي الربح = مجمل الربح (${formatMoney(pGross)}) + الإيرادات التشغيلية الإضافية مثل الشحن والفوائد وخصم المشتريات (${formatMoney(pOtherRevenues)}) − مجموع المصاريف والتكاليف التشغيلية (${formatMoney(pOperatingCosts)}) = ${formatMoney(pNet)}.`}
               </p>

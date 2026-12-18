@@ -292,7 +292,11 @@ export function BusinessSettingsPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    await updateSettings({ ...form, vatRate: Number(form.vatRate || 0) });
+    await updateSettings({
+      ...form,
+      taxExempt: Boolean(form.taxExempt) || Number(form.vatRate || 0) === 0,
+      vatRate: form.taxExempt ? 0 : Number(form.vatRate || 0),
+    });
   };
 
   const refreshCloudSnaps = async () => {
@@ -533,13 +537,40 @@ export function BusinessSettingsPage() {
               </div>
               <div>
                 <label className="block font-extrabold text-slate-700 mb-1">{t('نسبة الضريبة الافتراضية (%):', 'Default VAT (%):')}</label>
-                <input type="number" value={form.vatRate} onChange={(e) => setForm({ ...form, vatRate: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-blue-700" />
+                <input
+                  type="number"
+                  value={form.taxExempt ? 0 : form.vatRate}
+                  disabled={Boolean(form.taxExempt)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setForm({ ...form, vatRate: val, taxExempt: Number(val || 0) === 0 });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-blue-700 disabled:bg-slate-100"
+                />
               </div>
             </div>
-            <label className="inline-flex items-center gap-2 p-3 rounded-xl bg-blue-50/70 border border-blue-200 font-extrabold text-slate-800 cursor-pointer">
-              <input type="checkbox" checked={form.inlineTax} onChange={(e) => setForm({ ...form, inlineTax: e.target.checked })} className="rounded text-blue-600" />
-              <span>{t('تفعيل الضريبة في السطر على الشراء والبيع', 'Enable Inline Tax in Purchase & Sell')}</span>
-            </label>
+            <div className="flex flex-wrap gap-3">
+              <label className="inline-flex items-center gap-2 p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 font-extrabold text-emerald-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.taxExempt) || Number(form.vatRate || 0) === 0}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      taxExempt: e.target.checked,
+                      vatRate: e.target.checked ? 0 : Number(p.vatRate) || 14,
+                      inlineTax: e.target.checked ? false : p.inlineTax,
+                    }))
+                  }
+                  className="rounded text-emerald-600"
+                />
+                <span>{t('معفي ضريبة (عدم احتساب أي ضريبة في المبيعات أو الربح والخسارة)', 'Tax Exempt (Do not calculate VAT in sales or P&L)')}</span>
+              </label>
+              <label className="inline-flex items-center gap-2 p-3 rounded-xl bg-blue-50/70 border border-blue-200 font-extrabold text-slate-800 cursor-pointer">
+                <input type="checkbox" checked={Boolean(form.inlineTax) && !form.taxExempt} disabled={Boolean(form.taxExempt)} onChange={(e) => setForm({ ...form, inlineTax: e.target.checked })} className="rounded text-blue-600" />
+                <span>{t('تفعيل الضريبة في السطر على الشراء والبيع', 'Enable Inline Tax in Purchase & Sell')}</span>
+              </label>
+            </div>
           </div>
         )}
 
@@ -597,8 +628,8 @@ export function BusinessSettingsPage() {
               </div>
               <div>
                 <label className="block font-extrabold text-slate-700 mb-1">{t('ضريبة المبيعات الافتراضية:', 'Default Sale Tax:')}</label>
-                <select value={form.vatRate} onChange={(e) => setForm({ ...form, vatRate: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
-                  <option value={0}>بدون ضريبة (0%)</option>
+                <select value={form.taxExempt ? 0 : Number(form.vatRate || 0)} onChange={(e) => { const r = Number(e.target.value); setForm({ ...form, vatRate: r, taxExempt: r === 0, inlineTax: r === 0 ? false : form.inlineTax }); }} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                  <option value={0}>معفي ضريبة / بدون ضريبة (0%)</option>
                   <option value={14}>ضريبة القيمة المضافة مصر (14%)</option>
                   <option value={15}>ضريبة القيمة المضافة السعودية (15%)</option>
                 </select>

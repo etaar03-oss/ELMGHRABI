@@ -135,7 +135,7 @@ export function CreateInvoicePage({ onSelectTab }) {
   // --- Discount, Order Tax, Notes ---
   const [discountType, setDiscountType] = useState('percentage');
   const [discountVal, setDiscountVal] = useState(0);
-  const [orderTaxRate, setOrderTaxRate] = useState(Number(settings?.vatRate || 0));
+  const [orderTaxRate, setOrderTaxRate] = useState(settings?.taxExempt ? 0 : Number(settings?.vatRate || 0));
   const [sellNote, setSellNote] = useState('');
   const [staffNote, setStaffNote] = useState('');
 
