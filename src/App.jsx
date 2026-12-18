@@ -264,6 +264,7 @@ const PAGE_TITLES = {
   'addon-gym': ['إدارة الجيم والاشتراكات', 'Gym & Memberships'],
   'service-staff-report': ['تقرير موظفي الخدمة والأجنحة', 'Service Staff Report'],
   superadmin: ['لوحة المدير العام', 'Super Admin'],
+  'subscriber-activity': ['نشاط المشتركين وساعات الدخول والخروج', 'Subscribers Activity & Hours'],
   // Add-on modules
   'addon-ecommerce': ['متجر كلاود الإلكتروني', 'Cloud E-Commerce'],
   'addon-multi-currency': ['العملات المتعددة', 'Multi-Currency'],
@@ -364,7 +365,7 @@ function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSu
 }
 
 function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePromo = false }) {
-  const { user, authLoading, settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission, accountLockState, logout, lang, t } = useApp();
+  const { user, authLoading, settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission, accountLockState, trackSubscriberPageVisit, logout, lang, t } = useApp();
   const planAccess = getPlanAccessContext({ settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission });
   const [publicPage, setPublicPage] = useState(initialPublicPage);
   const [showingPromo, setShowingPromo] = useState(forcePromo);
@@ -401,6 +402,9 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
     document.title = showingPromo ? pageLabel : `${pageLabel} - ${brandLabel}`;
     if (!authLoading) {
       syncBrowserPageUrl(key, PAGE_TITLES);
+      if (user) {
+        trackSubscriberPageVisit?.(entry?.[0] || key);
+      }
     }
   }, [user, authLoading, publicPage, activeTab, lang, showingPromo]);
 
@@ -625,6 +629,8 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
         return <MarketplacePage onSelectTab={guardedSelectTab} />;
       case 'superadmin':
         return isSuperAdmin ? <SuperAdminPage /> : <HomePortalPage onSelectTab={guardedSelectTab} />;
+      case 'subscriber-activity':
+        return isSuperAdmin ? <SuperAdminPage initialTab="activity" /> : <HomePortalPage onSelectTab={guardedSelectTab} />;
       default:
         return <HomePortalPage onSelectTab={guardedSelectTab} />;
     }

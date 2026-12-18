@@ -30,18 +30,27 @@ import {
   Phone,
   Calendar,
   Globe,
+  Activity,
+  LogIn,
+  LogOut,
+  Monitor,
+  Users,
+  Printer,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ExcelToolbar } from '../components/ExcelToolbar';
 import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
 import { buildCleanPromoUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
 import { DEFAULT_QUICK_LINKS, sanitizeQuickLinks } from '../components/QuickLinksStrip';
 
-export function SuperAdminPage() {
+export function SuperAdminPage({ initialTab = null }) {
   const {
     allTenants,
     subscriptionRequests,
+    platformEvents,
+    subscriberSessions,
     plans,
     globalAnnouncement,
     tutorialVideos,
@@ -92,6 +101,15 @@ export function SuperAdminPage() {
     window.addEventListener('elmghrabi-admin-tab', onSwitchAdminTab);
     return () => window.removeEventListener('elmghrabi-admin-tab', onSwitchAdminTab);
   }, []);
+  useEffect(() => {
+    if (initialTab) setActiveSubTab(initialTab);
+  }, [initialTab]);
+  const [actView, setActView] = useState('summary'); // 'summary' | 'sessions' | 'events'
+  const [actSearch, setActSearch] = useState('');
+  const [actStatusFilter, setActStatusFilter] = useState('all'); // 'all' | 'online' | 'offline'
+  const [actTenantFilter, setActTenantFilter] = useState('all');
+  const [actDateFrom, setActDateFrom] = useState('');
+  const [actDateTo, setActDateTo] = useState('');
   const [search, setSearch] = useState('');
   const [editingPlans, setEditingPlans] = useState(() => plans.map((p) => ({ ...p, featuresAr: [...(p.featuresAr || [])] })));
   const [newFeatureInputs, setNewFeatureInputs] = useState({});
@@ -613,6 +631,7 @@ export function SuperAdminPage() {
           { id: 'plans', icon: Sliders, label: t('التحكم في الباقات والأسعار', 'Plans & Pricing') },
           { id: 'trial-settings', icon: Clock, label: t('إعدادات الفترة التجريبية', 'Trial Settings') },
           { id: 'quick-links', icon: ExternalLink, label: t('الروابط السريعة', 'Quick Links') },
+          { id: 'activity', icon: Activity, label: t('نشاط المشتركين وساعات الدخول والخروج', 'Subscribers Activity & Hours') },
           { id: 'backups', icon: Database, label: t('النسخ الاحتياطي والاسترجاع لأي حساب', 'Account Backup & Restore') },
           { id: 'tutorials', icon: PlayCircle, label: t('فيديوهات الشرح (كيف أبدأ؟)', 'Tutorial Videos') },
           { id: 'broadcast', icon: Megaphone, label: t('إشعار عام للمنصة', 'Global Announcement') },
@@ -1894,6 +1913,355 @@ export function SuperAdminPage() {
           </div>
         </div>
       )}
+
+      {/* TAB: Subscribers Activity & Login/Logout Hours */}
+      {activeSubTab === 'activity' && (() => {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const nowMs = Date.now();
+        const isLiveOnline = (s) => {
+          if (!s || s.status !== 'online' || s.logoutAt) return false;
+          const seenMs = new Date(s.lastSeenAt || s.loginAt || 0).getTime();
+          return nowMs - seenMs < 4 * 60 * 1000;
+        };
+        const formatDurationAr = (mins) => {
+          const m = Math.max(0, Math.round(Number(mins || 0)));
+          const hrs = Math.floor(m / 60);
+          const rem = m % 60;
+          if (hrs === 0) return `${rem} د`;
+          return `${hrs} س و ${rem} د`;
+        };
+        const formatStampAr = (iso) => {
+          if (!iso) return '—';
+          const d = new Date(iso);
+          if (isNaN(d.getTime())) return String(iso).slice(0, 16);
+          return `${d.toISOString().slice(0, 10)} • ${d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+        };
+
+        const nonAdminSessions = (subscriberSessions || []).filter((s) => !s.isSuperAdminSession);
+        const filteredSessions = nonAdminSessions.filter((s) => {
+          const onlineNow = isLiveOnline(s);
+          if (actStatusFilter === 'online' && !onlineNow) return false;
+          if (actStatusFilter === 'offline' && onlineNow) return false;
+          if (actTenantFilter !== 'all' && s.tenantId !== actTenantFilter) return false;
+          if (actDateFrom && (s.date || '') < actDateFrom) return false;
+          if (actDateTo && (s.date || '') > actDateTo) return false;
+          const q = actSearch.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            String(s.businessName || '').toLowerCase().includes(q) ||
+            String(s.userName || '').toLowerCase().includes(q) ||
+            String(s.email || '').toLowerCase().includes(q) ||
+            String(s.phone || '').toLowerCase().includes(q)
+          );
+        });
+
+        // Build per-subscriber aggregate summary across all sessions + registered tenants
+        const summaryMap = new Map();
+        (allTenants || []).forEach((ten) => {
+          if (isSuperAdminTenant(ten)) return;
+          summaryMap.set(ten.id, {
+            tenantId: ten.id,
+            businessName: ten.businessName || 'منشأة مسجلة',
+            ownerName: ten.ownerName || '',
+            email: ten.email || '',
+            phone: ten.phone || '',
+            planName: ten.subscription?.planName || 'تجريبي',
+            sessionsCount: 0,
+            totalMinutes: 0,
+            lastLoginAt: ten.lastLoginAt || '',
+            lastLogoutAt: ten.lastLogoutAt || '',
+            lastSeenAt: ten.lastSeenAt || '',
+            lastPage: '—',
+            deviceLabel: '—',
+            isOnline: Boolean(ten.isOnline && ten.lastSeenAt && nowMs - new Date(ten.lastSeenAt).getTime() < 4 * 60 * 1000),
+          });
+        });
+
+        nonAdminSessions.forEach((s) => {
+          const k = s.tenantId || s.userUid;
+          const prev = summaryMap.get(k) || {
+            tenantId: k,
+            businessName: s.businessName || 'مشترك',
+            ownerName: s.userName || '',
+            email: s.email || '',
+            phone: s.phone || '',
+            planName: s.planName || 'تجريبي',
+            sessionsCount: 0,
+            totalMinutes: 0,
+            lastLoginAt: '',
+            lastLogoutAt: '',
+            lastSeenAt: '',
+            lastPage: '—',
+            deviceLabel: '—',
+            isOnline: false,
+          };
+          prev.sessionsCount += 1;
+          prev.totalMinutes += Number(s.durationMinutes || 0);
+          if (!prev.phone && s.phone) prev.phone = s.phone;
+          if (String(s.loginAt || '') >= String(prev.lastLoginAt || '')) {
+            prev.lastLoginAt = s.loginAt || prev.lastLoginAt;
+            prev.lastLogoutAt = s.logoutAt || prev.lastLogoutAt;
+            prev.lastSeenAt = s.lastSeenAt || prev.lastSeenAt;
+            prev.lastPage = s.lastPage || prev.lastPage;
+            prev.deviceLabel = s.deviceLabel || prev.deviceLabel;
+          }
+          if (isLiveOnline(s)) prev.isOnline = true;
+          summaryMap.set(k, prev);
+        });
+
+        const summaryRows = Array.from(summaryMap.values())
+          .filter((row) => {
+            if (actStatusFilter === 'online' && !row.isOnline) return false;
+            if (actStatusFilter === 'offline' && row.isOnline) return false;
+            if (actTenantFilter !== 'all' && row.tenantId !== actTenantFilter) return false;
+            const q = actSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              String(row.businessName || '').toLowerCase().includes(q) ||
+              String(row.ownerName || '').toLowerCase().includes(q) ||
+              String(row.email || '').toLowerCase().includes(q) ||
+              String(row.phone || '').toLowerCase().includes(q)
+            );
+          })
+          .sort((a, b) => Number(b.isOnline) - Number(a.isOnline) || String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || '')));
+
+        const onlineNowCount = summaryRows.filter((r) => r.isOnline).length;
+        const todayLoginsCount = nonAdminSessions.filter((s) => s.date === todayIso).length;
+        const grandTotalMinutes = nonAdminSessions.reduce((sum, s) => sum + Number(s.durationMinutes || 0), 0);
+
+        return (
+          <div className="space-y-4">
+            {/* Live Activity KPIs */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-white rounded-2xl p-4 border border-emerald-200/80 shadow-xs">
+                <div className="text-xs font-bold text-slate-500">{t('متصلون الآن (Online)', 'Online Now')}</div>
+                <div className="text-2xl font-black text-emerald-600 mt-1 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                  {onlineNowCount}
+                </div>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+                <div className="text-xs font-bold text-slate-500">{t('عمليات الدخول اليوم', 'Logins Today')}</div>
+                <div className="text-2xl font-black text-blue-700 mt-1">{todayLoginsCount}</div>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+                <div className="text-xs font-bold text-slate-500">{t('إجمالي ساعات الاستخدام المسجلة', 'Total Active Hours')}</div>
+                <div className="text-xl font-black text-indigo-700 mt-1 font-mono">{formatDurationAr(grandTotalMinutes)}</div>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+                <div className="text-xs font-bold text-slate-500">{t('أحداث النشاط المباشرة', 'Platform Events')}</div>
+                <div className="text-2xl font-black text-slate-900 mt-1">{(platformEvents || []).length}</div>
+              </div>
+            </div>
+
+            {/* Filters & View Switch */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3 no-print">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'summary', label: t('ملخص ساعات المشتركين', 'Subscribers Hours Summary'), icon: Users },
+                    { id: 'sessions', label: t('سجل جلسات الدخول والخروج', 'Login & Logout Log'), icon: Clock },
+                    { id: 'events', label: t('سجل الأحداث والنشاط المباشر', 'Live Events Feed'), icon: Activity },
+                  ].map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setActView(v.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                        actView === v.id ? 'gradient-brand-rtl text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      <v.icon className="w-3.5 h-3.5" />
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <ExcelToolbar
+                    compact
+                    filename={`ELMGHRABI-Subscribers-Activity-${todayIso}.xlsx`}
+                    headers={
+                      actView === 'sessions'
+                        ? ['التاريخ', 'المنشأة', 'المستخدم', 'الموبايل', 'وقت الدخول', 'وقت الخروج', 'المدة (دقيقة)', 'آخر صفحة', 'الجهاز']
+                        : ['المنشأة', 'المالك', 'الموبايل', 'عدد الجلسات', 'إجمالي الساعات', 'آخر دخول', 'آخر خروج', 'الحالة']
+                    }
+                    rows={
+                      actView === 'sessions'
+                        ? filteredSessions.map((s) => [s.date, s.businessName, s.userName, s.phone || '', formatStampAr(s.loginAt), s.logoutAt ? formatStampAr(s.logoutAt) : 'نشطة', s.durationMinutes || 1, s.lastPage || '', s.deviceLabel || ''])
+                        : summaryRows.map((r) => [r.businessName, r.ownerName, r.phone || '', r.sessionsCount, formatDurationAr(r.totalMinutes), formatStampAr(r.lastLoginAt), formatStampAr(r.lastLogoutAt), r.isOnline ? 'متصل الآن' : 'غير متصل'])
+                    }
+                  />
+                  <button type="button" onClick={() => window.print()} className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer">
+                    <Printer className="w-3.5 h-3.5" /> {t('طباعة', 'Print')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-5 gap-2.5 text-xs">
+                <div className="relative sm:col-span-2">
+                  <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    value={actSearch}
+                    onChange={(e) => setActSearch(e.target.value)}
+                    placeholder={t('بحث باسم المنشأة، المستخدم، البريد أو الموبايل...', 'Search business, user, email, phone...')}
+                    className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 outline-none focus:border-blue-500"
+                  />
+                </div>
+                <select value={actStatusFilter} onChange={(e) => setActStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                  <option value="all">{t('الحالة: الكل', 'Status: All')}</option>
+                  <option value="online">{t('متصلون الآن (Online)', 'Online Now')}</option>
+                  <option value="offline">{t('مسجل خروج / غير متصل', 'Offline')}</option>
+                </select>
+                <input type="date" value={actDateFrom} onChange={(e) => setActDateFrom(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200" title={t('من تاريخ', 'From Date')} />
+                <input type="date" value={actDateTo} onChange={(e) => setActDateTo(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200" title={t('إلى تاريخ', 'To Date')} />
+              </div>
+            </div>
+
+            {/* VIEW 1: SUBSCRIBERS SUMMARY TABLE */}
+            {actView === 'summary' && (
+              <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-extrabold border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3 text-start">{t('المشترك والمنشأة', 'Subscriber')}</th>
+                      <th className="px-3 py-3 text-center">{t('الحالة الآن', 'Live Status')}</th>
+                      <th className="px-3 py-3 text-center">{t('آخر وقت دخول', 'Last Login')}</th>
+                      <th className="px-3 py-3 text-center">{t('آخر وقت خروج', 'Last Logout')}</th>
+                      <th className="px-3 py-3 text-center">{t('مرات الدخول', 'Logins')}</th>
+                      <th className="px-3 py-3 text-center">{t('إجمالي الساعات', 'Total Hours')}</th>
+                      <th className="px-3 py-3 text-start">{t('آخر صفحة والجهاز', 'Last Page & Device')}</th>
+                      <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {summaryRows.length === 0 ? (
+                      <tr><td colSpan={8} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد بيانات نشاط مطابقة للبحث', 'No subscriber activity matching filters')}</td></tr>
+                    ) : (
+                      summaryRows.map((row) => (
+                        <tr key={row.tenantId} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-3">
+                            <div className="font-black text-slate-900">{row.businessName}</div>
+                            <div className="text-[11px] text-slate-500">{row.ownerName} • {row.email}</div>
+                            {row.phone && <div className="text-[11px] font-mono font-bold text-emerald-700" dir="ltr">{row.phone}</div>}
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            {row.isOnline ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> متصل الآن
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-bold">
+                                غير متصل
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-center font-mono font-bold text-blue-700">{formatStampAr(row.lastLoginAt)}</td>
+                          <td className="px-3 py-3 text-center font-mono font-bold text-slate-600">
+                            {row.isOnline ? <span className="text-emerald-600 font-extrabold">جلسة مفتوحة</span> : formatStampAr(row.lastLogoutAt || row.lastSeenAt)}
+                          </td>
+                          <td className="px-3 py-3 text-center font-mono font-black">{row.sessionsCount}</td>
+                          <td className="px-3 py-3 text-center font-mono font-black text-indigo-700">{formatDurationAr(row.totalMinutes)}</td>
+                          <td className="px-3 py-3">
+                            <div className="font-bold text-slate-800">{row.lastPage}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">{row.deviceLabel}</div>
+                          </td>
+                          <td className="px-3 py-3 text-center no-print">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActTenantFilter(row.tenantId);
+                                setActView('sessions');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-extrabold cursor-pointer"
+                            >
+                              {t('الجلسات', 'Sessions')}
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* VIEW 2: DETAILED LOGIN / LOGOUT SESSIONS TABLE */}
+            {actView === 'sessions' && (
+              <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-xs">
+                {actTenantFilter !== 'all' && (
+                  <div className="px-4 py-2 bg-blue-50 border-b border-blue-100 flex items-center justify-between text-xs font-bold text-blue-800">
+                    <span>{t('عرض جلسات مشترك محدد', 'Filtered by subscriber')}</span>
+                    <button type="button" onClick={() => setActTenantFilter('all')} className="underline cursor-pointer">{t('عرض كل المشتركين', 'Show all')}</button>
+                  </div>
+                )}
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-extrabold border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-3 text-start">{t('المنشأة والمستخدم', 'Business & User')}</th>
+                      <th className="px-3 py-3 text-center">{t('الحالة', 'Status')}</th>
+                      <th className="px-3 py-3 text-center">{t('وقت الدخول', 'Login Time')}</th>
+                      <th className="px-3 py-3 text-center">{t('وقت الخروج', 'Logout Time')}</th>
+                      <th className="px-3 py-3 text-center">{t('مدة الجلسة', 'Duration')}</th>
+                      <th className="px-3 py-3 text-start">{t('آخر صفحة مفتوحة', 'Last Page')}</th>
+                      <th className="px-3 py-3 text-start">{t('الجهاز والمتصفح', 'Device')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredSessions.length === 0 ? (
+                      <tr><td colSpan={7} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد جلسات دخول مسجلة حتى الآن', 'No login sessions recorded yet')}</td></tr>
+                    ) : (
+                      filteredSessions.map((s) => {
+                        const online = isLiveOnline(s);
+                        return (
+                          <tr key={s.id} className="hover:bg-slate-50/70">
+                            <td className="px-3 py-3">
+                              <div className="font-black text-slate-900">{s.businessName}</div>
+                              <div className="text-[11px] text-slate-500">{s.userName} ({s.roleName}) {s.phone ? `• ${s.phone}` : ''}</div>
+                            </td>
+                            <td className="px-3 py-3 text-center">
+                              {online ? (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-extrabold">متصل الآن</span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold">{s.logoutAt ? 'سجّل خروج' : 'انتهت الجلسة'}</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 text-center font-mono font-bold text-emerald-700"><LogIn className="w-3 h-3 inline me-1" />{formatStampAr(s.loginAt)}</td>
+                            <td className="px-3 py-3 text-center font-mono font-bold text-rose-700">
+                              {online ? '—' : <><LogOut className="w-3 h-3 inline me-1" />{formatStampAr(s.logoutAt || s.lastSeenAt)}</>}
+                            </td>
+                            <td className="px-3 py-3 text-center font-mono font-black text-indigo-700">{formatDurationAr(s.durationMinutes || 1)}</td>
+                            <td className="px-3 py-3 font-bold text-slate-800">{s.lastPage || 'الرئيسية'}</td>
+                            <td className="px-3 py-3 text-[11px] font-mono text-slate-500"><Monitor className="w-3 h-3 inline me-1" />{s.deviceLabel || 'Web'}</td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* VIEW 3: LIVE PLATFORM EVENTS FEED */}
+            {actView === 'events' && (
+              <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 shadow-xs">
+                {(platformEvents || []).length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-400 font-bold">{t('لا توجد أحداث نشاط مسجلة بعد', 'No events yet')}</div>
+                ) : (
+                  (platformEvents || []).map((ev) => (
+                    <div key={ev.id} className="p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-slate-50">
+                      <div className="space-y-0.5">
+                        <div className="font-black text-slate-900">{ev.title}</div>
+                        <div className="text-[11px] text-slate-500">{ev.detail} {ev.phone ? `• 📱 ${ev.phone}` : ''}</div>
+                      </div>
+                      <span className="font-mono text-[11px] font-bold text-slate-400">{formatStampAr(ev.createdAt)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* TAB: Full Account Backup Export & Import for ANY Tenant */}
       {activeSubTab === 'backups' && (() => {

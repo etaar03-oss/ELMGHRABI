@@ -193,6 +193,11 @@ const normalizeLoadedPlans = (rawPlans) => {
   const [platformEvents, setPlatformEvents] = useState(() =>
     loadLocal('platformEvents', [])
   );
+  const [subscriberSessions, setSubscriberSessions] = useState(() =>
+    loadLocal('subscriberSessions', [])
+  );
+  const activeSessionRef = useRef(null);
+  const currentPageRef = useRef('الرئيسية');
   const trialLabels = useMemo(() => buildTrialLabels(trialSettings), [trialSettings]);
 
   const isSuperAdmin = Boolean(
@@ -594,6 +599,17 @@ const normalizeLoadedPlans = (rawPlans) => {
           () => {}
         )
       );
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'subscriberSessions'),
+          (snap) => {
+            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            list.sort((a, b) => String(b.loginAt || '').localeCompare(String(a.loginAt || '')));
+            setSubscriberSessions(list.slice(0, 300));
+          },
+          () => {}
+        )
+      );
     } else {
       unsubs.push(
         onSnapshot(
@@ -633,6 +649,7 @@ const normalizeLoadedPlans = (rawPlans) => {
       saveLocal('trialSettings', trialSettings);
       saveLocal('quickLinksConfig', quickLinksConfig);
       saveLocal('platformEvents', platformEvents);
+      saveLocal('subscriberSessions', subscriberSessions);
     }
   }, [
     authMode,
@@ -655,7 +672,217 @@ const normalizeLoadedPlans = (rawPlans) => {
     trialSettings,
     quickLinksConfig,
     platformEvents,
+    subscriberSessions,
   ]);
+
+  const detectDeviceSummary = () => {
+    try {
+      const ua = navigator.userAgent || '';
+      const isMobile = /Mobi|Android|iPhone|iPad/i.test(ua);
+      const os = /Windows/i.test(ua)
+        ? 'Windows'
+        : /Mac OS/i.test(ua)
+        ? 'MacOS'
+        : /Android/i.test(ua)
+        ? 'Android'
+        : /iPhone|iPad/i.test(ua)
+        ? 'iOS'
+        : /Linux/i.test(ua)
+        ? 'Linux'
+        : 'Web';
+      const browser = /Edg/i.test(ua)
+        ? 'Edge'
+        : /Chrome/i.test(ua)
+        ? 'Chrome'
+        : /Firefox/i.test(ua)
+        ? 'Firefox'
+        : /Safari/i.test(ua)
+        ? 'Safari'
+        : 'Browser';
+      return `${isMobile ? 'Mobile' : 'Desktop'} • ${browser} / ${os}`;
+    } catch {
+      return 'Web Browser';
+    }
+  };
+
+  // Real-time Subscriber Login / Activity Heartbeat / Logout Session Tracker
+  useEffect(() => {
+    if (authMode === 'none' || !user?.uid || !activeBusinessId) return undefined;
+    const storageKey = `elmghrabi_session_id_${user.uid}`;
+    let sid = '';
+    try {
+      sid = sessionStorage.getItem(storageKey) || '';
+    } catch {
+      sid = '';
+    }
+    const isFreshSession = !sid;
+    if (!sid) {
+      sid = `sess-${user.uid.slice(0, 12)}-${Date.now()}`;
+      try {
+        sessionStorage.setItem(storageKey, sid);
+      } catch {
+        // ignore
+      }
+    }
+
+    const startKey = `elmghrabi_session_start_${user.uid}`;
+    let startIso = '';
+    try {
+      startIso = sessionStorage.getItem(startKey) || '';
+    } catch {
+      startIso = '';
+    }
+    if (!startIso) {
+      startIso = new Date().toISOString();
+      try {
+        sessionStorage.setItem(startKey, startIso);
+      } catch {
+        // ignore
+      }
+    }
+
+    const deviceLabel = detectDeviceSummary();
+    const startMs = new Date(startIso).getTime() || Date.now();
+    const calcMins = () => Math.max(1, Math.round((Date.now() - startMs) / 60000));
+
+    const buildSessionPayload = (extra = {}) => ({
+      id: sid,
+      tenantId: activeBusinessId,
+      userUid: user.uid,
+      userName: user.displayName || user.username || user.email || 'مشترك',
+      roleName: user.roleName || (isSuperAdmin ? 'مدير المنصة' : 'مدير المنشأة'),
+      businessName: settings.businessName || 'منشأة جديدة',
+      email: user.email || settings.email || '',
+      phone: settings.phone || '',
+      planName: settings.subscription?.planName || 'فترة تجريبية',
+      planStatus: settings.subscription?.status || 'trial',
+      isSuperAdminSession: Boolean(isSuperAdmin),
+      date: startIso.slice(0, 10),
+      loginAt: startIso,
+      lastSeenAt: new Date().toISOString(),
+      logoutAt: '',
+      durationMinutes: calcMins(),
+      status: 'online',
+      lastPage: currentPageRef.current || 'الرئيسية',
+      deviceLabel,
+      ...extra,
+    });
+
+    activeSessionRef.current = { sid, storageKey, startKey, startMs, tenantId: activeBusinessId };
+
+    const syncSessionDoc = async (payload) => {
+      setSubscriberSessions((prev) => {
+        const exists = prev.some((x) => x.id === payload.id);
+        return exists ? prev.map((x) => (x.id === payload.id ? { ...x, ...payload } : x)) : [payload, ...prev].slice(0, 300);
+      });
+      if (authMode === 'firebase' && db) {
+        try {
+          await setDoc(doc(db, 'subscriberSessions', payload.id), JSON.parse(JSON.stringify(payload)), { merge: true });
+          await setDoc(
+            doc(db, 'businesses', activeBusinessId),
+            {
+              lastLoginAt: payload.loginAt,
+              lastSeenAt: payload.lastSeenAt,
+              isOnline: payload.status === 'online',
+            },
+            { merge: true }
+          );
+        } catch {
+          // ignore permission errors on non-owned docs
+        }
+      }
+    };
+
+    const initialPayload = buildSessionPayload();
+    syncSessionDoc(initialPayload);
+
+    if (isFreshSession && !isSuperAdmin) {
+      const evPayload = {
+        id: `pev-login-${Date.now()}`,
+        type: 'subscriber_login',
+        title: `تسجيل دخول مشترك: ${settings.businessName || user.displayName || user.email}`,
+        detail: `${user.displayName || ''} • ${deviceLabel}`,
+        businessName: settings.businessName || '',
+        phone: settings.phone || '',
+        email: user.email || '',
+        tenantId: activeBusinessId,
+        targetTab: 'activity',
+        createdAt: new Date().toISOString(),
+      };
+      setPlatformEvents((prev) => [evPayload, ...prev].slice(0, 80));
+      if (authMode === 'firebase' && db) {
+        setDoc(doc(db, 'platformEvents', evPayload.id), evPayload).catch(() => {});
+      }
+    }
+
+    const heartbeatId = setInterval(() => {
+      syncSessionDoc({
+        id: sid,
+        businessName: settings.businessName || 'منشأة جديدة',
+        phone: settings.phone || '',
+        planName: settings.subscription?.planName || 'فترة تجريبية',
+        lastSeenAt: new Date().toISOString(),
+        durationMinutes: calcMins(),
+        lastPage: currentPageRef.current || 'الرئيسية',
+        status: 'online',
+      });
+    }, 60000);
+
+    const onBeforeUnload = () => {
+      if (authMode === 'firebase' && db) {
+        setDoc(
+          doc(db, 'subscriberSessions', sid),
+          { lastSeenAt: new Date().toISOString(), durationMinutes: calcMins() },
+          { merge: true }
+        ).catch(() => {});
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+
+    return () => {
+      clearInterval(heartbeatId);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [authMode, user?.uid, activeBusinessId, isSuperAdmin]);
+
+  // Keep live business name, phone, and plan updated on the current open session once Firestore business doc loads
+  useEffect(() => {
+    const sess = activeSessionRef.current;
+    if (!sess?.sid || authMode === 'none' || !user?.uid) return;
+    const patch = {
+      id: sess.sid,
+      businessName: settings.businessName || 'منشأة جديدة',
+      phone: settings.phone || '',
+      planName: settings.subscription?.planName || 'فترة تجريبية',
+      planStatus: settings.subscription?.status || 'trial',
+    };
+    setSubscriberSessions((prev) => prev.map((x) => (x.id === sess.sid ? { ...x, ...patch } : x)));
+    if (authMode === 'firebase' && db) {
+      setDoc(doc(db, 'subscriberSessions', sess.sid), patch, { merge: true }).catch(() => {});
+    }
+  }, [settings.businessName, settings.phone, settings.subscription?.planName, settings.subscription?.status, authMode, user?.uid]);
+
+  const trackSubscriberPageVisit = useCallback(
+    (pageTitle) => {
+      if (!pageTitle) return;
+      currentPageRef.current = pageTitle;
+      const sess = activeSessionRef.current;
+      if (!sess?.sid || authMode === 'none') return;
+      const nowIso = new Date().toISOString();
+      const mins = Math.max(1, Math.round((Date.now() - (sess.startMs || Date.now())) / 60000));
+      setSubscriberSessions((prev) =>
+        prev.map((x) => (x.id === sess.sid ? { ...x, lastPage: pageTitle, lastSeenAt: nowIso, durationMinutes: mins } : x))
+      );
+      if (authMode === 'firebase' && db) {
+        setDoc(
+          doc(db, 'subscriberSessions', sess.sid),
+          { lastPage: pageTitle, lastSeenAt: nowIso, durationMinutes: mins },
+          { merge: true }
+        ).catch(() => {});
+      }
+    },
+    [authMode]
+  );
 
   const logPlatformEvent = useCallback(async (ev = {}) => {
     const entry = {
@@ -1111,6 +1338,44 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const logout = async () => {
+    const sess = activeSessionRef.current;
+    if (sess?.sid) {
+      const nowIso = new Date().toISOString();
+      const mins = Math.max(1, Math.round((Date.now() - (sess.startMs || Date.now())) / 60000));
+      const closePatch = {
+        id: sess.sid,
+        logoutAt: nowIso,
+        lastSeenAt: nowIso,
+        durationMinutes: mins,
+        status: 'offline',
+      };
+      setSubscriberSessions((prev) => prev.map((x) => (x.id === sess.sid ? { ...x, ...closePatch } : x)));
+      try {
+        sessionStorage.removeItem(sess.storageKey);
+        sessionStorage.removeItem(sess.startKey);
+      } catch {
+        // ignore
+      }
+      if (authMode === 'firebase' && db) {
+        await setDoc(doc(db, 'subscriberSessions', sess.sid), closePatch, { merge: true }).catch(() => {});
+        if (sess.tenantId) {
+          await setDoc(
+            doc(db, 'businesses', sess.tenantId),
+            { lastLogoutAt: nowIso, isOnline: false },
+            { merge: true }
+          ).catch(() => {});
+        }
+        if (!isSuperAdmin) {
+          await logPlatformEvent({
+            type: 'subscriber_logout',
+            title: `تسجيل خروج مشترك: ${settings.businessName || user?.displayName || ''}`,
+            detail: `مدة الجلسة: ${mins} دقيقة`,
+            targetTab: 'activity',
+          }).catch(() => {});
+        }
+      }
+      activeSessionRef.current = null;
+    }
     localStorage.removeItem(LOCAL_PREFIX + 'demo_session');
     if (authMode === 'firebase' && auth) {
       await signOut(auth);
@@ -3590,6 +3855,8 @@ const normalizeLoadedPlans = (rawPlans) => {
         adminSaveQuickLinks,
         platformEvents,
         logPlatformEvent,
+        subscriberSessions,
+        trackSubscriberPageVisit,
         exportAccountBackup,
         importAccountBackup,
         saveCloudBackupSnapshot,

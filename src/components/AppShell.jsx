@@ -586,6 +586,11 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                   label: t('لوحة المدير العام', 'Super Admin Panel'),
                   badge: pendingReqCount > 0 ? pendingReqCount : null,
                 },
+                {
+                  id: 'subscriber-activity',
+                  icon: Activity,
+                  label: t('نشاط المشتركين وساعات الدخول', 'Subscribers Activity & Hours'),
+                },
               ],
             },
           ]

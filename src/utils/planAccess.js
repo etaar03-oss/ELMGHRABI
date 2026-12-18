@@ -178,7 +178,7 @@ export function resolveTabAccessRule(tabId) {
       labelEn: mod?.id || modId,
     };
   }
-  if (tabId === 'superadmin') {
+  if (tabId === 'superadmin' || tabId === 'subscriber-activity') {
     return { superAdminOnly: true, labelAr: 'لوحة المدير العام', labelEn: 'Super Admin' };
   }
   return TAB_ACCESS_RULES[tabId] || { alwaysAllowed: true, labelAr: tabId, labelEn: tabId };
