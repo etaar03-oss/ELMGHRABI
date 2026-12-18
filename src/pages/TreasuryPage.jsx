@@ -696,21 +696,65 @@ export function TreasuryPage({ initialView = 'vault' }) {
   return (
     <div className="space-y-4 pb-8">
       {/* Top Header & Navigation */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="w-11 h-11 rounded-2xl gradient-brand-rtl text-white flex items-center justify-center shadow-sm">
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs print:border-0 print:border-b print:border-slate-300 print:rounded-none print:p-0 print:pb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 flex-1 min-w-[240px]">
+          <span className="w-11 h-11 rounded-2xl gradient-brand-rtl text-white flex items-center justify-center shadow-sm no-print shrink-0">
             <Landmark className="w-5 h-5" />
           </span>
-          <div>
+          <div className="flex-1 min-w-0">
+            <div className="hidden print:flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1">
+              <span>{settings?.businessName || 'المغــــــربي كلاود'}</span>
+              <span>
+                {t('القائم بالطباعة:', 'Printed by:')}{' '}
+                {user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير'}
+              </span>
+            </div>
             <h1 className="text-lg sm:text-xl font-black text-slate-900">
               {t('إدارة الخزينة وتوريدات وتصفية الموظفين', 'Treasury Vault, Remittances & Staff Settlement')}
+              <span className="hidden print:inline text-sm font-extrabold text-slate-600 ms-2">
+                — {view === 'staff-report' ? t('تقرير المستحقات والتصفية للموظفين', 'Staff Settlement Report') : t('سجل الخزينة وحركة التوريدات', 'Vault Remittances Ledger')}
+              </span>
             </h1>
-            <p className="text-[11px] text-slate-500 font-bold">
+            <p className="text-[11px] text-slate-500 font-bold no-print">
               {t(
                 'ربط حركة التوريدات بالخزينة، متابعة المبالغ المستحق توريدها من كل موظف حسب الفرع، وتصفية عهدة كل موظف',
                 'Linked vault ledger, per-staff remittance dues by branch, and instant employee settlement'
               )}
             </p>
+
+            {/* Print-Only Summary of Active Selections & Date / Date Range */}
+            <div className="hidden print:flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 pt-2 border-t border-dashed border-slate-300 text-[11px] font-bold text-slate-800">
+              <span>
+                {dateFrom || dateTo
+                  ? `${t('الفترة: من تاريخ', 'Period: From')} ${dateFrom || '—'} ${t('إلى تاريخ', 'To')} ${dateTo || todayIso}`
+                  : `${t('تاريخ التقرير (اليوم):', 'Report Date (Today):')} ${todayIso}`}
+              </span>
+              {selectedStaffObj && (
+                <span>
+                  • {t('الموظف المختار:', 'Selected Employee:')} {selectedStaffObj.name}
+                </span>
+              )}
+              {branchFilter !== 'all' && (
+                <span>
+                  • {t('الفرع:', 'Branch:')} {branchFilter}
+                </span>
+              )}
+              {vaultFilter !== 'all' && (
+                <span>
+                  • {t('الخزينة:', 'Vault:')} {vaults.find((v) => v.id === vaultFilter)?.name || vaultFilter}
+                </span>
+              )}
+              {view === 'vault' && typeFilter !== 'all' && (
+                <span>
+                  • {t('نوع الحركة:', 'Type:')} {TYPE_BADGE[typeFilter]?.label || typeFilter}
+                </span>
+              )}
+              {search.trim() && (
+                <span>
+                  • {t('تصفية البحث:', 'Filter:')} {search.trim()}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -776,7 +820,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
       </div>
 
       {/* 4 Live Treasury KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 no-print">
         <div className="rounded-2xl p-4 bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm">
           <div className="text-[11px] font-bold text-emerald-100 flex items-center justify-between">
             <span>{t('الرصيد الفعلي بالخزينة', 'Current Vault Balance')}</span>
@@ -811,7 +855,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
       </div>
 
       {/* Vault Cards Strip */}
-      <div className="flex flex-wrap gap-2.5">
+      <div className="flex flex-wrap gap-2.5 no-print">
         {vaults.map((v) => (
           <button
             key={v.id}
@@ -899,7 +943,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
 
       {/* Selected Employee Quick Highlight Card (when a specific employee is picked) */}
       {selectedStaffObj && (
-        <div className="rounded-2xl bg-gradient-to-l from-slate-900 via-slate-800 to-emerald-950 text-white p-5 shadow-md space-y-3">
+        <div className="rounded-2xl bg-gradient-to-l from-slate-900 via-slate-800 to-emerald-950 text-white p-5 shadow-md space-y-3 no-print">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-3">
             <div>
               <div className="text-[11px] text-emerald-300 font-bold">{t('كشف الموظف المختار وتصفيته للخزينة', 'Selected Employee Treasury Summary')}</div>
