@@ -370,6 +370,7 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
   const [publicPage, setPublicPage] = useState(initialPublicPage);
   const [showingPromo, setShowingPromo] = useState(forcePromo);
   const [activeTab, setActiveTab] = useState(initialTab);
+  const [tabHistory, setTabHistory] = useState([]);
   const [blockPopup, setBlockPopup] = useState({ open: false, pageName: '' });
 
   const guardedSelectTab = (nextTab) => {
@@ -385,7 +386,40 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
       setBlockPopup({ open: true, pageName });
       return;
     }
-    setActiveTab(nextTab);
+    if (nextTab && nextTab !== activeTab) {
+      setTabHistory((prev) => [...prev, activeTab].slice(-40));
+      setActiveTab(nextTab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const goBackInHistory = () => {
+    const nextStack = [...tabHistory];
+    let target = null;
+    while (nextStack.length > 0) {
+      const cand = nextStack.pop();
+      if (cand && cand !== activeTab && planAccess.checkTabAccess(cand).allowed) {
+        target = cand;
+        break;
+      }
+    }
+    setTabHistory(nextStack);
+    if (target) {
+      setActiveTab(target);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (activeTab !== 'index') {
+      setActiveTab('index');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const jumpToHistoryIndex = (idx) => {
+    if (idx < 0 || idx >= tabHistory.length) return;
+    const target = tabHistory[idx];
+    if (!target || !planAccess.checkTabAccess(target).allowed) return;
+    setTabHistory(tabHistory.slice(0, idx));
+    setActiveTab(target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -471,7 +505,13 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
     return (
       <PosPage
         subType={activeTab === 'pos-repair' ? 'repair' : 'default'}
-        onExitPos={guardedSelectTab}
+        onExitPos={(target) => {
+          if (target && target !== 'index') {
+            guardedSelectTab(target);
+          } else {
+            goBackInHistory();
+          }
+        }}
       />
     );
   }
@@ -637,7 +677,15 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
   };
 
   return (
-    <AppShell activeTab={activeTab} onSelectTab={guardedSelectTab} onNavigate={handleNavigate}>
+    <AppShell
+      activeTab={activeTab}
+      onSelectTab={guardedSelectTab}
+      onNavigate={handleNavigate}
+      tabHistory={tabHistory}
+      onGoBack={goBackInHistory}
+      onJumpHistory={jumpToHistoryIndex}
+      pageTitles={PAGE_TITLES}
+    >
       {renderTab()}
       <AccountBlockPopupModal
         open={blockPopup.open}
