@@ -31,6 +31,7 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
+import { DebtSettlementView } from '../components/DebtSettlementView';
 
 const DEFAULT_INSTALLMENT_SYSTEMS = [
   {
@@ -667,6 +668,7 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
             { id: 'sells', label: t('كل المبيعات', 'All Sales'), icon: Receipt },
             { id: 'customers', label: t('عملاء التقسيط', 'Installment Customers'), icon: Users },
             { id: 'sheet', label: t('كشف الأقساط', 'Installments Sheet'), icon: CalendarClock },
+            { id: 'debts', label: t('سداد الديون', 'Debt Settlement'), icon: Banknote },
             { id: 'report', label: t('تقرير اجمالي', 'Summary Report'), icon: FileSpreadsheet },
           ].map((tb) => (
             <button
@@ -1430,6 +1432,18 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
           </div>
         );
       })()}
+
+      {/* =================================================================== */}
+      {/* PAGE 6: سداد الديون المرتبط بجميع الأقساط وحساب العميل التلقائي     */}
+      {/* =================================================================== */}
+      {view === 'debts' && (
+        <DebtSettlementView
+          onOpenInstallmentSheet={(custName) => {
+            setSheetCustomer(custName);
+            setView('sheet');
+          }}
+        />
+      )}
 
       {/* =================================================================== */}
       {/* MODAL 1: إضافة / تعديل خطة التقسيط (/installment/system Modal)      */}

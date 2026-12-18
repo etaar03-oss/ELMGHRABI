@@ -176,6 +176,7 @@ const PAGE_TITLES = {
   'installment-plans': ['خطط الأقساط - إدارة الأقساط', 'Installment Plans'],
   'installment-sells': ['كل المبيعات - إدارة الأقساط', 'Installment Sales'],
   'installment-customers': ['عملاء التقسيط', 'Installment Customers'],
+  'installment-debts': ['سداد الديون - إدارة الأقساط', 'Debt Settlement'],
   'installment-report': ['تقرير اجمالي الأقساط', 'Installments Summary Report'],
   bookings: ['الحجوزات', 'Bookings'],
   emenu: ['المنيو الإلكتروني', 'Digital Menu'],
@@ -634,6 +635,8 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
         return <InstallmentsPage initialView="sells" onSelectTab={guardedSelectTab} />;
       case 'installment-customers':
         return <InstallmentsPage initialView="customers" onSelectTab={guardedSelectTab} />;
+      case 'installment-debts':
+        return <InstallmentsPage initialView="debts" onSelectTab={guardedSelectTab} />;
       case 'installment-report':
         return <InstallmentsPage initialView="report" onSelectTab={guardedSelectTab} />;
       case 'bookings':

@@ -560,6 +560,7 @@ export function AppShell({
                     { id: 'installment-sells', label: t('كل المبيعات', 'Installment Sales') },
                     { id: 'installment-customers', label: t('عملاء التقسيط', 'Installment Customers') },
                     { id: 'installments', label: t('كشف الأقساط', 'Installments Sheet') },
+                    { id: 'installment-debts', label: t('سداد الديون', 'Debt Settlement') },
                     { id: 'installment-report', label: t('تقرير اجمالي', 'Installments Summary Report') },
                   ],
                 },

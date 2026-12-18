@@ -2467,12 +2467,14 @@ const normalizeLoadedPlans = (rawPlans) => {
     const today = payDetails.paidDate || new Date().toISOString().slice(0, 10);
     const receiptNo = payDetails.receiptNo || `INS-REC-${String(Date.now()).slice(-6)}`;
     let updatedRowObj = null;
+    let appliedAddPay = 0;
     const nextSchedule = (plan.schedule || []).map((r) => {
       if (r.no !== rowNo) return r;
       const totalRow = Number(r.totalAmount ?? r.amount ?? 0);
       const prevPaid = Number(r.paidAmount ?? (r.status === 'paid' ? totalRow : 0));
       const addPay = payDetails.amount != null ? Number(payDetails.amount) : Math.max(0, totalRow - prevPaid);
       const newPaid = Math.min(totalRow, Math.max(0, prevPaid + addPay));
+      appliedAddPay = Math.max(0, Math.round((newPaid - prevPaid) * 100) / 100);
       const isFull = newPaid >= totalRow - 0.01;
       updatedRowObj = {
         ...r,
@@ -2487,9 +2489,236 @@ const normalizeLoadedPlans = (rawPlans) => {
       };
       return updatedRowObj;
     });
-    await upsertItem('installments', setInstallments, { ...plan, schedule: nextSchedule });
+    const updatedPlan = { ...plan, schedule: nextSchedule };
+    await upsertItem('installments', setInstallments, updatedPlan);
+
+    // Sync linked invoice & customer portal balance automatically
+    const nextInstallments = installments.map((p) => (p.id === planId ? updatedPlan : p));
+    const linkedInv = invoices.find(
+      (i) => i.status !== 'returned' && plan.invoiceNumber && i.invoiceNumber === plan.invoiceNumber
+    );
+    if (linkedInv && appliedAddPay > 0) {
+      const planRemAfter = nextSchedule.reduce((s, r) => {
+        const tot = Number(r.totalAmount ?? r.amount ?? 0);
+        const pd = Number(r.paidAmount ?? (r.status === 'paid' ? tot : 0));
+        return s + Math.max(0, tot - pd);
+      }, 0);
+      const invTotal = Number(linkedInv.total || 0);
+      const nextInvPaid = Math.min(invTotal, Math.round((Number(linkedInv.paidAmount || 0) + appliedAddPay) * 100) / 100);
+      const nextStatus =
+        planRemAfter <= 0.01 || nextInvPaid >= invTotal - 0.01
+          ? 'paid'
+          : nextInvPaid > 0
+            ? 'partial'
+            : linkedInv.status || 'partial';
+      const updatedInv = { ...linkedInv, paidAmount: nextInvPaid, status: nextStatus, lastPaymentDate: today };
+      await upsertItem('invoices', setInvoices, updatedInv);
+      const nextInvoices = invoices.map((i) => (i.id === updatedInv.id ? updatedInv : i));
+      syncPublicCustomerPortal(updatedInv, nextInvoices, nextInstallments);
+    }
+
     showToast(lang === 'ar' ? `تم تحصيل القسط رقم ${rowNo} بنجاح!` : `Installment #${rowNo} collected!`);
     return updatedRowObj;
+  };
+
+  const settleCustomerDebts = async ({
+    customerId = '',
+    customerName = '',
+    customerPhone = '',
+    amount = 0,
+    paymentMethod = 'نقدا',
+    paidDate = '',
+    notes = '',
+    planFilterId = 'all',
+    receiptNo: customReceiptNo = '',
+  } = {}) => {
+    const payTotal = Math.round(Number(amount || 0) * 100) / 100;
+    if (payTotal <= 0) return null;
+    const today = paidDate || new Date().toISOString().slice(0, 10);
+    const receiptNo = customReceiptNo || `DEBT-REC-${String(Date.now()).slice(-6)}`;
+    const collectorName = user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير';
+
+    const matchesCustomer = (plan) => {
+      if (customerId && plan.customerId && plan.customerId === customerId) return true;
+      if (customerName && String(plan.customerName || '').trim() === String(customerName).trim()) return true;
+      return false;
+    };
+
+    const allCustomerPlans = installments.filter(matchesCustomer);
+    const targetPlans =
+      planFilterId && planFilterId !== 'all'
+        ? allCustomerPlans.filter((p) => p.id === planFilterId)
+        : allCustomerPlans;
+
+    const calcPlanRemaining = (pl) =>
+      (pl?.schedule || []).reduce((s, r) => {
+        const tot = Number(r.totalAmount ?? r.amount ?? 0);
+        const pd = Number(r.paidAmount ?? (r.status === 'paid' ? tot : 0));
+        return s + Math.max(0, tot - pd);
+      }, 0);
+
+    const debtBefore = Math.round(allCustomerPlans.reduce((s, p) => s + calcPlanRemaining(p), 0) * 100) / 100;
+
+    // Flatten open installment rows sorted FIFO (oldest due date first, then row no)
+    const openQueue = [];
+    targetPlans.forEach((pl) => {
+      (pl.schedule || []).forEach((r) => {
+        const tot = Number(r.totalAmount ?? r.amount ?? 0);
+        const pd = Number(r.paidAmount ?? (r.status === 'paid' ? tot : 0));
+        const rem = Math.max(0, Math.round((tot - pd) * 100) / 100);
+        if (rem > 0.009) {
+          openQueue.push({
+            planId: pl.id,
+            invoiceNumber: pl.invoiceNumber || '—',
+            totalInstallments: (pl.schedule || []).length || 1,
+            rowNo: r.no,
+            dueDate: r.dueDate || '9999-12-31',
+            totalRow: tot,
+            prevPaid: pd,
+            rem,
+          });
+        }
+      });
+    });
+
+    openQueue.sort((a, b) => {
+      const dc = String(a.dueDate).localeCompare(String(b.dueDate));
+      if (dc !== 0) return dc;
+      return Number(a.rowNo || 0) - Number(b.rowNo || 0);
+    });
+
+    let leftToApply = payTotal;
+    const patchMap = {}; // planId -> { [rowNo]: addAmount }
+    const allocations = [];
+    const paidByInvoice = {};
+
+    for (const slot of openQueue) {
+      if (leftToApply <= 0.009) break;
+      const take = Math.min(slot.rem, Math.round(leftToApply * 100) / 100);
+      if (take <= 0) continue;
+      leftToApply = Math.max(0, Math.round((leftToApply - take) * 100) / 100);
+
+      if (!patchMap[slot.planId]) patchMap[slot.planId] = {};
+      patchMap[slot.planId][slot.rowNo] = take;
+      if (slot.invoiceNumber && slot.invoiceNumber !== '—') {
+        paidByInvoice[slot.invoiceNumber] = (paidByInvoice[slot.invoiceNumber] || 0) + take;
+      }
+
+      const newPaidOnRow = Math.min(slot.totalRow, Math.round((slot.prevPaid + take) * 100) / 100);
+      allocations.push({
+        planId: slot.planId,
+        invoiceNumber: slot.invoiceNumber,
+        installmentNo: slot.rowNo,
+        totalInstallments: slot.totalInstallments,
+        dueDate: slot.dueDate,
+        rowTotal: slot.totalRow,
+        paidNow: take,
+        paidTotalOnRow: newPaidOnRow,
+        remainingOnRowAfter: Math.max(0, Math.round((slot.totalRow - newPaidOnRow) * 100) / 100),
+      });
+    }
+
+    const actualApplied = Math.round((payTotal - leftToApply) * 100) / 100;
+    if (actualApplied <= 0) return null;
+
+    // Persist updated installment plans
+    const updatedPlansById = {};
+    const nextInstallments = installments.map((pl) => {
+      const rowPatches = patchMap[pl.id];
+      if (!rowPatches) return pl;
+      const nextSchedule = (pl.schedule || []).map((r) => {
+        const take = rowPatches[r.no];
+        if (!take) return r;
+        const tot = Number(r.totalAmount ?? r.amount ?? 0);
+        const prevPaid = Number(r.paidAmount ?? (r.status === 'paid' ? tot : 0));
+        const newPaid = Math.min(tot, Math.round((prevPaid + take) * 100) / 100);
+        const isFull = newPaid >= tot - 0.01;
+        return {
+          ...r,
+          paidAmount: newPaid,
+          status: isFull ? 'paid' : 'partial',
+          paidDate: today,
+          paymentMethod,
+          notes: notes || r.notes || `سداد مديونية #${receiptNo}`,
+          receiptNo,
+          collectedAmountNow: take,
+          collectorName,
+        };
+      });
+      const updatedPl = { ...pl, schedule: nextSchedule };
+      updatedPlansById[pl.id] = updatedPl;
+      return updatedPl;
+    });
+
+    for (const updPl of Object.values(updatedPlansById)) {
+      await upsertItem('installments', setInstallments, updPl);
+    }
+
+    // Sync linked invoices so customer balances stay automatically adjusted across the whole app
+    let nextInvoices = [...invoices];
+    const portalRefs = [];
+    for (const [invNum, paidForInv] of Object.entries(paidByInvoice)) {
+      const matchedInv = nextInvoices.find((i) => i.status !== 'returned' && i.invoiceNumber === invNum);
+      if (!matchedInv) continue;
+      const relatedPlansAfter = nextInstallments.filter((p) => p.invoiceNumber === invNum);
+      const relatedRemAfter = relatedPlansAfter.reduce((s, p) => s + calcPlanRemaining(p), 0);
+      const invTotal = Number(matchedInv.total || 0);
+      const nextInvPaid = Math.min(
+        invTotal,
+        Math.round((Number(matchedInv.paidAmount || 0) + paidForInv) * 100) / 100
+      );
+      const nextStatus =
+        relatedRemAfter <= 0.01 || nextInvPaid >= invTotal - 0.01
+          ? 'paid'
+          : nextInvPaid > 0
+            ? 'partial'
+            : matchedInv.status || 'partial';
+      const updatedInv = {
+        ...matchedInv,
+        paidAmount: nextInvPaid,
+        status: nextStatus,
+        lastPaymentDate: today,
+      };
+      await upsertItem('invoices', setInvoices, updatedInv);
+      nextInvoices = nextInvoices.map((i) => (i.id === updatedInv.id ? updatedInv : i));
+      portalRefs.push(updatedInv);
+    }
+
+    for (const refInv of portalRefs) {
+      await syncPublicCustomerPortal(refInv, nextInvoices, nextInstallments);
+    }
+
+    const debtAfter = Math.max(
+      0,
+      Math.round(nextInstallments.filter(matchesCustomer).reduce((s, p) => s + calcPlanRemaining(p), 0) * 100) / 100
+    );
+
+    const voucher = {
+      id: `debt-pay-${Date.now()}`,
+      receiptNo,
+      paidDate: today,
+      createdAt: new Date().toISOString(),
+      customerId: customerId || '',
+      customerName: customerName || 'عميل تقسيط',
+      customerPhone: customerPhone || '',
+      amountPaid: actualApplied,
+      debtBefore,
+      debtAfter,
+      paymentMethod,
+      notes,
+      collectorName,
+      printedBy: collectorName,
+      branch: settings?.branchName || 'الفرع الرئيسي',
+      allocations,
+    };
+
+    await saveAddonRecord('debt_settlements', voucher);
+    showToast(
+      lang === 'ar'
+        ? `تم سداد ${actualApplied.toFixed(2)} ج.م وضبط حساب العميل تلقائياً`
+        : `Debt payment of ${actualApplied.toFixed(2)} recorded!`
+    );
+    return voucher;
   };
 
   const removeInstallmentPlan = async (id) => {
@@ -4136,6 +4365,7 @@ const normalizeLoadedPlans = (rawPlans) => {
         removeStaffAccount,
         saveInstallmentPlan,
         collectInstallmentRow,
+        settleCustomerDebts,
         removeInstallmentPlan,
         updateAddonData,
         saveAddonRecord,

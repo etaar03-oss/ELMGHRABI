@@ -110,6 +110,7 @@ export const TAB_ACCESS_RULES = {
   'installment-plans': { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'خطط الأقساط', labelEn: 'Installment Plans' },
   'installment-sells': { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'كل مبيعات التقسيط', labelEn: 'Installment Sales' },
   'installment-customers': { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'عملاء التقسيط', labelEn: 'Installment Customers' },
+  'installment-debts': { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'سداد الديون', labelEn: 'Debt Settlement' },
   'installment-report': { moduleId: 'installments', rolePermsAny: ['installments.access', 'module.installments'], labelAr: 'تقرير الأقساط الإجمالي', labelEn: 'Installment Report' },
   'hr-payroll': { moduleId: 'hr', rolePermsAny: ['hr.access', 'module.hr'], labelAr: 'شؤون الموظفين والرواتب (HR)', labelEn: 'HR & Payroll' },
   bookings: { moduleId: 'bookings', rolePermsAny: ['bookings.view_all', 'bookings.view_own', 'module.bookings', 'hms.access', 'sell.create'], labelAr: 'إدارة الحجوزات', labelEn: 'Bookings' },
