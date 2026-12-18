@@ -13,7 +13,9 @@ export function printThermalHtml({
   portalUrl = '',
   repairInfo = null,
   printedBy = '',
+  layoutConfig = null,
 }) {
+  const lay = layoutConfig || {};
   const is58 = paperWidth === '58mm';
   const isA4 = paperWidth === 'A4';
   const pageCss = isA4
@@ -39,17 +41,28 @@ export function printThermalHtml({
   const paymentStatusLabel = isInstallment
     ? 'بالتقسيط'
     : remainingNum <= 0
-    ? 'مدفوعة بالكامل'
+    ? lay.invoiceHeadingPaid || 'مدفوعة بالكامل'
     : paidNum > 0
     ? 'آجل (مدفوع جزئياً)'
-    : 'آجل بالكامل';
+    : lay.invoiceHeadingNotPaid || 'آجل بالكامل';
+
+  const activeCustomProdCols = [0, 1, 2, 3].filter((i) => lay.productCustomFields?.[i]);
+  const showUnitPriceCol = Boolean(lay.showUnitPriceCol);
+  const showDiscountCol = Boolean(lay.showDiscountCol);
 
   const itemsRows = (invoice.items || [])
     .map(
       (line) => `
       <tr>
-        <td style="text-align:right;padding:3px 0;font-weight:700;">${line.name}</td>
+        <td style="text-align:right;padding:3px 0;font-weight:700;">
+          ${line.name}
+          ${lay.showSku && line.sku ? `<div style="font-size:9px;color:#555;">${line.sku}</div>` : ''}
+          ${lay.showBrand && line.brand ? `<div style="font-size:9px;color:#555;">${line.brand}</div>` : ''}
+        </td>
         <td style="text-align:center;padding:3px 2px;">${line.qty}</td>
+        ${showUnitPriceCol ? `<td style="text-align:center;padding:3px 2px;">${formatMoney(line.price || 0)}</td>` : ''}
+        ${showDiscountCol ? `<td style="text-align:center;padding:3px 2px;">${formatMoney(line.discount || 0)}</td>` : ''}
+        ${activeCustomProdCols.map((ci) => `<td style="text-align:center;padding:3px 2px;">${line[`customField${ci + 1}`] || '—'}</td>`).join('')}
         <td style="text-align:left;padding:3px 0;font-weight:700;">${formatMoney(
           Number(line.qty) * Number(line.price)
         )}</td>
@@ -63,18 +76,24 @@ export function printThermalHtml({
   );
 
   const rep = repairInfo || invoice.repairInfo || null;
+  const repCfg = lay.repair || {};
   const repairHtml = rep
     ? `<div style="border:1px solid #000;border-radius:4px;padding:4px 6px;margin:5px 0;">
          <div class="bold center" style="border-bottom:1px dashed #000;padding-bottom:2px;margin-bottom:3px;">بيان الصيانة والإصلاح</div>
          ${rep.jobNumber ? `<div class="row"><span>رقم طلب الصيانة:</span><span class="bold">${rep.jobNumber}</span></div>` : ''}
-         ${rep.device || rep.brand || rep.model ? `<div class="row"><span>الجهاز / الموديل:</span><span class="bold">${[rep.brand, rep.device, rep.model].filter(Boolean).join(' ')}</span></div>` : ''}
-         ${rep.serialNumber ? `<div class="row"><span>الرقم التسلسلي S/N:</span><span class="bold">${rep.serialNumber}</span></div>` : ''}
-         ${rep.status ? `<div class="row"><span>حالة الصيانة:</span><span class="bold">${rep.status}</span></div>` : ''}
+         ${(rep.device || rep.brand || rep.model) && repCfg.showDevice !== false ? `<div class="row"><span>${repCfg.deviceLabel || 'الجهاز / الموديل:'}</span><span class="bold">${[repCfg.showBrand !== false ? rep.brand : '', rep.device, repCfg.showModel !== false ? rep.model : ''].filter(Boolean).join(' ')}</span></div>` : ''}
+         ${rep.serialNumber && repCfg.showSerialNo !== false ? `<div class="row"><span>${repCfg.serialNoLabel || 'الرقم التسلسلي S/N:'}</span><span class="bold">${rep.serialNumber}</span></div>` : ''}
+         ${rep.status && repCfg.showRepairStatus !== false ? `<div class="row"><span>${repCfg.repairStatusLabel || 'حالة الصيانة:'}</span><span class="bold">${rep.status}</span></div>` : ''}
          ${rep.technician ? `<div class="row"><span>الفني المسؤول:</span><span>${rep.technician}</span></div>` : ''}
          ${rep.dueDate ? `<div class="row"><span>تاريخ التسليم:</span><span>${rep.dueDate}</span></div>` : ''}
-         ${rep.defects ? `<div style="margin-top:2px;font-size:${is58 ? '9px' : '10px'};"><b>العطل / الملاحظات:</b> ${rep.defects}</div>` : ''}
+         ${rep.defects && repCfg.showDefects !== false ? `<div style="margin-top:2px;font-size:${is58 ? '9px' : '10px'};"><b>${repCfg.defectsLabel || 'العطل / الملاحظات:'}</b> ${rep.defects}</div>` : ''}
        </div>`
     : '';
+
+  const subHeadingsHtml = [1, 2, 3, 4, 5]
+    .slice(0, Number(lay.subHeadingsCount || 0))
+    .map((n) => (lay[`subHeading${n}`] ? `<div style="font-size:10px;">${lay[`subHeading${n}`]}</div>` : ''))
+    .join('');
 
   const html = `<!doctype html>
 <html lang="ar" dir="rtl">
@@ -106,19 +125,22 @@ export function printThermalHtml({
 </head>
 <body>
   <div class="center">
-    <div class="bold" style="font-size:${isA4 ? '20px' : is58 ? '14px' : '16px'};">${settings.businessName || 'ELMGHRABI'}</div>
-    <div>${settings.address || ''}</div>
-    ${settings.phone ? `<div>هاتف: ${settings.phone}</div>` : ''}
-    ${settings.taxNumber ? `<div>الرقم الضريبي: ${settings.taxNumber}</div>` : ''}
+    ${lay.showBusinessName !== false ? `<div class="bold" style="font-size:${isA4 ? '20px' : is58 ? '14px' : '16px'};">${settings.businessName || 'ELMGHRABI'}</div>` : ''}
+    ${lay.headerText ? `<div class="bold" style="margin-top:2px;">${lay.headerText}</div>` : ''}
+    ${subHeadingsHtml}
+    ${lay.showLandmark !== false && settings.address ? `<div>${settings.address}</div>` : ''}
+    ${lay.showMobileNumber !== false && settings.phone ? `<div>هاتف: ${settings.phone}</div>` : ''}
+    ${lay.showTax1 !== false && settings.taxNumber ? `<div>الرقم الضريبي: ${settings.taxNumber}</div>` : ''}
   </div>
 
   <div class="divider"></div>
+  ${lay.invoiceHeading ? `<div class="center bold" style="margin-bottom:4px;">${lay.invoiceHeading}</div>` : ''}
 
-  <div class="row"><span>رقم الفاتورة:</span><span class="bold">${invoice.invoiceNumber}</span></div>
-  <div class="row"><span>التاريخ:</span><span>${invoice.date}</span></div>
-  <div class="row"><span>العميل:</span><span class="bold">${invoice.customerName || 'عميل نقدي'}</span></div>
-  <div class="row"><span>القائم بالبيع:</span><span class="bold">${sellerName}</span></div>
-  <div class="row"><span>القائم بالطباعة:</span><span class="bold">${printerName}</span></div>
+  <div class="row"><span>${lay.invoiceNoPrefix || 'رقم الفاتورة'}:</span><span class="bold">${invoice.invoiceNumber}</span></div>
+  <div class="row"><span>${lay.dateLabel || 'التاريخ'}:</span><span>${invoice.date}</span></div>
+  ${lay.showCustomer !== false ? `<div class="row"><span>${lay.customerLabel || 'العميل'}:</span><span class="bold">${invoice.customerName || 'عميل نقدي'}</span></div>` : ''}
+  ${lay.showSalesPerson !== false ? `<div class="row"><span>${lay.salesPersonLabel || 'القائم بالبيع'}:</span><span class="bold">${sellerName}</span></div>` : ''}
+  ${lay.showPrinterPerson !== false ? `<div class="row"><span>${lay.printerPersonLabel || 'القائم بالطباعة'}:</span><span class="bold">${printerName}</span></div>` : ''}
   <div class="row"><span>طريقة الدفع:</span><span class="bold">${invoice.paymentMethod || 'نقدي'}</span></div>
   <div class="row"><span>حالة السداد:</span><span class="bold">${paymentStatusLabel}</span></div>
 
@@ -129,9 +151,12 @@ export function printThermalHtml({
   <table>
     <thead>
       <tr>
-        <th style="text-align:right;">الصنف</th>
-        <th style="text-align:center;">ك</th>
-        <th style="text-align:left;">الإجمالي</th>
+        <th style="text-align:right;">${lay.tableProductLabel || 'الصنف'}</th>
+        <th style="text-align:center;">${lay.tableQtyLabel || 'ك'}</th>
+        ${showUnitPriceCol ? `<th style="text-align:center;">${lay.tableUnitPriceLabel || 'السعر'}</th>` : ''}
+        ${showDiscountCol ? `<th style="text-align:center;">${lay.itemDiscountLabel || 'الخصم'}</th>` : ''}
+        ${activeCustomProdCols.map((ci) => `<th style="text-align:center;">${lay.productCustomFieldLabels?.[ci] || `حقل ${ci + 1}`}</th>`).join('')}
+        <th style="text-align:left;">${lay.tableSubtotalLabel || 'الإجمالي'}</th>
       </tr>
     </thead>
     <tbody>${itemsRows}</tbody>
@@ -139,34 +164,38 @@ export function printThermalHtml({
 
   <div class="divider"></div>
 
-  <div class="row"><span>المجموع الفرعي:</span><span>${formatMoney(invoice.subtotal)}</span></div>
-  ${Number(invoice.discount) > 0 ? `<div class="row"><span>الخصم:</span><span>- ${formatMoney(invoice.discount)}</span></div>` : ''}
+  <div class="row"><span>${lay.subTotalLabel || 'المجموع الفرعي'}:</span><span>${formatMoney(invoice.subtotal)}</span></div>
+  ${Number(invoice.discount) > 0 ? `<div class="row"><span>${lay.discountLabel || 'الخصم'}:</span><span>- ${formatMoney(invoice.discount)}</span></div>` : ''}
   ${Number(invoice.shipping) > 0 ? `<div class="row"><span>الشحن والتوصيل:</span><span>${formatMoney(invoice.shipping)}</span></div>` : ''}
-  <div class="row"><span>الضريبة (${settings.vatRate || 0}%):</span><span>${formatMoney(invoice.vatAmount)}</span></div>
+  <div class="row"><span>${lay.taxLabel || 'الضريبة'} (${settings.vatRate || 0}%):</span><span>${formatMoney(invoice.vatAmount)}</span></div>
   <div class="divider"></div>
-  <div class="row grand"><span>إجمالي الفاتورة:</span><span>${formatMoney(totalNum)}</span></div>
-  <div style="border:1px solid #000;border-radius:4px;padding:4px 6px;margin:4px 0;">
-    <div class="row bold"><span>${isInstallment ? 'المقدم المدفوع:' : 'المبلغ المدفوع:'}</span><span>${formatMoney(paidNum)}</span></div>
-    ${
-      isCredit || isInstallment || remainingNum > 0
-        ? `<div class="row bold" style="font-size:${isA4 ? '14px' : is58 ? '11.5px' : '13px'};"><span>المبلغ المتبقي (${isInstallment ? 'تقسيط' : 'آجل'}):</span><span>${formatMoney(remainingNum)}</span></div>`
-        : ''
-    }
-    ${
-      installmentPlan
-        ? `<div class="divider"></div>
-           <div class="row"><span>عدد الأقساط:</span><span class="bold">${installmentPlan.months} شهر</span></div>
-           <div class="row"><span>القسط الشهري:</span><span class="bold">${formatMoney(installmentPlan.monthlyAmount)}</span></div>
-           <div class="row"><span>إجمالي الممول:</span><span class="bold">${formatMoney(installmentPlan.financedAmount)}</span></div>`
-        : ''
-    }
-  </div>
+  <div class="row grand"><span>${lay.totalLabel || 'إجمالي الفاتورة'}:</span><span>${formatMoney(totalNum)}</span></div>
+  ${
+    lay.showPayments !== false
+      ? `<div style="border:1px solid #000;border-radius:4px;padding:4px 6px;margin:4px 0;">
+          <div class="row bold"><span>${isInstallment ? 'المقدم المدفوع:' : lay.paidLabel || 'المبلغ المدفوع:'}</span><span>${formatMoney(paidNum)}</span></div>
+          ${
+            isCredit || isInstallment || remainingNum > 0
+              ? `<div class="row bold" style="font-size:${isA4 ? '14px' : is58 ? '11.5px' : '13px'};"><span>${isInstallment ? 'المتبقي للتقسيط:' : lay.totalDueLabel || 'المبلغ المتبقي:'}</span><span>${formatMoney(remainingNum)}</span></div>`
+              : ''
+          }
+          ${
+            installmentPlan
+              ? `<div class="divider"></div>
+                 <div class="row"><span>عدد الأقساط:</span><span class="bold">${installmentPlan.months} شهر</span></div>
+                 <div class="row"><span>القسط الشهري:</span><span class="bold">${formatMoney(installmentPlan.monthlyAmount)}</span></div>
+                 <div class="row"><span>إجمالي الممول:</span><span class="bold">${formatMoney(installmentPlan.financedAmount)}</span></div>`
+              : ''
+          }
+        </div>`
+      : ''
+  }
 
   <div class="divider"></div>
   <div class="qr-box">
-    <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=${qrData}" width="${is58 ? 88 : 112}" height="${is58 ? 88 : 112}" alt="QR" />
-    <div style="margin-top:4px;font-size:${is58 ? '8.5px' : '9.5px'};font-weight:800;">امسح الباركود لفتح كشف حسابك ومعرفة المدفوع والمتبقي</div>
-    <div style="margin-top:3px;font-size:${is58 ? '9px' : '10px'};font-weight:700;">${settings.invoiceFooter || 'شكراً لتعاملكم مع المغــــــربي كلاود'}</div>
+    ${lay.showQrCode !== false ? `<img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=${qrData}" width="${is58 ? 88 : 112}" height="${is58 ? 88 : 112}" alt="QR" />` : ''}
+    ${lay.showQrCode !== false && lay.showQrCodeLabel !== false ? `<div style="margin-top:4px;font-size:${is58 ? '8.5px' : '9.5px'};font-weight:800;">امسح الباركود لفتح كشف حسابك ومعرفة المدفوع والمتبقي</div>` : ''}
+    <div style="margin-top:3px;font-size:${is58 ? '9px' : '10px'};font-weight:700;">${lay.footerText || settings.invoiceFooter || 'شكراً لتعاملكم مع المغــــــربي كلاود'}</div>
   </div>
 </body>
 </html>`;
@@ -209,6 +238,18 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
     t,
   } = useApp();
   const savedPrinters = addonData?.printers || [];
+  const savedLayouts = Array.isArray(addonData?.invoice_layouts) ? addonData.invoice_layouts : [];
+  const [selectedLayoutId, setSelectedLayoutId] = useState(
+    () => (savedLayouts.find((l) => l.isDefault) || savedLayouts[0])?.id || 'layout-elmghrabi-default'
+  );
+  const activeLayout =
+    savedLayouts.find((l) => l.id === selectedLayoutId) ||
+    savedLayouts.find((l) => l.isDefault) ||
+    savedLayouts[0] ||
+    null;
+  const lay = activeLayout || {};
+  const activeCustomProdCols = [0, 1, 2, 3].filter((i) => lay.productCustomFields?.[i]);
+
   const [selectedPrinterId, setSelectedPrinterId] = useState(
     () => savedPrinters.find((p) => p.isDefault)?.id || savedPrinters[0]?.id || ''
   );
@@ -291,6 +332,7 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
       portalUrl,
       repairInfo,
       printedBy: printerName,
+      layoutConfig: activeLayout,
     });
   };
 
@@ -354,6 +396,20 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
                 ))}
               </select>
             )}
+            {savedLayouts.length > 0 && (
+              <select
+                value={selectedLayoutId}
+                onChange={(e) => setSelectedLayoutId(e.target.value)}
+                className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-extrabold text-indigo-700"
+                title={t('اختر شكل الفاتورة', 'Select Invoice Layout')}
+              >
+                {savedLayouts.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    📄 {l.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -401,37 +457,51 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
             }`}
           >
             <div className="text-center border-b border-dashed border-slate-300 pb-3 space-y-1">
-              <div className="flex justify-center">
-                <BrandLogo size={32} />
-              </div>
-              <div className="font-bold text-slate-700">{settings.businessName}</div>
-              <div className="text-[11px] text-slate-500">{settings.address}</div>
-              <div className="text-[11px] text-slate-500">
-                {t('الرقم الضريبي:', 'Tax ID:')} {settings.taxNumber}
-              </div>
+              {lay.showLogo !== false && (
+                <div className="flex justify-center">
+                  <BrandLogo size={32} />
+                </div>
+              )}
+              {lay.showBusinessName !== false && <div className="font-bold text-slate-700">{settings.businessName}</div>}
+              {lay.headerText && <div className="text-[11px] font-extrabold text-blue-700">{lay.headerText}</div>}
+              {[1, 2, 3, 4, 5].slice(0, Number(lay.subHeadingsCount || 0)).map((num) =>
+                lay[`subHeading${num}`] ? <div key={num} className="text-[10px] text-slate-500">{lay[`subHeading${num}`]}</div> : null
+              )}
+              {lay.showLandmark !== false && <div className="text-[11px] text-slate-500">{settings.address}</div>}
+              {lay.showTax1 !== false && (
+                <div className="text-[11px] text-slate-500">
+                  {t('الرقم الضريبي:', 'Tax ID:')} {settings.taxNumber}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1 text-[11px]">
               <div className="flex justify-between">
-                <span className="text-slate-500">{t('الفاتورة:', 'Invoice:')}</span>
+                <span className="text-slate-500">{lay.invoiceNoPrefix || t('الفاتورة:', 'Invoice:')}</span>
                 <span className="font-mono font-black text-blue-700">{invoice.invoiceNumber}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">{t('التاريخ:', 'Date:')}</span>
+                <span className="text-slate-500">{lay.dateLabel || t('التاريخ:', 'Date:')}</span>
                 <span className="font-mono">{invoice.date}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">{t('العميل:', 'Customer:')}</span>
-                <span className="font-extrabold">{invoice.customerName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">{t('القائم بالبيع:', 'Sold By:')}</span>
-                <span className="font-extrabold text-slate-900">{sellerName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">{t('القائم بالطباعة:', 'Printed By:')}</span>
-                <span className="font-extrabold text-blue-700">{printerName}</span>
-              </div>
+              {lay.showCustomer !== false && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{lay.customerLabel || t('العميل:', 'Customer:')}</span>
+                  <span className="font-extrabold">{invoice.customerName}</span>
+                </div>
+              )}
+              {lay.showSalesPerson !== false && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{lay.salesPersonLabel || t('القائم بالبيع:', 'Sold By:')}</span>
+                  <span className="font-extrabold text-slate-900">{sellerName}</span>
+                </div>
+              )}
+              {lay.showPrinterPerson !== false && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{lay.printerPersonLabel || t('القائم بالطباعة:', 'Printed By:')}</span>
+                  <span className="font-extrabold text-blue-700">{printerName}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-500">{t('الدفع:', 'Method:')}</span>
                 <span className="font-bold">{invoice.paymentMethod}</span>
@@ -507,16 +577,27 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
             <table className="w-full text-[11px] border-t border-dashed border-slate-300">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-1.5 text-start">{t('الصنف', 'Item')}</th>
-                  <th className="py-1.5 text-center">{t('ك', 'Q')}</th>
-                  <th className="py-1.5 text-end">{t('الإجمالي', 'Total')}</th>
+                  <th className="py-1.5 text-start">{lay.tableProductLabel || t('الصنف', 'Item')}</th>
+                  <th className="py-1.5 text-center">{lay.tableQtyLabel || t('ك', 'Q')}</th>
+                  {lay.showUnitPriceCol && <th className="py-1.5 text-center">{lay.tableUnitPriceLabel || 'السعر'}</th>}
+                  {activeCustomProdCols.map((ci) => (
+                    <th key={ci} className="py-1.5 text-center">{lay.productCustomFieldLabels?.[ci] || `حقل ${ci + 1}`}</th>
+                  ))}
+                  <th className="py-1.5 text-end">{lay.tableSubtotalLabel || t('الإجمالي', 'Total')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(invoice.items || []).map((line, i) => (
                   <tr key={i}>
-                    <td className="py-1.5 font-bold text-slate-800">{line.name}</td>
+                    <td className="py-1.5 font-bold text-slate-800">
+                      {line.name}
+                      {lay.showSku && line.sku && <span className="block text-[9px] text-slate-400 font-mono">{line.sku}</span>}
+                    </td>
                     <td className="py-1.5 text-center">{line.qty}</td>
+                    {lay.showUnitPriceCol && <td className="py-1.5 text-center">{formatMoney(line.price)}</td>}
+                    {activeCustomProdCols.map((ci) => (
+                      <td key={ci} className="py-1.5 text-center text-slate-500">{line[`customField${ci + 1}`] || '—'}</td>
+                    ))}
                     <td className="py-1.5 text-end font-bold">{formatMoney(line.qty * line.price)}</td>
                   </tr>
                 ))}
@@ -589,11 +670,17 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
             </div>
 
             <div className="pt-2 border-t border-dashed border-slate-300 flex flex-col items-center gap-1.5 text-center">
-              <QrCodeSvg value={qrPayload} size={paperWidth === '58mm' ? 84 : 100} />
-              <div className="text-[10px] font-extrabold text-blue-700">
-                {t('امسح الباركود لفتح كشف حساب العميل', 'Scan QR to open Customer Account')}
-              </div>
-              <div className="text-[10px] font-bold text-slate-600">{settings.invoiceFooter}</div>
+              {lay.showQrCode !== false && (
+                <>
+                  <QrCodeSvg value={qrPayload} size={paperWidth === '58mm' ? 84 : 100} />
+                  {lay.showQrCodeLabel !== false && (
+                    <div className="text-[10px] font-extrabold text-blue-700">
+                      {t('امسح الباركود لفتح كشف حساب العميل', 'Scan QR to open Customer Account')}
+                    </div>
+                  )}
+                </>
+              )}
+              <div className="text-[10px] font-bold text-slate-600">{lay.footerText || settings.invoiceFooter}</div>
             </div>
           </div>
         </div>

@@ -121,6 +121,7 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
   // =========================================================================
   const priceGroups = addonData.price_groups || [];
   const invoiceSchemes = addonData.invoice_schemes || [];
+  const invoiceLayouts = addonData.invoice_layouts || [];
   const branchStaffMap = useMemo(() => {
     const m = {};
     (addonData.branch_staff_map || []).forEach((r) => {
@@ -364,8 +365,10 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
                 >
                   <option value="Slim Thermal 80mm">Slim Thermal 80mm (افتراضي)</option>
+                  <option value="شكل المغربي الحالي (الافتراضي)">شكل المغربي الحالي (الافتراضي)</option>
                   <option value="Thermal 58mm">Thermal 58mm</option>
                   <option value="Classic A4">Classic A4</option>
+                  {invoiceLayouts.map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}
                 </select>
               </div>
               <div>
@@ -376,8 +379,10 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
                 >
                   <option value="Classic A4">Classic A4 (افتراضي)</option>
+                  <option value="شكل المغربي الحالي (الافتراضي)">شكل المغربي الحالي (الافتراضي)</option>
                   <option value="Slim Thermal 80mm">Slim Thermal 80mm</option>
                   <option value="ZATCA QR Layout">ZATCA QR Layout</option>
+                  {invoiceLayouts.map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}
                 </select>
               </div>
 
@@ -998,12 +1003,16 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                       </select>
                       <select value={bForm.invoiceLayoutPos} onChange={(e) => setBForm({ ...bForm, invoiceLayoutPos: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
                         <option value="Slim Thermal 80mm">تنسيق POS: Slim Thermal 80mm</option>
+                        <option value="شكل المغربي الحالي (الافتراضي)">تنسيق POS: شكل المغربي الحالي</option>
                         <option value="Thermal 58mm">تنسيق POS: Thermal 58mm</option>
                         <option value="Classic A4">تنسيق POS: Classic A4</option>
+                        {invoiceLayouts.map((l) => <option key={l.id} value={l.name}>تنسيق POS: {l.name}</option>)}
                       </select>
                       <select value={bForm.invoiceLayoutSale} onChange={(e) => setBForm({ ...bForm, invoiceLayoutSale: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 font-bold">
                         <option value="Classic A4">تخطيط البيع: Classic A4</option>
+                        <option value="شكل المغربي الحالي (الافتراضي)">تخطيط البيع: شكل المغربي الحالي</option>
                         <option value="Slim Thermal 80mm">تخطيط البيع: Slim Thermal 80mm</option>
+                        {invoiceLayouts.map((l) => <option key={l.id} value={l.name}>تخطيط البيع: {l.name}</option>)}
                       </select>
                     </div>
                   )}

@@ -18,6 +18,7 @@ import {
 import { CURRENCIES } from '../data/seedData';
 import { useApp } from '../context/AppContext';
 import { BusinessSettingsPage } from './BusinessSettingsPage';
+import { InvoiceSchemesAndLayoutsPage } from './InvoiceSchemesAndLayoutsPage';
 import { printThermalHtml } from '../components/InvoiceReceiptModal';
 
 export function SystemSuitePage({ mode }) {
@@ -211,68 +212,10 @@ export function SystemSuitePage({ mode }) {
   }
 
   // =========================================================================
-  // 3. /invoice-schemes — شكل الفاتورة (2 Exact Tabs)
+  // 3. /invoice-schemes — شكل الفاتورة (Cash Cloud Exact Settings & Current Default)
   // =========================================================================
   if (mode === 'invoice-schemes') {
-    return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-blue-600" />
-            {t('شكل الفاتورة وإدارة تسلسل الفواتير', 'Invoice Layouts & Schemes')}
-          </h1>
-          <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200">
-            <button onClick={() => setInvTab('layouts')} className={`px-4 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${invTab === 'layouts' ? 'gradient-brand-rtl text-white' : 'text-slate-600'}`}>{t('أشكال الفواتير', 'Invoice Layouts')}</button>
-            <button onClick={() => setInvTab('schemes')} className={`px-4 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${invTab === 'schemes' ? 'gradient-brand-rtl text-white' : 'text-slate-600'}`}>{t('تسلسل الفواتير', 'Invoice Schemes')}</button>
-          </div>
-        </div>
-
-        {invTab === 'layouts' ? (
-          <div className="grid sm:grid-cols-3 gap-4">
-            {[
-              { name: 'Slim Thermal 80mm (افتراضي)', desc: 'تصميم إيصال حراري سريع مع رمز QR', branches: 'الفرع الرئيسي' },
-              { name: 'Classic A4 Tax Invoice', desc: 'فاتورة ضريبية قياسية مقاس A4 كاملة التفاصيل', branches: 'فرع المعادي' },
-              { name: 'ZATCA Phase 2 QR Layout', desc: 'متوافق مع الفاتورة الإلكترونية ورموز QR', branches: 'كل الفروع' },
-            ].map((lay, i) => (
-              <div key={i} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-2">
-                <div className="font-black text-sm text-slate-900">{lay.name}</div>
-                <div className="text-xs text-slate-500">{lay.desc}</div>
-                <div className="text-[11px] font-bold text-emerald-700 pt-2 border-t border-slate-100">
-                  {t('المستخدمة في:', 'Used in:')} {lay.branches}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50 text-slate-500">
-                <tr>
-                  <th className="px-4 py-3 text-start">{t('الإسم', 'Name')}</th>
-                  <th className="px-4 py-3 text-start">{t('الاختصار', 'Prefix')}</th>
-                  <th className="px-4 py-3 text-center">{t('النوع', 'Type')}</th>
-                  <th className="px-4 py-3 text-center">{t('تبدأ من', 'Start From')}</th>
-                  <th className="px-4 py-3 text-center">{t('عدد الفواتير', 'Count')}</th>
-                  <th className="px-4 py-3 text-center">{t('عدد الأرقام', 'Digits')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {schemes.map((s) => (
-                  <tr key={s.id}>
-                    <td className="px-4 py-3 font-extrabold text-slate-900">{s.name}</td>
-                    <td className="px-4 py-3 font-mono font-bold text-blue-600">{s.prefix}</td>
-                    <td className="px-4 py-3 text-center">{s.type}</td>
-                    <td className="px-4 py-3 text-center font-mono">{s.start}</td>
-                    <td className="px-4 py-3 text-center font-bold">{s.count}</td>
-                    <td className="px-4 py-3 text-center">{s.digits}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    );
+    return <InvoiceSchemesAndLayoutsPage />;
   }
 
   // =========================================================================
