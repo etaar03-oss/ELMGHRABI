@@ -882,12 +882,12 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 w-full max-w-full pb-24 lg:pb-0">
         {/* Exact Cash Cloud Emerald-to-Blue Gradient Top Header Bar */}
-        <header className="min-h-14 gradient-brand-rtl text-white sticky top-0 z-30 px-2 sm:px-5 py-1.5 flex items-center justify-between gap-1 sm:gap-2 max-w-full shadow-sm no-print">
+        <header className="min-h-14 gradient-brand-rtl text-white sticky top-0 z-30 px-2 sm:px-5 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-1 sm:gap-2 max-w-full shadow-sm no-print">
           {/* Right Controls (RTL start) */}
           <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              className="lg:hidden p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer shrink-0"
               title="Menu"
             >
               <Menu className="w-5 h-5" />
@@ -969,7 +969,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             </div>
 
             {/* Calculator Button */}
-            <div className="relative">
+            <div className="relative hidden sm:block">
               <button
                 onClick={() => {
                   setShowCalc(!showCalc);
@@ -981,7 +981,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                 <Calculator className="w-4 h-4" />
               </button>
               {showCalc && (
-                <div className="absolute top-11 start-0 w-60 max-w-[calc(100vw-24px)] bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-3 z-50">
+                <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:top-11 sm:start-0 sm:w-60 bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-3 z-50">
                   <div className="flex items-center justify-between text-xs font-extrabold text-slate-600 mb-2">
                     <span>{t('آلة حاسبة', 'Calculator')}</span>
                     <button onClick={() => setShowCalc(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
@@ -1026,15 +1026,15 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                   setShowQuickCreate(!showQuickCreate);
                   setShowCalc(false);
                 }}
-                className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer"
+                className="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer"
                 title={t('إنشاء سريع', 'Quick Create')}
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 <span className="hidden sm:inline">{t('انشاء', 'Create')}</span>
-                <ChevronDown className="w-3 h-3" />
+                <ChevronDown className="hidden sm:inline w-3 h-3" />
               </button>
               {showQuickCreate && (
-                <div className="absolute top-11 start-0 w-56 max-w-[calc(100vw-24px)] bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs font-bold">
+                <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:top-11 sm:start-0 sm:w-56 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs font-bold">
                   <div className="px-2.5 py-1 text-[10px] font-black text-emerald-600">{t('العمليات الأساسية', 'Core Operations')}</div>
                   {[
                     { tab: 'products-create', label: t('اضافة صنف', 'Add Product') },
@@ -1078,14 +1078,14 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               )}
             </div>
 
-            {/* POS Shortcut (الكاشير) */}
+            {/* POS Shortcut (الكاشير) — bottom nav handles mobile POS */}
             {checkTabAccess('pos').allowed && (
               <button
                 onClick={() => onSelectTab('pos')}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-extrabold cursor-pointer"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-extrabold cursor-pointer"
               >
                 <LayoutGrid className="w-4 h-4" />
-                <span className="hidden sm:inline">{t('الكاشير', 'POS')}</span>
+                <span>{t('الكاشير', 'POS')}</span>
               </button>
             )}
 
@@ -1124,10 +1124,11 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             {isSuperAdmin && (
               <button
                 onClick={() => onSelectTab('superadmin')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 text-slate-900 hover:bg-amber-300 text-xs font-black shadow-xs cursor-pointer"
+                className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-amber-400 text-slate-900 hover:bg-amber-300 text-xs font-black shadow-xs cursor-pointer shrink-0"
+                title={t('لوحة المدير العام', 'Super Admin')}
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>{t('لوحة المدير العام', 'Super Admin')}</span>
+                <span className="hidden sm:inline">{t('لوحة المدير العام', 'Super Admin')}</span>
                 {pendingReqCount > 0 && (
                   <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
                     {pendingReqCount}
@@ -1156,9 +1157,10 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             {/* Language Toggle */}
             <button
               onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] sm:text-xs font-bold cursor-pointer"
+              title={t('تغيير اللغة', 'Switch Language')}
             >
-              <Globe className="w-3.5 h-3.5" />
+              <Globe className="hidden sm:inline w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
             </button>
 
@@ -1211,7 +1213,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               </button>
 
               {showBellMenu && (
-                <div className="absolute top-11 end-0 w-96 max-w-[calc(100vw-20px)] bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50 text-xs">
+                <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:top-11 sm:end-0 sm:w-96 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50 text-xs">
                   <div className="px-4 py-3 gradient-brand-rtl text-white space-y-2">
                     <div className="flex items-center justify-between">
                       <div className="font-black flex items-center gap-1.5">
@@ -1580,13 +1582,14 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             <div className="relative">
               <button
                 onClick={() => setShowUserMenu(!showUserMenu)}
-                className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer"
+                className="inline-flex items-center gap-1 sm:gap-1.5 p-1.5 sm:px-2.5 sm:py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-extrabold cursor-pointer"
+                title={user?.displayName || 'المغربي'}
               >
                 <UserCircle2 className="w-4 h-4 shrink-0" />
-                <span className="max-w-[56px] sm:max-w-[90px] truncate">{user?.displayName || 'المغربي'}</span>
+                <span className="hidden sm:inline max-w-[90px] truncate">{user?.displayName || 'المغربي'}</span>
               </button>
               {showUserMenu && (
-                <div className="absolute top-11 end-0 w-56 max-w-[calc(100vw-24px)] bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs">
+                <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:top-11 sm:end-0 sm:w-56 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 text-xs">
                   <div className="px-3 py-2 border-b border-slate-100 mb-1">
                     <div className="font-black text-slate-900 truncate">{user?.displayName}</div>
                     <div className="text-[11px] text-slate-500 truncate">{user?.email}</div>

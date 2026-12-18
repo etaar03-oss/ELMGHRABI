@@ -92,10 +92,10 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
       </div>
 
       {/* Header */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200/80 shadow-2xs">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-16 py-2 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="shrink-0">
-            <BrandLogo size={36} />
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200/80 shadow-2xs pt-[env(safe-area-inset-top)]">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 min-h-14 sm:min-h-16 py-2 flex items-center justify-between gap-1.5 sm:gap-3">
+          <div className="shrink-0 origin-start scale-90 sm:scale-100">
+            <BrandLogo size={34} />
           </div>
           <nav className="hidden lg:flex items-center gap-6 text-sm font-bold text-slate-600">
             <a href="#features" className="hover:text-blue-600 transition">{t('المميزات', 'Features')}</a>
@@ -107,21 +107,21 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
               <a href="#share-kit" className="hover:text-emerald-600 transition">{t('نشر ومشاركة', 'Share Kit')}</a>
             )}
           </nav>
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
               className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full border border-slate-200 bg-white text-[11px] sm:text-xs font-bold hover:bg-slate-50 cursor-pointer"
             >
-              <Globe className="w-3.5 h-3.5 text-blue-600" />
+              <Globe className="hidden sm:inline w-3.5 h-3.5 text-blue-600" />
               {lang === 'ar' ? 'EN' : 'عربي'}
             </button>
             {isLoggedIn ? (
               <button
                 onClick={() => onNavigate('dashboard')}
-                className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-full gradient-brand text-white text-[11px] sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full gradient-brand text-white text-[11px] sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                {t('لوحة التحكم', 'Back to App')}
+                {t('لوحة التحكم', 'Dashboard')}
               </button>
             ) : (
               <>
@@ -135,7 +135,8 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
                   onClick={() => onNavigate('register')}
                   className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full gradient-brand text-white text-[11px] sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer whitespace-nowrap"
                 >
-                  {t(trialLabels.headerBtnAr, trialLabels.headerBtnEn)}
+                  <span className="sm:hidden">{t('جرب مجاناً', 'Free Trial')}</span>
+                  <span className="hidden sm:inline">{t(trialLabels.headerBtnAr, trialLabels.headerBtnEn)}</span>
                 </button>
               </>
             )}

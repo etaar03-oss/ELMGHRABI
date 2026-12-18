@@ -74,7 +74,8 @@ export function HowToStartWidget({ onSelectTab }) {
       <button
         type="button"
         onClick={() => setPopoverOpen((p) => !p)}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-xs font-extrabold cursor-pointer transition"
+        className="inline-flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg hover:bg-white/15 text-xs font-extrabold cursor-pointer transition"
+        title={t('كيف أبدأ؟ — اختر نشاطك التجاري', 'How to Start?')}
       >
         <PlayCircle className="w-4 h-4" />
         <span className="hidden md:inline">{t('كيف أبدأ؟', 'How to Start?')}</span>
@@ -84,7 +85,7 @@ export function HowToStartWidget({ onSelectTab }) {
       {popoverOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setPopoverOpen(false)} />
-          <div className="absolute top-11 start-0 w-[340px] sm:w-[400px] max-w-[calc(100vw-24px)] bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-4 z-50">
+          <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:top-11 sm:start-0 sm:w-[400px] bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-4 z-50">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
               <div className="font-black text-sm text-slate-900 flex items-center gap-1.5">
                 <PlayCircle className="w-4 h-4 text-blue-600" />
