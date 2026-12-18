@@ -387,7 +387,7 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
       <div class="box">
         <div class="row"><span>قيمة القسط الإجمالية:</span><span class="bold">${formatMoney(rec.installmentTotal)}</span></div>
         <div class="row"><span>إجمالي المدفوع للقسط:</span><span class="bold">${formatMoney(rec.totalPaidOnRow)}</span></div>
-        <div class="row"><span>المتبقي على هذا القسط:</span><span class="bold">${formatMoney(rec.remainingOnRow)}</span></div>
+        <div class="row"><span>المديونية المتبقية من هذا القسط:</span><span class="bold">${formatMoney(rec.remainingOnRow)}</span></div>
       </div>
       <div class="total-box">
         <div class="row bold" style="font-size:${isThermal ? '13px' : '15px'};color:#065f46">
@@ -395,8 +395,8 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
           <span>${formatMoney(rec.collectedNow)}</span>
         </div>
         <div class="row" style="font-size:${isThermal ? '11px' : '13px'};color:#b45309;margin-top:4px">
-          <span>إجمالي المتبقي على العقد بالكامل:</span>
-          <span class="bold">${formatMoney(rec.contractRemainingAfter)}</span>
+          <span>المديونية المتبقية:</span>
+          <span class="bold">${rec.contractRemainingAfter <= 0.01 ? 'خالص بالكامل (0)' : formatMoney(rec.contractRemainingAfter)}</span>
         </div>
       </div>
       ${rec.notes ? `<div class="row"><span>ملاحظات:</span><span>${rec.notes}</span></div>` : ''}
@@ -1664,12 +1664,46 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
               <div><div className="text-[10px] text-slate-500">المتبقي</div><div className="font-black text-rose-600">{formatMoney(collectTarget.remainingAmount)}</div></div>
             </div>
 
+            {collectTarget.remainingAmount > 0.01 && (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold text-slate-500">سداد جزئي أو كامل:</span>
+                  {[
+                    { label: 'جزئي 25%', amt: Math.round(collectTarget.remainingAmount * 0.25 * 100) / 100 },
+                    { label: 'جزئي 50%', amt: Math.round(collectTarget.remainingAmount * 0.5 * 100) / 100 },
+                    { label: 'جزئي 75%', amt: Math.round(collectTarget.remainingAmount * 0.75 * 100) / 100 },
+                    { label: 'كامل القسط', amt: collectTarget.remainingAmount },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => setCollectForm((p) => ({ ...p, amount: String(opt.amt) }))}
+                      className={`px-2 py-1 rounded-lg font-black text-[10px] border cursor-pointer ${
+                        Number(collectForm.amount) === opt.amt
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-slate-50 hover:bg-blue-50 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {Number(collectForm.amount || 0) > 0 && Number(collectForm.amount || 0) < collectTarget.remainingAmount - 0.01 && (
+                  <div className="text-[10px] font-black text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+                    سداد جزئي من القسط — المديونية المتبقية من هذا القسط بعد السداد:{' '}
+                    {formatMoney(Math.max(0, collectTarget.remainingAmount - Number(collectForm.amount || 0)))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">المبلغ المدفوع:*</label>
                 <input
                   type="number"
                   step="0.01"
+                  max={collectTarget.remainingAmount > 0 ? collectTarget.remainingAmount : undefined}
                   required
                   value={collectForm.amount}
                   onChange={(e) => setCollectForm((p) => ({ ...p, amount: e.target.value }))}
@@ -1683,11 +1717,15 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
                   onChange={(e) => setCollectForm((p) => ({ ...p, paymentMethod: e.target.value }))}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-bold"
                 >
-                  <option value="نقدا">نقدا</option>
-                  <option value="بطاقة">بطاقة</option>
+                  <option value="نقدا">نقداً (خزينة)</option>
+                  <option value="بطاقة ائتمان / POS">بطاقة ائتمان / POS</option>
                   <option value="تحويل بنكي">تحويل بنكي</option>
-                  <option value="فودافون كاش / محفظة">فودافون كاش / محفظة</option>
+                  <option value="إنستا باي">إنستا باي (InstaPay)</option>
+                  <option value="فودافون كاش / محفظة">فودافون كاش / محفظة إلكترونية</option>
+                  <option value="أورنج / اتصالات كاش">أورنج / اتصالات كاش</option>
                   <option value="شيك بنكي">شيك بنكي</option>
+                  <option value="نقداً + تحويل بنكي">دفع مقسم (نقداً + تحويل بنكي)</option>
+                  <option value="نقداً + محفظة إلكترونية">دفع مقسم (نقداً + محفظة إلكترونية)</option>
                 </select>
               </div>
               <div>
@@ -1762,7 +1800,7 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
               <div className="flex justify-between"><span className="text-slate-500">تاريخ التحصيل:</span><span className="font-mono">{receiptData.paidDate}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">طريقة الدفع:</span><span className="font-bold">{receiptData.paymentMethod}</span></div>
               <div className="flex justify-between pt-2 border-t border-slate-200"><span className="font-bold text-emerald-700">المبلغ المحصل الآن:</span><span className="font-black text-base text-emerald-700">{formatMoney(receiptData.collectedNow)}</span></div>
-              <div className="flex justify-between"><span className="font-bold text-amber-700">إجمالي المتبقي على العقد:</span><span className="font-black text-amber-700">{formatMoney(receiptData.contractRemainingAfter)}</span></div>
+              <div className="flex justify-between"><span className="font-bold text-amber-700">المديونية المتبقية:</span><span className="font-black text-amber-700">{receiptData.contractRemainingAfter <= 0.01 ? 'خالص بالكامل (0)' : formatMoney(receiptData.contractRemainingAfter)}</span></div>
               <div className="flex justify-center pt-2">
                 <QrCodeSvg value={`${receiptData.receiptNo}|${receiptData.customerName}|${receiptData.collectedNow}`} size={72} />
               </div>
@@ -1789,7 +1827,7 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <a
-                href={`https://wa.me/${String(receiptData.customerPhone || '201124158545').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`✅ إيصال تحصيل قسط (${receiptData.receiptNo})\nالعميل: ${receiptData.customerName}\nالقسط رقم: #${receiptData.installmentNo} من ${receiptData.totalInstallments}\nالمبلغ المدفوع: ${formatMoney(receiptData.collectedNow)}\nالمتبقي على العقد: ${formatMoney(receiptData.contractRemainingAfter)}\nشكراً لتعاملكم معنا — ${settings.businessName || 'المغربي كلاود'}`)}`}
+                href={`https://wa.me/${String(receiptData.customerPhone || '201124158545').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`✅ إيصال تحصيل قسط (${receiptData.receiptNo})\nالعميل: ${receiptData.customerName}\nالقسط رقم: #${receiptData.installmentNo} من ${receiptData.totalInstallments}\nالمبلغ المدفوع: ${formatMoney(receiptData.collectedNow)}\nالمديونية المتبقية: ${receiptData.contractRemainingAfter <= 0.01 ? 'خالص بالكامل' : formatMoney(receiptData.contractRemainingAfter)}\nشكراً لتعاملكم معنا — ${settings.businessName || 'المغربي كلاود'}`)}`}
                 target="_blank"
                 rel="noreferrer"
                 className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center justify-center gap-1.5"

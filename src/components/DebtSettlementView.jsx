@@ -8,10 +8,12 @@ import {
   FileText,
   History,
   MessageCircle,
+  Plus,
   Printer,
   Receipt,
   Search,
   Sparkles,
+  Trash2,
   Users,
   Wallet,
   X,
@@ -42,12 +44,30 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
   const [statusFilter, setStatusFilter] = useState('debt'); // 'all' | 'debt' | 'overdue' | 'settled'
   const [selectedCustKey, setSelectedCustKey] = useState('');
   const [planFilterId, setPlanFilterId] = useState('all');
+  const [selectedRowKeys, setSelectedRowKeys] = useState([]); // optional subset of `${planId}::${no}`
+  const [partialMode, setPartialMode] = useState(false);
   const [payAmount, setPayAmount] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('نقدا');
+  const [paymentMethod, setPaymentMethod] = useState('نقداً');
+  const [splitMode, setSplitMode] = useState(false);
+  const [splitRows, setSplitRows] = useState([
+    { method: 'نقداً', amount: '' },
+    { method: 'تحويل بنكي', amount: '' },
+  ]);
   const [paidDate, setPaidDate] = useState(todayIso);
   const [notes, setNotes] = useState('');
   const [autoPrint, setAutoPrint] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
+  const PAYMENT_METHODS = [
+    { value: 'نقداً', label: 'نقداً (خزينة)' },
+    { value: 'بطاقة ائتمان / POS', label: 'بطاقة ائتمان / POS' },
+    { value: 'تحويل بنكي', label: 'تحويل بنكي' },
+    { value: 'إنستا باي', label: 'إنستا باي (InstaPay)' },
+    { value: 'فودافون كاش', label: 'فودافون كاش' },
+    { value: 'أورنج / اتصالات كاش', label: 'أورنج / اتصالات كاش' },
+    { value: 'شيك بنكي', label: 'شيك بنكي' },
+    { value: 'خصم من الرصيد', label: 'خصم / تسوية من الرصيد' },
+  ];
 
   const [historySearch, setHistorySearch] = useState('');
   const [activeVoucher, setActiveVoucher] = useState(null);
@@ -227,9 +247,16 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
     [scopedRows]
   );
 
+  const targetedOpenRows = useMemo(() => {
+    if (!selectedRowKeys.length) return scopedOpenRows;
+    const set = new Set(selectedRowKeys);
+    const matched = scopedOpenRows.filter((r) => set.has(`${r.planId}::${r.no}`));
+    return matched.length > 0 ? matched : scopedOpenRows;
+  }, [scopedOpenRows, selectedRowKeys]);
+
   const scopedRemainingTotal = useMemo(
-    () => Math.round(scopedOpenRows.reduce((s, r) => s + r.remainingAmount, 0) * 100) / 100,
-    [scopedOpenRows]
+    () => Math.round(targetedOpenRows.reduce((s, r) => s + r.remainingAmount, 0) * 100) / 100,
+    [targetedOpenRows]
   );
 
   const scopedOverdueTotal = useMemo(
@@ -242,13 +269,25 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
     [scopedOpenRows]
   );
 
+  const splitTotalAmount = useMemo(
+    () =>
+      Math.round(
+        splitRows.reduce((s, r) => s + Math.max(0, Number(r.amount || 0)), 0) * 100
+      ) / 100,
+    [splitRows]
+  );
+
+  const effectivePayAmount = splitMode ? splitTotalAmount : Number(payAmount || 0);
+
   // Live FIFO Allocation Preview BEFORE submitting
   const previewAllocations = useMemo(() => {
-    const amt = Math.max(0, Math.round(Number(payAmount || 0) * 100) / 100);
-    if (!amt || scopedOpenRows.length === 0) return { items: [], applied: 0, remainingAfter: activeCustomer?.totalRemaining || 0 };
+    const amt = Math.max(0, Math.round(effectivePayAmount * 100) / 100);
+    if (!amt || targetedOpenRows.length === 0) {
+      return { items: [], applied: 0, remainingAfter: activeCustomer?.totalRemaining || 0 };
+    }
     let left = amt;
     const items = [];
-    for (const row of scopedOpenRows) {
+    for (const row of targetedOpenRows) {
       if (left <= 0.009) break;
       const take = Math.min(row.remainingAmount, Math.round(left * 100) / 100);
       if (take <= 0) continue;
@@ -265,7 +304,7 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
     const applied = Math.round((amt - left) * 100) / 100;
     const remainingAfter = Math.max(0, Math.round(((activeCustomer?.totalRemaining || 0) - applied) * 100) / 100);
     return { items, applied, remainingAfter };
-  }, [payAmount, scopedOpenRows, activeCustomer]);
+  }, [effectivePayAmount, targetedOpenRows, activeCustomer]);
 
   // Global KPI stats
   const kpis = useMemo(() => {
@@ -287,12 +326,29 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
   const selectCustomer = (cust) => {
     setSelectedCustKey(cust.key);
     setPlanFilterId('all');
+    setSelectedRowKeys([]);
+    setPartialMode(false);
     const firstOpen = cust.rows.find((r) => r.remainingAmount > 0.01);
-    setPayAmount(firstOpen ? String(firstOpen.remainingAmount) : '');
+    const initialAmt = firstOpen ? String(firstOpen.remainingAmount) : '';
+    setPayAmount(initialAmt);
+    setSplitRows([
+      { method: 'نقداً', amount: initialAmt },
+      { method: 'تحويل بنكي', amount: '' },
+    ]);
     setNotes('');
     if (statusFilter === 'debt' && cust.totalRemaining <= 0.01) setStatusFilter('all');
     if (statusFilter === 'overdue' && cust.overdueAmount <= 0.01) setStatusFilter('all');
     if (statusFilter === 'settled' && cust.totalRemaining > 0.01) setStatusFilter('all');
+  };
+
+  const applyQuickAmount = (amtVal) => {
+    const clean = Math.max(0, Math.round(Number(amtVal || 0) * 100) / 100);
+    setPayAmount(String(clean));
+    if (splitMode) {
+      setSplitRows((prev) =>
+        prev.map((row, idx) => (idx === 0 ? { ...row, amount: String(clean) } : { ...row, amount: '' }))
+      );
+    }
   };
 
   // Consolidated High-Craft Receipt Print (80mm Thermal & A4)
@@ -347,10 +403,17 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
         <div class="row"><span>إجمالي المديونية قبل السداد:</span><span class="bold">${formatMoney(voucher.debtBefore)}</span></div>
         <div class="row" style="color:#059669"><span>المبلغ المدفوع الآن:</span><span class="bold">${formatMoney(voucher.amountPaid)}</span></div>
         <div class="row" style="color:${voucher.debtAfter <= 0.01 ? '#059669' : '#b45309'}">
-          <span>الرصيد المتبقي بعد السداد:</span>
+          <span>المديونية المتبقية:</span>
           <span class="bold">${voucher.debtAfter <= 0.01 ? 'خالص بالكامل (0)' : formatMoney(voucher.debtAfter)}</span>
         </div>
       </div>
+
+      ${Array.isArray(voucher.paymentBreakdown) && voucher.paymentBreakdown.length > 1 ? `
+        <div class="box">
+          <div class="bold" style="margin-bottom:4px;">تفاصيل طرق السداد:</div>
+          ${voucher.paymentBreakdown.map((sp) => `<div class="row"><span>${sp.method}</span><span class="bold">${formatMoney(sp.amount)}</span></div>`).join('')}
+        </div>
+      ` : ''}
 
       <div class="total-box">
         <div class="row bold" style="font-size:${isThermal ? '13px' : '15px'};color:#065f46">
@@ -393,7 +456,7 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
   const handleConfirmDebtPayment = async (e) => {
     e.preventDefault();
     if (!activeCustomer) return;
-    const rawAmt = Number(payAmount || 0);
+    const rawAmt = effectivePayAmount;
     if (rawAmt <= 0) {
       return showToast(t('أدخل مبلغ سداد أكبر من صفر', 'Enter payment amount greater than 0'), 'error');
     }
@@ -401,6 +464,14 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
       return showToast(t('لا توجد مديونية مفتوحة لهذا العميل في النطاق المحدد', 'No open debt in selected scope'), 'info');
     }
     const cappedAmt = Math.min(rawAmt, scopedRemainingTotal);
+    const activeSplits = splitMode
+      ? splitRows
+          .map((sp) => ({ method: sp.method, amount: Math.round(Number(sp.amount || 0) * 100) / 100 }))
+          .filter((sp) => sp.amount > 0)
+      : [{ method: paymentMethod, amount: cappedAmt }];
+    if (splitMode && activeSplits.length === 0) {
+      return showToast(t('أدخل قيمة واحدة على الأقل في طرق الدفع المقسمة', 'Enter at least one split payment amount'), 'error');
+    }
     setSubmitting(true);
     try {
       const voucher = await settleCustomerDebts({
@@ -409,6 +480,8 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
         customerPhone: activeCustomer.customerPhone,
         amount: cappedAmt,
         paymentMethod,
+        paymentSplits: activeSplits,
+        selectedRowKeys: selectedRowKeys.length > 0 ? selectedRowKeys : null,
         paidDate: paidDate || todayIso,
         notes,
         planFilterId,
@@ -416,6 +489,12 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
       if (voucher) {
         setActiveVoucher(voucher);
         setPayAmount('');
+        setSelectedRowKeys([]);
+        setPartialMode(false);
+        setSplitRows([
+          { method: 'نقداً', amount: '' },
+          { method: 'تحويل بنكي', amount: '' },
+        ]);
         setNotes('');
         if (autoPrint) {
           setTimeout(() => printDebtVoucher(voucher, 'thermal'), 180);
@@ -446,8 +525,8 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
       `العميل: ${voucher.customerName}\n` +
       `التاريخ: ${voucher.paidDate}\n` +
       `المبلغ المدفوع الآن: ${formatMoney(voucher.amountPaid)}\n` +
-      `الرصيد قبل السداد: ${formatMoney(voucher.debtBefore)}\n` +
-      `المتبقي الحالي: ${voucher.debtAfter <= 0.01 ? 'خالص بالكامل' : formatMoney(voucher.debtAfter)}\n` +
+      `المديونية قبل السداد: ${formatMoney(voucher.debtBefore)}\n` +
+      `المديونية المتبقية: ${voucher.debtAfter <= 0.01 ? 'خالص بالكامل' : formatMoney(voucher.debtAfter)}\n` +
       `طريقة الدفع: ${voucher.paymentMethod}\n` +
       `${settings?.businessName || 'المغــــــربي كلاود'}`;
     const url = phone
@@ -832,6 +911,26 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                   </div>
 
                   {/* Scope Selector (All contracts vs Specific invoice) */}
+                  {selectedRowKeys.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px]">
+                      <span className="font-black text-amber-900">
+                        {partialMode
+                          ? t(`سداد جزئي / محدد على ${selectedRowKeys.length} قسط مختار (إجمالي المستحق: ${formatMoney(scopedRemainingTotal)})`, `Partial / selected payment (${selectedRowKeys.length} rows — ${formatMoney(scopedRemainingTotal)})`)
+                          : t(`تم تحديد ${selectedRowKeys.length} قسط معين للسداد (إجماليها: ${formatMoney(scopedRemainingTotal)})`, `Selected ${selectedRowKeys.length} installments (${formatMoney(scopedRemainingTotal)})`)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRowKeys([]);
+                          setPartialMode(false);
+                        }}
+                        className="px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-800 font-black cursor-pointer"
+                      >
+                        {t('إلغاء التحديد (تلقائي لكل الأقساط)', 'Clear Selection')}
+                      </button>
+                    </div>
+                  )}
+
                   <div className="grid sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">{t('نطاق السداد', 'Payment Scope')}</label>
@@ -839,7 +938,9 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                         value={planFilterId}
                         onChange={(e) => {
                           setPlanFilterId(e.target.value);
-                          setPayAmount('');
+                          setSelectedRowKeys([]);
+                          setPartialMode(false);
+                          applyQuickAmount('');
                         }}
                         className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-bold"
                       >
@@ -862,96 +963,288 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                     </div>
 
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">{t('مبلغ السداد المطلوب تحصيله', 'Payment Amount')}</label>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        {splitMode
+                          ? t('إجمالي المبلغ (مجموع طرق الدفع المقسمة)', 'Total Payment (Split Sum)')
+                          : t('مبلغ السداد المطلوب تحصيله', 'Payment Amount')}
+                      </label>
                       <input
                         type="number"
                         step="0.01"
                         min="0.01"
                         max={scopedRemainingTotal > 0 ? scopedRemainingTotal : undefined}
-                        value={payAmount}
+                        value={splitMode ? (splitTotalAmount || '') : payAmount}
+                        readOnly={splitMode}
                         onChange={(e) => setPayAmount(e.target.value)}
                         placeholder={scopedRemainingTotal > 0 ? `الحد الأقصى ${scopedRemainingTotal}` : '0.00'}
                         disabled={scopedRemainingTotal <= 0.009}
-                        className="w-full px-3 py-2.5 rounded-xl border border-emerald-300 bg-white font-black text-emerald-700 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20"
+                        className={`w-full px-3 py-2.5 rounded-xl border font-black text-sm outline-none focus:ring-2 ${
+                          splitMode
+                            ? 'border-blue-300 bg-blue-50/50 text-blue-800'
+                            : 'border-emerald-300 bg-white text-emerald-700 focus:ring-emerald-500/20'
+                        }`}
                       />
                     </div>
                   </div>
 
-                  {/* Quick Fill Amount Chips */}
+                  {/* Quick Fill & Partial Installment Chips */}
                   {scopedRemainingTotal > 0.009 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] font-bold text-slate-500 me-1">{t('تعبئة سريعة:', 'Quick fill:')}</span>
-                      {scopedOpenRows[0] && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold text-slate-500 me-1">{t('خيارات السداد:', 'Payment options:')}</span>
+                        {targetedOpenRows[0] && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartialMode(true);
+                              if (!selectedRowKeys.length) {
+                                setSelectedRowKeys([`${targetedOpenRows[0].planId}::${targetedOpenRows[0].no}`]);
+                              }
+                              applyQuickAmount(Math.round((targetedOpenRows[0].remainingAmount * 0.5) * 100) / 100);
+                            }}
+                            className={`px-2.5 py-1 rounded-lg border font-extrabold cursor-pointer transition ${
+                              partialMode
+                                ? 'bg-amber-500 border-amber-500 text-white'
+                                : 'bg-amber-50 border-amber-200 hover:bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {t('سداد جزئي من القسط', 'Partial Installment')}
+                          </button>
+                        )}
+                        {scopedOpenRows[0] && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartialMode(false);
+                              applyQuickAmount(scopedOpenRows[0].remainingAmount);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-slate-700 font-extrabold cursor-pointer"
+                          >
+                            {t('القسط التالي كاملاً', 'Next Full')} ({formatMoney(scopedOpenRows[0].remainingAmount)})
+                          </button>
+                        )}
+                        {scopedOverdueTotal > 0.009 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartialMode(false);
+                              setSelectedRowKeys([]);
+                              applyQuickAmount(scopedOverdueTotal);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold cursor-pointer"
+                          >
+                            {t('المتأخرات فقط', 'Overdue Only')} ({formatMoney(scopedOverdueTotal)})
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => setPayAmount(String(scopedOpenRows[0].remainingAmount))}
+                          onClick={() => {
+                            setPartialMode(false);
+                            applyQuickAmount(Math.round((scopedRemainingTotal / 2) * 100) / 100);
+                          }}
                           className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-slate-700 font-extrabold cursor-pointer"
                         >
-                          {t('القسط التالي', 'Next Installment')} ({formatMoney(scopedOpenRows[0].remainingAmount)})
+                          50% ({formatMoney(scopedRemainingTotal / 2)})
                         </button>
-                      )}
-                      {scopedOverdueTotal > 0.009 && (
                         <button
                           type="button"
-                          onClick={() => setPayAmount(String(scopedOverdueTotal))}
-                          className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold cursor-pointer"
+                          onClick={() => {
+                            setPartialMode(false);
+                            applyQuickAmount(scopedRemainingTotal);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer"
                         >
-                          {t('المتأخرات فقط', 'Overdue Only')} ({formatMoney(scopedOverdueTotal)})
+                          {t('سداد كامل المديونية', 'Full Settlement')} ({formatMoney(scopedRemainingTotal)})
                         </button>
+                      </div>
+
+                      {/* Partial Installment Fraction Controls when Partial Mode is active or target row partial */}
+                      {(partialMode || (targetedOpenRows[0] && effectivePayAmount > 0 && effectivePayAmount < targetedOpenRows[0].remainingAmount - 0.01)) && targetedOpenRows[0] && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50/80 border border-amber-200/80 rounded-xl px-3 py-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-black text-amber-900">
+                              {t(`نسب السداد الجزئي لقسط #${targetedOpenRows[0].no}:`, `Partial % for #${targetedOpenRows[0].no}:`)}
+                            </span>
+                            {[0.25, 0.5, 0.75].map((pct) => {
+                              const val = Math.round(targetedOpenRows[0].remainingAmount * pct * 100) / 100;
+                              return (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() => applyQuickAmount(val)}
+                                  className="px-2 py-0.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-black cursor-pointer"
+                                >
+                                  {Math.round(pct * 100)}% ({formatMoney(val)})
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {effectivePayAmount > 0 && effectivePayAmount < targetedOpenRows[0].remainingAmount - 0.01 && (
+                            <span className="text-[10px] font-black text-rose-700">
+                              {t('المتبقي من القسط بعد الجزء:', 'Row remaining after:')}{' '}
+                              {formatMoney(Math.max(0, targetedOpenRows[0].remainingAmount - effectivePayAmount))}
+                            </span>
+                          )}
+                        </div>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setPayAmount(String(Math.round((scopedRemainingTotal / 2) * 100) / 100))}
-                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-slate-700 font-extrabold cursor-pointer"
-                      >
-                        50% ({formatMoney(scopedRemainingTotal / 2)})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPayAmount(String(scopedRemainingTotal))}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer"
-                      >
-                        {t('سداد كامل المديونية', 'Full Settlement')} ({formatMoney(scopedRemainingTotal)})
-                      </button>
                     </div>
                   )}
 
-                  {/* Payment Method, Date, Notes */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">{t('طريقة الدفع', 'Method')}</label>
-                      <select
-                        value={paymentMethod}
-                        onChange={(e) => setPaymentMethod(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
-                      >
-                        <option value="نقدا">نقداً (خزينة)</option>
-                        <option value="تحويل بنكي">تحويل بنكي</option>
-                        <option value="بطاقة">بطاقة / ماكينة POS</option>
-                        <option value="انستا باي">إنستا باي (InstaPay)</option>
-                        <option value="فودافون كاش">محفظة إلكترونية</option>
-                        <option value="شيك">شيك بنكي</option>
-                      </select>
+                  {/* Payment Methods Mode Switch: Single Method vs Multi-Method Split Payment */}
+                  <div className="bg-white/80 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-black text-slate-800">{t('طرق وخيارات الدفع', 'Payment Methods & Split Options')}</span>
+                      <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setSplitMode(false)}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                            !splitMode ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {t('طريقة دفع واحدة', 'Single Method')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSplitMode(true);
+                            if (payAmount && Number(payAmount) > 0 && splitTotalAmount <= 0) {
+                              setSplitRows([
+                                { method: paymentMethod || 'نقداً', amount: String(payAmount) },
+                                { method: 'تحويل بنكي', amount: '' },
+                              ]);
+                            }
+                          }}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                            splitMode ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {t('أكثر من طريقة دفع (دفع مقسم)', 'Split / Multiple Methods')}
+                        </button>
+                      </div>
                     </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">{t('تاريخ السداد', 'Payment Date')}</label>
-                      <input
-                        type="date"
-                        value={paidDate}
-                        onChange={(e) => setPaidDate(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">{t('ملاحظات الإيصال', 'Notes')}</label>
-                      <input
-                        type="text"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder={t('اختياري...', 'Optional...')}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                      />
-                    </div>
+
+                    {!splitMode ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">{t('طريقة الدفع', 'Method')}</label>
+                          <select
+                            value={paymentMethod}
+                            onChange={(e) => setPaymentMethod(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                          >
+                            {PAYMENT_METHODS.map((pm) => (
+                              <option key={pm.value} value={pm.value}>{pm.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">{t('تاريخ السداد', 'Payment Date')}</label>
+                          <input
+                            type="date"
+                            value={paidDate}
+                            onChange={(e) => setPaidDate(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">{t('ملاحظات الإيصال', 'Notes')}</label>
+                          <input
+                            type="text"
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            placeholder={t('اختياري...', 'Optional...')}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="space-y-2">
+                          {splitRows.map((sp, idx) => (
+                            <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                              <div className="col-span-6 sm:col-span-5">
+                                <select
+                                  value={sp.method}
+                                  onChange={(e) =>
+                                    setSplitRows((prev) =>
+                                      prev.map((item, i) => (i === idx ? { ...item, method: e.target.value } : item))
+                                    )
+                                  }
+                                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+                                >
+                                  {PAYMENT_METHODS.map((pm) => (
+                                    <option key={pm.value} value={pm.value}>{pm.label}</option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="col-span-4 sm:col-span-5">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={sp.amount}
+                                  onChange={(e) =>
+                                    setSplitRows((prev) =>
+                                      prev.map((item, i) => (i === idx ? { ...item, amount: e.target.value } : item))
+                                    )
+                                  }
+                                  placeholder={t('المبلغ...', 'Amount...')}
+                                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-mono font-black text-emerald-700"
+                                />
+                              </div>
+                              <div className="col-span-2 flex justify-end">
+                                {splitRows.length > 2 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSplitRows((prev) => prev.filter((_, i) => i !== idx))}
+                                    className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                                    title={t('حذف', 'Remove')}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                ) : (
+                                  <span className="text-[10px] font-bold text-slate-400">#{idx + 1}</span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSplitRows((prev) => [
+                                ...prev,
+                                { method: PAYMENT_METHODS[prev.length % PAYMENT_METHODS.length].value, amount: '' },
+                              ])
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-black inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            {t('إضافة وسيلة دفع أخرى', 'Add Payment Method')}
+                          </button>
+                          <div className="flex items-center gap-3 text-[11px]">
+                            <input
+                              type="date"
+                              value={paidDate}
+                              onChange={(e) => setPaidDate(e.target.value)}
+                              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-bold"
+                            />
+                            <span className="font-black text-emerald-700">
+                              {t('مجموع المقسم:', 'Split sum:')} {formatMoney(splitTotalAmount)}
+                            </span>
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                          placeholder={t('ملاحظات الإيصال (اختياري)...', 'Receipt notes (optional)...')}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Real-time FIFO Allocation Preview BEFORE Submit */}
@@ -962,7 +1255,7 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                           {t('معاينة التوزيع التلقائي على الأقساط قبل الحفظ:', 'Auto-allocation preview:')}
                         </span>
                         <span className="font-black text-slate-700">
-                          {t('رصيد العميل بعد السداد:', 'Balance after payment:')}{' '}
+                          {t('المديونية المتبقية:', 'Remaining Debt:')}{' '}
                           <span className={previewAllocations.remainingAfter <= 0.01 ? 'text-emerald-600' : 'text-amber-700'}>
                             {previewAllocations.remainingAfter <= 0.01
                               ? t('خالص بالكامل (0)', 'Settled (0)')
@@ -981,7 +1274,7 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                             }`}
                           >
                             {it.invoiceNumber} • #{it.no}: {formatMoney(it.take)}{' '}
-                            {it.rowAfter <= 0.01 ? '✓ خالص' : `(متبقي ${formatMoney(it.rowAfter)})`}
+                            {it.rowAfter <= 0.01 ? '✓ خالص' : `(جزئي — متبقي ${formatMoney(it.rowAfter)})`}
                           </span>
                         ))}
                       </div>
@@ -1000,7 +1293,7 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                     </label>
                     <button
                       type="submit"
-                      disabled={submitting || scopedRemainingTotal <= 0.009 || Number(payAmount || 0) <= 0}
+                      disabled={submitting || scopedRemainingTotal <= 0.009 || effectivePayAmount <= 0}
                       className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs transition"
                     >
                       <CheckCircle2 className="w-4 h-4" />
@@ -1028,6 +1321,7 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                   <table className="w-full text-[11px]">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0">
                       <tr>
+                        <th className="px-2 py-2.5 text-center no-print">✓</th>
                         <th className="px-3 py-2.5 text-start">{t('العقد / الفاتورة', 'Contract / Invoice')}</th>
                         <th className="px-3 py-2.5 text-center">{t('القسط', 'No')}</th>
                         <th className="px-3 py-2.5 text-center">{t('الاستحقاق', 'Due Date')}</th>
@@ -1035,17 +1329,46 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                         <th className="px-3 py-2.5 text-end">{t('المدفوع', 'Paid')}</th>
                         <th className="px-3 py-2.5 text-end">{t('المتبقي', 'Remaining')}</th>
                         <th className="px-3 py-2.5 text-center">{t('الحالة', 'Status')}</th>
-                        <th className="px-3 py-2.5 text-center no-print">{t('تعبئة', 'Select')}</th>
+                        <th className="px-3 py-2.5 text-center no-print">{t('خيارات السداد', 'Pay Options')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {scopedRows.map((row, idx) => (
+                      {scopedRows.map((row, idx) => {
+                        const rKey = `${row.planId}::${row.no}`;
+                        const isChecked = selectedRowKeys.includes(rKey);
+                        return (
                         <tr
                           key={`${row.planId}-${row.no}-${idx}`}
                           className={`hover:bg-slate-50/80 ${
-                            row.statusLabel === 'متأخر' ? 'bg-rose-50/35' : ''
+                            isChecked ? 'bg-blue-50/60' : row.statusLabel === 'متأخر' ? 'bg-rose-50/35' : ''
                           }`}
                         >
+                          <td className="px-2 py-2 text-center no-print">
+                            {row.remainingAmount > 0.01 ? (
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={(e) => {
+                                  const nextKeys = e.target.checked
+                                    ? [...selectedRowKeys, rKey]
+                                    : selectedRowKeys.filter((k) => k !== rKey);
+                                  setSelectedRowKeys(nextKeys);
+                                  setPartialMode(false);
+                                  if (nextKeys.length > 0) {
+                                    const sumChecked = scopedOpenRows
+                                      .filter((r) => nextKeys.includes(`${r.planId}::${r.no}`))
+                                      .reduce((s, r) => s + r.remainingAmount, 0);
+                                    applyQuickAmount(sumChecked);
+                                  } else {
+                                    applyQuickAmount('');
+                                  }
+                                }}
+                                className="rounded border-slate-300 cursor-pointer accent-blue-600"
+                              />
+                            ) : (
+                              <span className="text-emerald-500">•</span>
+                            )}
+                          </td>
                           <td className="px-3 py-2 font-black text-blue-700">{row.invoiceNumber}</td>
                           <td className="px-3 py-2 text-center font-mono font-bold">
                             #{row.no} / {row.totalInstallments}
@@ -1078,22 +1401,39 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                           </td>
                           <td className="px-3 py-2 text-center no-print">
                             {row.remainingAmount > 0.01 ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPlanFilterId(row.planId);
-                                  setPayAmount(String(row.remainingAmount));
-                                }}
-                                className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-black cursor-pointer"
-                              >
-                                {t('سداد', 'Pay')}
-                              </button>
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPlanFilterId(row.planId);
+                                    setSelectedRowKeys([rKey]);
+                                    setPartialMode(true);
+                                    applyQuickAmount(Math.round(row.remainingAmount * 0.5 * 100) / 100);
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-black cursor-pointer"
+                                >
+                                  {t('جزئي', 'Partial')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPlanFilterId(row.planId);
+                                    setSelectedRowKeys([rKey]);
+                                    setPartialMode(false);
+                                    applyQuickAmount(row.remainingAmount);
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-black cursor-pointer"
+                                >
+                                  {t('كامل', 'Full')}
+                                </button>
+                              </div>
                             ) : (
                               <span className="text-emerald-600 font-black">✓</span>
                             )}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1251,12 +1591,24 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                   <span>{formatMoney(activeVoucher.amountPaid)}</span>
                 </div>
                 <div className="flex justify-between font-black text-amber-800 border-t border-emerald-200 pt-1.5">
-                  <span>{t('الرصيد المتبقي الحالي:', 'Remaining After:')}</span>
+                  <span>{t('المديونية المتبقية:', 'Remaining Debt:')}</span>
                   <span className={activeVoucher.debtAfter <= 0.01 ? 'text-emerald-700' : 'text-rose-700'}>
                     {activeVoucher.debtAfter <= 0.01 ? t('خالص بالكامل (0)', 'Settled (0)') : formatMoney(activeVoucher.debtAfter)}
                   </span>
                 </div>
               </div>
+
+              {Array.isArray(activeVoucher.paymentBreakdown) && activeVoucher.paymentBreakdown.length > 1 && (
+                <div className="bg-white border border-slate-200 rounded-xl p-2.5 space-y-1">
+                  <div className="text-[10px] font-black text-slate-600">{t('تفاصيل طرق الدفع:', 'Payment Split Breakdown:')}</div>
+                  {activeVoucher.paymentBreakdown.map((sp, i) => (
+                    <div key={i} className="flex justify-between text-[11px] font-bold">
+                      <span>{sp.method}</span>
+                      <span className="text-emerald-700">{formatMoney(sp.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {Array.isArray(activeVoucher.allocations) && activeVoucher.allocations.length > 0 && (
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">

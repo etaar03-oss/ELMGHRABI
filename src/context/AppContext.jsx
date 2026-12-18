@@ -2530,8 +2530,21 @@ const normalizeLoadedPlans = (rawPlans) => {
     paidDate = '',
     notes = '',
     planFilterId = 'all',
+    selectedRowKeys = null,
+    paymentSplits = null,
     receiptNo: customReceiptNo = '',
   } = {}) => {
+    const cleanSplits = Array.isArray(paymentSplits)
+      ? paymentSplits
+          .map((sp) => ({ method: String(sp.method || 'نقدا').trim(), amount: Math.round(Number(sp.amount || 0) * 100) / 100 }))
+          .filter((sp) => sp.amount > 0)
+      : [];
+    const effectivePaymentMethod =
+      cleanSplits.length > 1
+        ? cleanSplits.map((sp) => `${sp.method} (${sp.amount})`).join(' + ')
+        : cleanSplits.length === 1
+          ? cleanSplits[0].method
+          : paymentMethod;
     const payTotal = Math.round(Number(amount || 0) * 100) / 100;
     if (payTotal <= 0) return null;
     const today = paidDate || new Date().toISOString().slice(0, 10);
@@ -2560,9 +2573,13 @@ const normalizeLoadedPlans = (rawPlans) => {
     const debtBefore = Math.round(allCustomerPlans.reduce((s, p) => s + calcPlanRemaining(p), 0) * 100) / 100;
 
     // Flatten open installment rows sorted FIFO (oldest due date first, then row no)
+    const allowedSet =
+      Array.isArray(selectedRowKeys) && selectedRowKeys.length > 0 ? new Set(selectedRowKeys) : null;
     const openQueue = [];
     targetPlans.forEach((pl) => {
       (pl.schedule || []).forEach((r) => {
+        const rowKey = `${pl.id}::${r.no}`;
+        if (allowedSet && !allowedSet.has(rowKey)) return;
         const tot = Number(r.totalAmount ?? r.amount ?? 0);
         const pd = Number(r.paidAmount ?? (r.status === 'paid' ? tot : 0));
         const rem = Math.max(0, Math.round((tot - pd) * 100) / 100);
@@ -2638,7 +2655,7 @@ const normalizeLoadedPlans = (rawPlans) => {
           paidAmount: newPaid,
           status: isFull ? 'paid' : 'partial',
           paidDate: today,
-          paymentMethod,
+          paymentMethod: effectivePaymentMethod,
           notes: notes || r.notes || `سداد مديونية #${receiptNo}`,
           receiptNo,
           collectedAmountNow: take,
@@ -2704,7 +2721,8 @@ const normalizeLoadedPlans = (rawPlans) => {
       amountPaid: actualApplied,
       debtBefore,
       debtAfter,
-      paymentMethod,
+      paymentMethod: effectivePaymentMethod,
+      paymentBreakdown: cleanSplits.length > 0 ? cleanSplits : [{ method: effectivePaymentMethod, amount: actualApplied }],
       notes,
       collectorName,
       printedBy: collectorName,
