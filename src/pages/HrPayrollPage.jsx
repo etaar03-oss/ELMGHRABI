@@ -29,6 +29,7 @@ export function HrPayrollPage() {
     removeAddonRecord,
     staffMembers,
     settings,
+    user,
     hasPermission,
     saveExpense,
     formatMoney,
@@ -446,6 +447,7 @@ export function HrPayrollPage() {
         <div class="row"><span>الخصومات والجزاءات (-):</span><b style="color:#e11d48">- ${formatMoney(row.empDeductions)}</b></div>
         <div class="row"><span>السلف المسحوبة (-):</span><b style="color:#d97706">- ${formatMoney(row.empAdvances)}</b></div>
         <div class="net"><span>صافي الراتب المستحق (القبض):</span><span>${formatMoney(row.netSalary)}</span></div>
+        <div class="row"><span>القائم بالطباعة:</span><b>${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</b></div>
         <div class="sigs">
           <div>توقيع المستلم: .................</div>
           <div>اعتماد المدير: .................</div>

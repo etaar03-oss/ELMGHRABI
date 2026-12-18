@@ -610,7 +610,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
   return (
     <div className="space-y-6">
       {/* Super Admin Hero Header */}
-      <div className="rounded-2xl bg-gradient-to-l from-slate-900 via-blue-950 to-emerald-950 p-6 text-white flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-lg">
+      <div className="rounded-2xl bg-gradient-to-l from-slate-900 via-blue-950 to-emerald-950 p-6 text-white flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-lg no-print">
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black mb-2">
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -650,8 +650,8 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
         </div>
       </div>
 
-      {/* SaaS KPIs */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* SaaS KPIs (hidden in print — print shows table only) */}
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 no-print">
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <div className="text-xs font-bold text-slate-500">{t('إجمالي المنشآت المسجلة', 'Total Businesses')}</div>
@@ -693,7 +693,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 no-print">
         {[
           { id: 'tenants', icon: Building2, label: `${t('المنشآت التجريبية فقط', 'Trial Accounts Only')} (${trialTenants.length})` },
           {
@@ -727,7 +727,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
       {/* TAB 1: Trial Tenants Only */}
       {activeSubTab === 'tenants' && (
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 no-print">
             <div>
               <h3 className="font-black text-sm text-slate-900">
                 {t('قائمة المنشآت التجريبية فقط والتحكم بالاشتراك', 'Trial Registered Businesses Only')}
@@ -745,6 +745,14 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
               >
                 <Gauge className="w-3.5 h-3.5" />
                 {scanningWorkMetrics ? t('جاري الفحص...', 'Scanning...') : t('فحص نسبة العمل للجميع', 'Scan Work %')}
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3 py-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                {t('طباعة الجدول', 'Print Table')}
               </button>
               <div className="relative flex-1 sm:w-64">
                 <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
@@ -1118,7 +1126,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
         });
         return (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs no-print">
               <div className="flex flex-wrap gap-1.5 text-xs">
                 {[
                   { id: 'all', label: `الكل (${combinedRequests.length})` },
@@ -1153,6 +1161,14 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                     {t(`+ تفعيل باقة لحساب تجريبي (${allTrialTenants.length})`, `Activate Trial Account (${allTrialTenants.length})`)}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  {t('طباعة الجدول', 'Print Table')}
+                </button>
                 <div className="relative min-w-[200px] flex-1 max-w-xs">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -2159,7 +2175,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
         return (
           <div className="space-y-4">
             {/* Real-Time Sync Indicator Banner */}
-            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
               <div className="flex items-center gap-2 font-extrabold text-emerald-900">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
                 <span>{t('المشاركة اللحظية متصلة — يتم بث نشاط وحالة المشتركين كل 15 ثانية تلقائياً', 'Real-time multi-device presence stream active (15s live sync)')}</span>
@@ -2189,8 +2205,8 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
               </div>
             </div>
 
-            {/* Live Activity KPIs */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* Live Activity KPIs (hidden on print — table only) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 no-print">
               <div className="bg-white rounded-2xl p-4 border border-emerald-200/80 shadow-xs">
                 <div className="text-xs font-bold text-slate-500">{t('متصلون الآن (Online)', 'Online Now')}</div>
                 <div className="text-2xl font-black text-emerald-600 mt-1 flex items-center gap-2">

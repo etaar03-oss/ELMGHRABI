@@ -1079,7 +1079,7 @@ export function ManagementSuitePage({ mode }) {
         th{background:#f1f5f9;font-weight:bold}
       </style></head><body>
       <h1>${settings.businessName || 'المغــــــربي كلاود'} — سجل نشاط المستخدمين والموظفين</h1>
-      <div class="sub">إجمالي الحركات: ${logs.length} حركة | تاريخ الطباعة: ${new Date().toLocaleString('ar-EG')}</div>
+      <div class="sub">إجمالي الحركات: ${logs.length} حركة | القائم بالطباعة: <b>${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</b> | تاريخ الطباعة: ${new Date().toLocaleString('ar-EG')}</div>
       <table>
         <thead><tr><th>#</th><th>التاريخ</th><th>نوع الموضوع</th><th>الإجراء</th><th>بواسطة</th><th>التفاصيل والملاحظة</th></tr></thead>
         <tbody>${rowsHtml || '<tr><td colspan="6" style="text-align:center">لا توجد حركات مسجلة</td></tr>'}</tbody>

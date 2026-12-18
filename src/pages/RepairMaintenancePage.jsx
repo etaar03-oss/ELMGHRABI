@@ -126,6 +126,7 @@ export function RepairMaintenancePage({ onSelectTab }) {
         ${pdfCfg.showBrandInLabel ? `<div class="row"><b>الجهاز:</b> ${[job.brand, job.device, job.model].filter(Boolean).join(' / ')}</div>` : ''}
         ${pdfCfg.showSrNoInLabel ? `<div class="row"><b>S/N:</b> ${job.serialNumber || ''}</div>` : ''}
         ${pdfCfg.showLocationInLabel ? `<div class="row"><b>الفرع:</b> ${job.branch || ''}</div>` : ''}
+        <div class="row"><b>القائم بالطباعة:</b> ${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</div>
         ${pdfCfg.showProblemInLabel && job.problemReported ? `<div class="row"><b>العطل:</b> ${job.problemReported}</div>` : ''}
         ${pdfCfg.showPasswordInLabel && job.password ? `<div class="row"><b>الرمز:</b> ${job.password}</div>` : ''}
         ${pdfCfg.showBarcodeInLabel ? `<div class="barcode">*${job.jobNumber}*</div>` : ''}
@@ -144,7 +145,7 @@ export function RepairMaintenancePage({ onSelectTab }) {
       .cut { margin-top: 22px; border-top: 2px dashed #64748b; padding-top: 10px; display:flex; justify-content:space-between; }
     </style></head><body>
       <div class="hdr">
-        <div><h2 style="margin:0">${settings.businessName || 'المغربي كلاود'}</h2><div>${job.branch || ''}</div></div>
+        <div><h2 style="margin:0">${settings.businessName || 'المغربي كلاود'}</h2><div>${job.branch || ''}</div><div style="font-size:11px;margin-top:2px;"><b>القائم بالطباعة:</b> ${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</div></div>
         <div><b>رقم طلب الصيانة: ${job.jobNumber}</b><div>التاريخ: ${job.createdAt || todayIso}</div><div>الاستحقاق: ${job.dueDate || '—'}</div></div>
       </div>
       ${pdfCfg.showCustomer ? `<div><b>${pdfCfg.customerLabel || 'العميل:'}</b> ${job.customerName || ''}</div>` : ''}

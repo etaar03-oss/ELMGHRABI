@@ -287,7 +287,7 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
         <div><h2 style="margin:0">${settings.businessName || 'المغربي كلاود'} — قسيمة التغليف والشحن</h2><div>${inv.branch || settings.branchName || ''}</div></div>
         <div><b>رقم الفاتورة: ${inv.invoiceNumber}</b><div>التاريخ: ${inv.date}</div></div>
       </div>
-      <div><b>اسم العميل:</b> ${inv.customerName || 'عميل نقدي'} &nbsp;|&nbsp; <b>رقم الاتصال:</b> ${inv.customerPhone || '—'}</div>
+      <div><b>اسم العميل:</b> ${inv.customerName || 'عميل نقدي'} &nbsp;|&nbsp; <b>رقم الاتصال:</b> ${inv.customerPhone || '—'} &nbsp;|&nbsp; <b>القائم بالطباعة:</b> ${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</div>
       <div style="margin-top:6px"><b>عنوان التسليم:</b> ${inv.shippingAddress || '—'} &nbsp;|&nbsp; <b>حالة الشحن:</b> ${inv.shippingStatus || 'تم الطلب'}</div>
       <table>
         <thead><tr><th>#</th><th>الصنف</th><th>الكمية</th><th>ملاحظة التغليف</th></tr></thead>
@@ -401,6 +401,7 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
       ${rec.notes ? `<div class="row"><span>ملاحظات:</span><span>${rec.notes}</span></div>` : ''}
       <div class="sign">
         <span>المحصل: ${rec.collectorName || 'الإدارة'}</span>
+        <span>القائم بالطباعة: ${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</span>
         <span>توقيع المستلم: ................</span>
       </div>
       <div class="center" style="margin-top:10px;font-size:10px;color:#64748b">شكراً لتعاملكم معنا — المغــــــربي كلاود</div>

@@ -23,6 +23,7 @@ export function AuditReconciliationReportPage() {
     products,
     addonData,
     settings,
+    user,
     formatMoney,
     t,
   } = useApp();
@@ -294,7 +295,7 @@ export function AuditReconciliationReportPage() {
         h2{font-size:14px;border-bottom:2px solid #0f172a;padding-bottom:4px;margin-top:16px}
       </style></head><body>
       <h1>${settings.businessName || 'المغــــــربي كلاود'} — تقرير الجرد الشامل والموظفين والقبض والصرف</h1>
-      <div class="sub">الفترة من: ${dateFrom || 'البداية'} إلى: ${dateTo || todayStr} | تاريخ الطباعة: ${new Date().toLocaleString('ar-EG')}</div>
+      <div class="sub">الفترة من: ${dateFrom || 'البداية'} إلى: ${dateTo || todayStr} | القائم بالطباعة: <b>${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</b> | تاريخ الطباعة: ${new Date().toLocaleString('ar-EG')}</div>
       <div class="grid">
         <div class="kpi">إجمالي المقبوضات (قبض +)<b>${formatMoney(totalReceiptsIn)}</b></div>
         <div class="kpi">إجمالي المصروفات والرواتب (صرف -)<b>${formatMoney(totalDisbursementsOut)}</b></div>

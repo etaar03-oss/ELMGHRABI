@@ -272,6 +272,7 @@ export function ShiftManagementPage() {
       <div class="r"><span>الموظف / الكاشير:</span><b>${sh.cashierName}</b></div>
       <div class="r"><span>نوع الشيفت:</span><b>${sh.shiftType}</b></div>
       <div class="r"><span>التاريخ:</span><b>${sh.date}</b></div>
+      <div class="r"><span>القائم بالطباعة:</span><b>${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</b></div>
       <div class="r"><span>وقت الفتح / الإغلاق:</span><b>${sh.openedTimeLabel || '—'} / ${sh.closedTimeLabel || 'مفتوح'}</b></div>
       <div class="r"><span>العهدة الافتتاحية بالدرج:</span><b>${formatMoney(sh.openingCash)}</b></div>
       <div class="r"><span>مبيعات نقدي (كاش):</span><b style="color:#047857">${formatMoney(m.cashSales)}</b></div>

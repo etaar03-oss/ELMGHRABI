@@ -486,6 +486,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
       ${rec.shiftNo ? `<div class="r"><span>الشيفت:</span><b>${rec.shiftNo}</b></div>` : ''}
       <div class="r"><span>طريقة التوريد:</span><b>${rec.paymentMethod || 'نقدي'}</b></div>
       <div class="r"><span>المستلم / المسجل:</span><b>${rec.recordedBy || 'المدير'}</b></div>
+      <div class="r"><span>القائم بالطباعة:</span><b>${user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير'}</b></div>
       ${rec.notes ? `<div style="margin-top:10px">ملاحظات: ${rec.notes}</div>` : ''}
       <div style="display:flex;justify-content:space-between;margin-top:28px;font-weight:bold"><span>توقيع الموظف: ...............</span><span>توقيع أمين الخزينة: ...............</span></div>
       </div><script>window.onload=()=>setTimeout(()=>window.print(),300);</script></body></html>`);

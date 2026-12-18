@@ -426,6 +426,7 @@ export function BookingsPage() {
       <div class="r"><span>يبدأ:</span><b>${(bk.startTime || '').replace('T', ' ')}</b></div>
       <div class="r"><span>ينتهي:</span><b>${(bk.endTime || '').replace('T', ' ')}</b></div>
       <div class="r"><span>الفرع:</span><span>${bk.branch}</span></div>
+      <div class="r"><span>القائم بالطباعة:</span><b>${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</b></div>
       ${bk.orderNo ? `<div class="r"><span>رقم الطلبية:</span><b>${bk.orderNo}</b></div>` : ''}
       <div class="d"></div>
       <table><thead><tr><th style="text-align:right">الصنف / الخدمة</th><th>ك</th><th style="text-align:left">المجموع</th></tr></thead><tbody>${rowsHtml}</tbody></table>

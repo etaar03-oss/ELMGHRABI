@@ -1694,10 +1694,20 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                   return found?.label || t('تقرير النظام', 'System Report');
                 })()}
               </div>
+              <div className="text-[11px] font-extrabold text-blue-800">
+                {t('القائم بالطباعة:', 'Printed By:')} {user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير العام'}
+              </div>
               <div className="text-[10px] font-mono text-slate-500">{new Date().toLocaleString('ar-EG')}</div>
             </div>
           </div>
           {children}
+          {/* Clean Print-Only Footer with Printer Name */}
+          <div className="hidden print:flex items-center justify-between border-t border-slate-300 pt-2 mt-4 text-[10px] text-slate-600 font-bold">
+            <span>
+              {t('القائم بالطباعة:', 'Printed By:')} {user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير العام'}
+            </span>
+            <span>تم التطوير @ ELMGHRABI • {new Date().toLocaleDateString('ar-EG')}</span>
+          </div>
         </main>
       </div>
 
