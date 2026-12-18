@@ -1677,7 +1677,25 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 p-3 sm:p-6 max-w-[1440px] w-full min-w-0 mx-auto overflow-x-clip">{children}</main>
+        <main className="flex-1 p-3 sm:p-6 max-w-[1440px] w-full min-w-0 mx-auto overflow-x-clip">
+          {/* Clean Print-Only Executive Page Header */}
+          <div className="hidden print:flex items-center justify-between border-b-2 border-slate-900 pb-2 mb-4 text-xs">
+            <div>
+              <div className="font-black text-base text-slate-900">{settings.businessName || 'المغــــــربي كلاود'}</div>
+              <div className="text-[11px] font-bold text-slate-600">{settings.branchName || 'الفرع الرئيسي'} • {settings.phone || ''}</div>
+            </div>
+            <div className="text-end">
+              <div className="font-black text-sm text-slate-900">
+                {(() => {
+                  const found = navItems.flatMap((g) => (g.children ? [g, ...g.children] : [g])).find((it) => it.id === activeTab);
+                  return found?.label || t('تقرير النظام', 'System Report');
+                })()}
+              </div>
+              <div className="text-[10px] font-mono text-slate-500">{new Date().toLocaleString('ar-EG')}</div>
+            </div>
+          </div>
+          {children}
+        </main>
       </div>
 
       {/* Mobile Floating Pill Bottom Navigation (exact Cash Cloud cc-bottom-nav) */}

@@ -425,10 +425,34 @@ const normalizeLoadedPlans = (rawPlans) => {
             setQuickLinksConfig(nextQL);
             saveLocal('quickLinksConfig', nextQL);
           }
+          if (
+            typeof __APP_BUILD_ID__ !== 'undefined' &&
+            data.latestBuildId &&
+            data.latestBuildId !== __APP_BUILD_ID__
+          ) {
+            window.dispatchEvent(new CustomEvent('elmghrabi-check-update'));
+          }
         }
       },
       () => {}
     );
+
+    // Notify user once after automatic background update reload
+    try {
+      if (sessionStorage.getItem('elmghrabi_just_updated')) {
+        sessionStorage.removeItem('elmghrabi_just_updated');
+        setTimeout(() => {
+          showToast(
+            lang === 'ar'
+              ? '✅ تم تحديث التطبيق تلقائياً لأحدث إصدار بنجاح'
+              : 'App automatically updated to latest version'
+          );
+        }, 600);
+      }
+    } catch {
+      // ignore
+    }
+
     const onFocus = () => refreshPlatformConfig();
     const onStorage = (e) => {
       if (e.key === `${LOCAL_PREFIX}plans` && e.newValue) {
@@ -468,6 +492,13 @@ const normalizeLoadedPlans = (rawPlans) => {
       window.removeEventListener('storage', onStorage);
     };
   }, [refreshPlatformConfig]);
+
+  // Publish live build ID whenever Super Admin authenticates on a new release
+  useEffect(() => {
+    if (authMode === 'firebase' && isFirebaseConfigured && db && isSuperAdmin && typeof __APP_BUILD_ID__ !== 'undefined') {
+      setDoc(doc(db, 'platform', 'config'), { latestBuildId: __APP_BUILD_ID__ }, { merge: true }).catch(() => {});
+    }
+  }, [authMode, isSuperAdmin]);
 
   // Real-time Firestore listeners STRICTLY scoped to businesses/{activeBusinessId}
   useEffect(() => {

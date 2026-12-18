@@ -74,11 +74,86 @@
     #f4f7fa;
 }
 
+@page {
+  margin: 10mm;
+}
+
 @media print {
-  .no-print {
+  .no-print,
+  [data-auto-print-hide='1'],
+  aside,
+  nav,
+  header,
+  button:not(.print-keep),
+  input[type='search'],
+  input[placeholder*='بحث'],
+  input[placeholder*='Search'],
+  .fixed.bottom-3,
+  .fixed.bottom-5,
+  .fixed.bottom-6,
+  .fixed.bottom-20,
+  #elmghrabi-autoupdate-pill {
     display: none !important;
   }
-  body {
+
+  html,
+  body,
+  #root {
     background: #ffffff !important;
+    color: #000000 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+  }
+
+  * {
+    box-shadow: none !important;
+  }
+
+  .overflow-x-auto,
+  .overflow-hidden,
+  .overflow-x-clip {
+    overflow: visible !important;
+    max-width: 100% !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 11px !important;
+  }
+
+  th,
+  td {
+    border: 1px solid #cbd5e1 !important;
+    padding: 5px 7px !important;
+    color: #0f172a !important;
+    white-space: normal !important;
+  }
+
+  thead th {
+    background-color: #f1f5f9 !important;
+    font-weight: 800 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  td select {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
   }
 }
