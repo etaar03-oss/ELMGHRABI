@@ -533,7 +533,7 @@ export function PublicStorefrontPage({
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6" dir="rtl">
+      <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-slate-50 flex items-center justify-center p-6" dir="rtl">
         <div className="text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl gradient-brand-rtl mx-auto animate-pulse" />
           <div className="text-sm font-black text-slate-700">جاري تحميل المتجر الإلكتروني...</div>
@@ -544,7 +544,7 @@ export function PublicStorefrontPage({
 
   if (error || !storeData) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6" dir="rtl">
+      <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-slate-50 flex items-center justify-center p-6" dir="rtl">
         <div className="bg-white rounded-3xl border border-slate-200 p-8 max-w-md w-full text-center space-y-3 shadow-sm">
           <ShoppingBag className="w-12 h-12 text-slate-300 mx-auto" />
           <h1 className="font-black text-lg text-slate-900">المتجر غير متاح حالياً</h1>
@@ -596,7 +596,7 @@ export function PublicStorefrontPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f7fa] text-slate-900 pb-24" dir="rtl">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[#f4f7fa] text-slate-900 pb-24" dir="rtl">
       {storeData.theme?.announcementBar && (
         <div className="text-center py-1.5 px-3 text-xs font-extrabold text-white" style={{ backgroundColor: accentCol }}>
           {storeData.theme.announcementBar}

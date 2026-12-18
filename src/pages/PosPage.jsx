@@ -701,11 +701,11 @@ export function PosPage({ onExitPos, subType = 'default' }) {
   const balanceDue = Math.max(0, Math.round((total - multiTotalPaid) * 100) / 100);
 
   return (
-    <div className="min-h-screen bg-[#eef2f6] flex flex-col">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[#eef2f6] flex flex-col">
       {/* ================================================================ */}
       {/* EXACT CASH CLOUD /pos/create FULL-SCREEN GRADIENT TOP BAR        */}
       {/* ================================================================ */}
-      <header className="h-14 gradient-brand-rtl text-white px-3 sm:px-5 flex items-center justify-between gap-2 shadow-md sticky top-0 z-30 no-print">
+      <header className="min-h-14 gradient-brand-rtl text-white px-2 sm:px-5 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 shadow-md sticky top-0 z-30 no-print">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
@@ -836,9 +836,9 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       {/* ================================================================ */}
       {/* MAIN 2-COLUMN FULL-SCREEN POS WORKSPACE                          */}
       {/* ================================================================ */}
-      <div className="flex-1 p-3 sm:p-4 pb-24 grid lg:grid-cols-12 gap-4 items-stretch max-w-[1600px] w-full mx-auto">
+      <div className="flex-1 p-2.5 sm:p-4 pb-40 sm:pb-28 lg:pb-24 grid lg:grid-cols-12 gap-3 sm:gap-4 items-stretch max-w-[1600px] w-full min-w-0 mx-auto">
         {/* RIGHT PANEL (58%): Customer, Barcode, Live Cart Table & Totals */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs p-3.5 sm:p-4 flex flex-col justify-between gap-3">
+        <div className="lg:col-span-7 min-w-0 bg-white rounded-2xl border border-slate-200 shadow-xs p-3 sm:p-4 flex flex-col justify-between gap-3">
           <div className="space-y-3">
             {/* Row 1: Customer (+ Quick Add) & Barcode Scanner Input */}
             <div className="grid sm:grid-cols-12 gap-2">
@@ -1214,7 +1214,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       {/* ================================================================ */}
       {/* EXACT CASH CLOUD EXPANDABLE BOTTOM POS DOCK WITH UPWARD ARROW    */}
       {/* ================================================================ */}
-      <footer className="fixed bottom-0 inset-x-0 bg-white border-t-2 border-emerald-500/40 shadow-[0_-10px_35px_rgba(15,23,42,0.14)] z-30 no-print">
+      <footer className="fixed bottom-0 inset-x-0 bg-white border-t-2 border-emerald-500/40 shadow-[0_-10px_35px_rgba(15,23,42,0.14)] z-30 no-print pb-[env(safe-area-inset-bottom)]">
         {/* Centered Upward/Downward Toggle Arrow Handle (Exact Cash Cloud POS handle) */}
         <div className="flex justify-center -mt-4">
           <button
@@ -1299,7 +1299,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
           </div>
         )}
 
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="max-w-[1600px] mx-auto px-2.5 sm:px-5 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {!(Boolean(settings?.toggles?.pos_hide_draft) || (!isCompanyAdmin && hasPermission('pos.hide_draft'))) && (
               <button

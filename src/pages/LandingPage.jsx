@@ -76,9 +76,9 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
   };
 
   return (
-    <div className="min-h-screen bg-ice-radial text-slate-900" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-ice-radial text-slate-900" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       {/* Launch Promo Top Ribbon */}
-      <div className="gradient-brand-rtl text-white text-center py-2 px-4 text-xs font-extrabold flex flex-wrap items-center justify-center gap-3">
+      <div className="gradient-brand-rtl text-white text-center py-2 px-3 sm:px-4 text-xs font-extrabold flex flex-wrap items-center justify-center gap-2 sm:gap-3">
         <span className="inline-flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-amber-300" />
           {t(trialLabels.ribbonAr, trialLabels.ribbonEn)}
@@ -93,8 +93,10 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
 
       {/* Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200/80 shadow-2xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <BrandLogo size={38} />
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-16 py-2 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="shrink-0">
+            <BrandLogo size={36} />
+          </div>
           <nav className="hidden lg:flex items-center gap-6 text-sm font-bold text-slate-600">
             <a href="#features" className="hover:text-blue-600 transition">{t('المميزات', 'Features')}</a>
             <a href="#modules" className="hover:text-blue-600 transition">{t('الأنظمة والحلول', 'Modules')}</a>
@@ -105,10 +107,10 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
               <a href="#share-kit" className="hover:text-emerald-600 transition">{t('نشر ومشاركة', 'Share Kit')}</a>
             )}
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-xs font-bold hover:bg-slate-50 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full border border-slate-200 bg-white text-[11px] sm:text-xs font-bold hover:bg-slate-50 cursor-pointer"
             >
               <Globe className="w-3.5 h-3.5 text-blue-600" />
               {lang === 'ar' ? 'EN' : 'عربي'}
@@ -116,22 +118,22 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
             {isLoggedIn ? (
               <button
                 onClick={() => onNavigate('dashboard')}
-                className="px-4 py-2 rounded-full gradient-brand text-white text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer inline-flex items-center gap-1.5"
+                className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-full gradient-brand text-white text-[11px] sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                {t('العودة للوحة التحكم', 'Back to App')}
+                {t('لوحة التحكم', 'Back to App')}
               </button>
             ) : (
               <>
                 <button
                   onClick={() => onNavigate('login')}
-                  className="px-4 py-2 rounded-full border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full border border-slate-200 bg-white text-[11px] sm:text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                 >
-                  {t('تسجيل الدخول', 'Sign In')}
+                  {t('دخول', 'Sign In')}
                 </button>
                 <button
                   onClick={() => onNavigate('register')}
-                  className="px-4 py-2 rounded-full gradient-brand text-white text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer"
+                  className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full gradient-brand text-white text-[11px] sm:text-sm font-bold shadow-sm hover:opacity-95 cursor-pointer whitespace-nowrap"
                 >
                   {t(trialLabels.headerBtnAr, trialLabels.headerBtnEn)}
                 </button>

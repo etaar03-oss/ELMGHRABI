@@ -84,7 +84,7 @@ export function HowToStartWidget({ onSelectTab }) {
       {popoverOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setPopoverOpen(false)} />
-          <div className="absolute top-11 start-0 w-[340px] sm:w-[400px] bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-4 z-50">
+          <div className="absolute top-11 start-0 w-[340px] sm:w-[400px] max-w-[calc(100vw-24px)] bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-4 z-50">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
               <div className="font-black text-sm text-slate-900 flex items-center gap-1.5">
                 <PlayCircle className="w-4 h-4 text-blue-600" />

@@ -64,19 +64,20 @@ export function AuthShell({ mode = 'login', onNavigate, wideCard = false, childr
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#eef3f9]">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-[#eef3f9]">
       {/* Exact Cash Cloud Top Auth Header (height 68px) */}
-      <header className="w-full h-[68px] bg-white border-b border-slate-200/90 sticky top-0 z-30 shadow-2xs">
-        <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+      <header className="w-full min-h-[64px] sm:h-[68px] bg-white border-b border-slate-200/90 sticky top-0 z-30 shadow-2xs">
+        <div className="max-w-[1440px] mx-auto h-full px-3 sm:px-6 py-2 flex items-center justify-between gap-2 sm:gap-3">
           {/* RTL Start: Language Switcher + Divider + Nav Links */}
-          <div className="flex items-center gap-3 sm:gap-5">
+          <div className="flex items-center gap-2 sm:gap-5 shrink-0">
             <button
               type="button"
               onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-extrabold text-slate-700 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] sm:text-xs font-extrabold text-slate-700 cursor-pointer"
             >
               <Globe className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{lang === 'ar' ? 'العربية - Arabic' : 'English'}</span>
+              <span className="sm:hidden">{lang === 'ar' ? 'EN' : 'عربي'}</span>
+              <span className="hidden sm:inline">{lang === 'ar' ? 'العربية - Arabic' : 'English'}</span>
             </button>
 
             <span className="hidden lg:inline-block h-5 w-px bg-slate-200" />
@@ -118,12 +119,12 @@ export function AuthShell({ mode = 'login', onNavigate, wideCard = false, childr
           </div>
 
           {/* RTL End: Outline Blue CTA + Solid Emerald Pricing Button */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {mode === 'register' ? (
               <button
                 type="button"
                 onClick={() => onNavigate('login')}
-                className="px-4 py-2 rounded-xl border-2 border-blue-600 text-blue-600 hover:bg-blue-50 text-xs font-extrabold transition cursor-pointer"
+                className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl border-2 border-blue-600 text-blue-600 hover:bg-blue-50 text-[11px] sm:text-xs font-extrabold transition cursor-pointer whitespace-nowrap"
               >
                 {t('تسجيل الدخول', 'Sign In')}
               </button>
@@ -131,7 +132,7 @@ export function AuthShell({ mode = 'login', onNavigate, wideCard = false, childr
               <button
                 type="button"
                 onClick={() => onNavigate('register')}
-                className="px-4 py-2 rounded-xl border-2 border-blue-600 text-blue-600 hover:bg-blue-50 text-xs font-extrabold transition cursor-pointer"
+                className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl border-2 border-blue-600 text-blue-600 hover:bg-blue-50 text-[11px] sm:text-xs font-extrabold transition cursor-pointer whitespace-nowrap"
               >
                 {t(`جرب مجاناً (${trialLabels.shortBadgeAr})`, `Try ${trialLabels.days}d Free`)}
               </button>
@@ -140,7 +141,7 @@ export function AuthShell({ mode = 'login', onNavigate, wideCard = false, childr
             <button
               type="button"
               onClick={() => onNavigate('landing', 'pricing')}
-              className="px-4 py-2 rounded-xl bg-[#05b874] hover:bg-[#049c62] text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+              className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-[#05b874] hover:bg-[#049c62] text-white text-[11px] sm:text-xs font-extrabold shadow-sm transition cursor-pointer whitespace-nowrap"
             >
               {t('باقات الاشتراك', 'Pricing')}
             </button>
@@ -149,7 +150,7 @@ export function AuthShell({ mode = 'login', onNavigate, wideCard = false, childr
       </header>
 
       {/* Exact Cash Cloud 2-Column RTL Split Shell (42% Form Card | 58% Hero Photo Panel) */}
-      <div className="flex-1 grid lg:grid-cols-12 min-h-[calc(100vh-68px)]">
+      <div className="flex-1 grid lg:grid-cols-12 min-h-[calc(100dvh-68px)]">
         {/* Form Side (42% / 5 cols on desktop; wider when register) */}
         <main
           className={`${

@@ -67,7 +67,7 @@ export function DownloadAppPage({ onBack }) {
   };
 
   return (
-    <div className="min-h-screen bg-ice-radial text-slate-900" dir="rtl">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-ice-radial text-slate-900" dir="rtl">
       <header className="bg-white/95 backdrop-blur border-b border-slate-200/80 sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <BrandLogo size={36} />

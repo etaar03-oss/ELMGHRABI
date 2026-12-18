@@ -60,7 +60,7 @@ export function CustomerPortalPage({ portalId }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#eef3f9] flex items-center justify-center p-4" dir="rtl">
+      <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[#eef3f9] flex items-center justify-center p-4" dir="rtl">
         <div className="bg-white rounded-3xl p-8 shadow-xl text-center space-y-3 max-w-sm w-full">
           <div className="w-12 h-12 rounded-2xl gradient-brand-rtl mx-auto animate-pulse" />
           <div className="font-black text-slate-800 text-sm">جارٍ تحميل كشف حسابك...</div>
@@ -71,7 +71,7 @@ export function CustomerPortalPage({ portalId }) {
 
   if (error || !data) {
     return (
-      <div className="min-h-screen bg-[#eef3f9] flex items-center justify-center p-4" dir="rtl">
+      <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[#eef3f9] flex items-center justify-center p-4" dir="rtl">
         <div className="bg-white rounded-3xl p-8 shadow-xl text-center space-y-4 max-w-md w-full border border-slate-200">
           <AlertCircle className="w-12 h-12 text-rose-500 mx-auto" />
           <h1 className="font-black text-lg text-slate-900">كشف حساب العميل</h1>
@@ -92,7 +92,7 @@ export function CustomerPortalPage({ portalId }) {
   const storePhoneClean = (data.businessPhone || '201124158545').replace(/[^0-9]/g, '');
 
   return (
-    <div className="min-h-screen bg-[#eef3f9] py-6 px-3 sm:px-6" dir="rtl">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[#eef3f9] py-6 px-3 sm:px-6" dir="rtl">
       <div className="max-w-3xl mx-auto space-y-4">
         {/* Top Store & Customer Banner */}
         <div className="rounded-3xl gradient-brand-rtl text-white p-6 shadow-xl space-y-4">
