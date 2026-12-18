@@ -2300,7 +2300,52 @@ const normalizeLoadedPlans = (rawPlans) => {
     if (status === 'returned') {
       return await returnInvoice(invoice);
     }
-    const updated = { ...invoice, paidAmount, status };
+    const prevPaid = Number(invoice.paidAmount || 0);
+    const nextPaid = Number(paidAmount ?? prevPaid);
+    const delta = Math.round((nextPaid - prevPaid) * 100) / 100;
+    const today = new Date().toISOString().slice(0, 10);
+    const collectorUid = user?.uid || '';
+    const collectorName = user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير';
+    const existingPayments = Array.isArray(invoice.payments)
+      ? invoice.payments
+      : prevPaid > 0
+      ? [
+          {
+            id: `pay-init-${invoice.id}`,
+            date: invoice.date || today,
+            refNo: `PAY-${invoice.invoiceNumber || '01'}`,
+            amount: prevPaid,
+            method: invoice.downPaymentMethod || (invoice.paymentMethod === 'آجل' || invoice.paymentMethod === 'بالتقسيط' ? 'نقدي' : invoice.paymentMethod || 'نقدي'),
+            collectorUid: invoice.cashierUid || collectorUid,
+            collectorName: invoice.cashierName || collectorName,
+            branch: invoice.branch || invoice.branchName || settings?.branchName || 'الفرع الرئيسي',
+          },
+        ]
+      : [];
+    const nextPayments =
+      delta > 0.009
+        ? [
+            ...existingPayments,
+            {
+              id: `pay-${Date.now()}`,
+              date: today,
+              refNo: `PAY-${String(Date.now()).slice(-6)}`,
+              amount: delta,
+              method: 'نقدي',
+              collectorUid,
+              collectorName,
+              branch: invoice.branch || invoice.branchName || settings?.branchName || 'الفرع الرئيسي',
+            },
+          ]
+        : existingPayments;
+
+    const updated = {
+      ...invoice,
+      paidAmount: nextPaid,
+      status,
+      paymentMethod: invoice.paymentMethod === 'آجل' && nextPaid > 0 ? 'نقدي' : invoice.paymentMethod,
+      payments: nextPayments,
+    };
     await upsertItem('invoices', setInvoices, updated);
     const nextList = invoices.map((i) => (i.id === invoice.id ? updated : i));
     syncPublicCustomerPortal(updated, nextList);
@@ -2992,7 +3037,8 @@ const normalizeLoadedPlans = (rawPlans) => {
 
     if (targetPlan) {
       const deadReceipts = new Set();
-      let planCollectedTotal = 0;
+      let planCollectedTotal =
+        targetPlan.downPaymentSource === 'installment_setup' ? Math.max(0, Number(targetPlan.downPayment || 0)) : 0;
       (targetPlan.schedule || []).forEach((r) => {
         if (r.receiptNo) deadReceipts.add(r.receiptNo);
         const pd = Number(r.paidAmount ?? (r.status === 'paid' ? r.totalAmount ?? r.amount ?? 0 : 0));

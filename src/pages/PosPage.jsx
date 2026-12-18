@@ -558,6 +558,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       total,
       paidAmount: Math.min(paid, total),
       paymentMethod: method,
+      downPaymentMethod: method === 'آجل' ? 'نقدي' : method,
       paymentNote: [payNote, repairSummaryNote].filter(Boolean).join(' — '),
       subType: isRepairMode ? 'repair' : 'pos',
       ...(repairInfoObj ? { repairInfo: repairInfoObj } : {}),

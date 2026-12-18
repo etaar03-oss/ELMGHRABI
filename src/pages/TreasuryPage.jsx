@@ -217,20 +217,23 @@ export function TreasuryPage({ initialView = 'vault' }) {
     if (!s) return true;
     if (
       s.includes('بطاقة') ||
+      s.includes('شبكة') ||
+      s.includes('pos') ||
       s.includes('تحويل') ||
       s.includes('بنكي') ||
       s.includes('انستا') ||
+      s.includes('إنستا') ||
       s.includes('فودافون') ||
       s.includes('محفظة') ||
       s.includes('أورنج') ||
       s.includes('اتصالات') ||
       s.includes('شيك') ||
-      s.includes('آجل') ||
       s.includes('خصم')
     ) {
       return false;
     }
-    return s.includes('نقد') || s.includes('cash');
+    if (s === 'آجل' || s === 'بالتقسيط') return true; // when paidAmount > 0 without bank/card downPaymentMethod, down payment at register is cash
+    return s.includes('نقد') || s.includes('كاش') || s.includes('cash') || s.includes('مقدماً');
   };
 
   const shifts = useMemo(() => addonData?.pos_shifts || [], [addonData?.pos_shifts]);
@@ -316,6 +319,18 @@ export function TreasuryPage({ initialView = 'vault' }) {
           roleName: 'كاشير / مبيعات',
         });
       }
+      if (Array.isArray(inv.payments)) {
+        inv.payments.forEach((pe) => {
+          if (pe?.collectorName) {
+            upsertStaff({
+              uid: pe.collectorUid || '',
+              name: pe.collectorName,
+              branch: pe.branch || inv.branch || inv.branchName || settings?.branchName || 'الفرع الرئيسي',
+              roleName: 'محصل / مبيعات',
+            });
+          }
+        });
+      }
     });
 
     shifts.forEach((sh) => {
@@ -352,6 +367,14 @@ export function TreasuryPage({ initialView = 'vault' }) {
         }
       });
       livePlanMap.forEach((pl) => {
+        if (pl.downPaymentSource === 'installment_setup' && Number(pl.downPayment || 0) > 0 && pl.downPaymentCollectorName) {
+          upsertStaff({
+            uid: pl.downPaymentCollectorUid || '',
+            name: pl.downPaymentCollectorName,
+            branch: pl.branch || settings?.branchName || 'الفرع الرئيسي',
+            roleName: 'محصل أقساط',
+          });
+        }
         (pl.schedule || []).forEach((r) => {
           if (r.collectorName && Number(r.paidAmount || 0) > 0) {
             upsertStaff({
@@ -393,13 +416,70 @@ export function TreasuryPage({ initialView = 'vault' }) {
           return matchesStaffRecord(st, inv.cashierUid, inv.cashierName);
         });
 
-        const directCashCollected = stInvoices
-          .filter((i) => !i.paymentMethod || i.paymentMethod === 'نقدي' || i.paymentMethod === 'نقدا' || i.paymentMethod === 'نقداً')
-          .reduce((s, i) => s + Math.max(0, Number(i.paidAmount || 0) - Number(i.installmentCollectedTotal || 0)), 0);
+        // Read direct invoice payments & down payments accurately across all active invoices (supporting payments[] & partial/installment down payments)
+        let directCashCollected = 0;
+        let directCardCollected = 0;
+        invoices.forEach((inv) => {
+          if (
+            inv.status === 'returned' ||
+            inv.status === 'quotation' ||
+            inv.status === 'draft' ||
+            inv.status === 'proforma'
+          ) {
+            return;
+          }
+          const directPaidTotal = Math.max(
+            0,
+            Math.round((Number(inv.paidAmount || 0) - Number(inv.installmentCollectedTotal || 0)) * 100) / 100
+          );
+          if (directPaidTotal <= 0) return;
 
-        const directCardCollected = stInvoices
-          .filter((i) => i.paymentMethod && !['نقدي', 'نقدا', 'نقداً', 'آجل'].includes(i.paymentMethod))
-          .reduce((s, i) => s + Math.max(0, Number(i.paidAmount || 0) - Number(i.installmentCollectedTotal || 0)), 0);
+          if (Array.isArray(inv.payments) && inv.payments.length > 0) {
+            let loggedPaymentsSum = 0;
+            inv.payments.forEach((pe) => {
+              const pAmt = Number(pe?.amount || 0);
+              if (pAmt <= 0 || pe?.isInstallment) return;
+              loggedPaymentsSum += pAmt;
+              const pDate = pe.date || inv.date || '';
+              if (dateFrom && pDate < dateFrom) return;
+              if (dateTo && pDate > dateTo) return;
+              const pBranch = pe.branch || inv.branch || inv.branchName;
+              if (branchFilter !== 'all' && !sameBranchName(pBranch, branchFilter)) return;
+              const cUid = pe.collectorUid || inv.cashierUid;
+              const cName = pe.collectorName || inv.cashierName;
+              if (!matchesStaffRecord(st, cUid, cName)) return;
+
+              const pMethod = pe.method || inv.downPaymentMethod || inv.paymentMethod || 'نقدي';
+              if (isCashPaymentMethod(pMethod)) directCashCollected += pAmt;
+              else directCardCollected += pAmt;
+            });
+
+            // Catch any unlogged initial paid remainder if paidAmount > loggedPaymentsSum
+            const unloggedRem = Math.max(0, Math.round((directPaidTotal - loggedPaymentsSum) * 100) / 100);
+            if (
+              unloggedRem > 0.01 &&
+              (!dateFrom || (inv.date || '') >= dateFrom) &&
+              (!dateTo || (inv.date || '') <= dateTo) &&
+              (branchFilter === 'all' || sameBranchName(inv.branch || inv.branchName, branchFilter)) &&
+              matchesStaffRecord(st, inv.cashierUid, inv.cashierName)
+            ) {
+              const effMethod = inv.downPaymentMethod || inv.paymentMethod || 'نقدي';
+              if (isCashPaymentMethod(effMethod)) directCashCollected += unloggedRem;
+              else directCardCollected += unloggedRem;
+            }
+          } else {
+            if (dateFrom && (inv.date || '') < dateFrom) return;
+            if (dateTo && (inv.date || '') > dateTo) return;
+            if (branchFilter !== 'all' && !sameBranchName(inv.branch || inv.branchName, branchFilter)) return;
+            if (!matchesStaffRecord(st, inv.cashierUid, inv.cashierName)) return;
+
+            const effMethod = inv.downPaymentMethod || inv.paymentMethod || 'نقدي';
+            if (isCashPaymentMethod(effMethod)) directCashCollected += directPaidTotal;
+            else directCardCollected += directPaidTotal;
+          }
+        });
+        directCashCollected = Math.round(directCashCollected * 100) / 100;
+        directCardCollected = Math.round(directCardCollected * 100) / 100;
 
         // Linked Installments & Debt Settlement Collections (only when Installments module is active on plan)
         let installmentCashCollected = 0;
@@ -434,6 +514,26 @@ export function TreasuryPage({ initialView = 'vault' }) {
           });
 
           livePlanMap.forEach((pl) => {
+            // Read down payments (المقدمات) collected directly in InstallmentsPage setup modal
+            if (
+              pl.downPaymentSource === 'installment_setup' &&
+              Number(pl.downPayment || 0) > 0 &&
+              pl.downPaymentCollectorName
+            ) {
+              const dpDate = pl.downPaymentDate || pl.startDate || '';
+              if (
+                (!dateFrom || dpDate >= dateFrom) &&
+                (!dateTo || dpDate <= dateTo) &&
+                (branchFilter === 'all' || sameBranchName(pl.branch, branchFilter)) &&
+                matchesStaffRecord(st, pl.downPaymentCollectorUid, pl.downPaymentCollectorName)
+              ) {
+                const dpAmt = Number(pl.downPayment || 0);
+                installmentCollectionsCount += 1;
+                if (isCashPaymentMethod(pl.downPaymentMethod)) installmentCashCollected += dpAmt;
+                else installmentCardCollected += dpAmt;
+              }
+            }
+
             (pl.schedule || []).forEach((r) => {
               // Skip rows already counted via سداد الديون (DEBT-REC-...) to avoid double counting
               if (String(r.receiptNo || '').startsWith('DEBT-REC-')) return;

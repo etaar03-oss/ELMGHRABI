@@ -547,6 +547,7 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
       totalReq: req,
       systemId: sys.id,
       advanced: '0',
+      advancedMethod: 'نقدا',
       installmentValue: String(req > 0 ? req : totalFat),
       number: Number(sys.number || 6),
       period: Number(sys.period || 1),
@@ -562,9 +563,10 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
   const handleSaveInstallmentFromSale = async (e) => {
     e.preventDefault();
     if (!addInstModal) return;
+    const advAmt = Math.max(0, Number(addInstModal.advanced || 0));
     const principal = Math.max(
       0,
-      Number(addInstModal.installmentValue || 0) - Number(addInstModal.advanced || 0)
+      Number(addInstModal.installmentValue || 0) - advAmt
     );
     const n = Math.max(1, Number(addInstModal.number || 1));
     const math = calcInstallmentMath({
@@ -589,6 +591,10 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
     }));
 
     const matchedCust = customers.find((c) => c.name === addInstModal.customerName);
+    const collectorName = user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير';
+    const currentBranch = settings?.branchName || 'الفرع الرئيسي';
+    const advMethod = addInstModal.advancedMethod || 'نقدا';
+
     await saveInstallmentPlan({
       customerId: addInstModal.customerId || matchedCust?.id || '',
       customerName: addInstModal.customerName,
@@ -596,7 +602,13 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
       invoiceNumber: addInstModal.invoiceNumber,
       description: `تقسيط فاتورة ${addInstModal.invoiceNumber}`,
       totalAmount: Number(addInstModal.totalFat || principal),
-      downPayment: Number(addInstModal.advanced || 0),
+      downPayment: advAmt,
+      downPaymentMethod: advAmt > 0 ? advMethod : '',
+      downPaymentDate: advAmt > 0 ? (addInstModal.startDate || todayIso) : '',
+      downPaymentCollectorUid: advAmt > 0 ? (user?.uid || '') : '',
+      downPaymentCollectorName: advAmt > 0 ? collectorName : '',
+      downPaymentSource: advAmt > 0 ? 'installment_setup' : '',
+      branch: currentBranch,
       interestPct: Number(addInstModal.benefit || 0),
       benefitType: addInstModal.benefitType,
       latfines: Number(addInstModal.latfines || 0),
@@ -609,6 +621,24 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
       startDate: addInstModal.startDate,
       schedule,
     });
+
+    if (advAmt > 0) {
+      const linkedInv = invoices.find(
+        (i) => i.status !== 'returned' && i.invoiceNumber === addInstModal.invoiceNumber
+      );
+      if (linkedInv) {
+        const invTot = Number(linkedInv.total || 0);
+        const nextPaid = Math.min(invTot, Math.round((Number(linkedInv.paidAmount || 0) + advAmt) * 100) / 100);
+        const nextInstCol = Math.round((Number(linkedInv.installmentCollectedTotal || 0) + advAmt) * 100) / 100;
+        await updateInvoice({
+          ...linkedInv,
+          paidAmount: nextPaid,
+          installmentCollectedTotal: nextInstCol,
+          downPaymentMethod: advMethod,
+          status: nextPaid >= invTot - 0.01 ? 'paid' : 'partial',
+        });
+      }
+    }
     setAddInstModal(null);
     setView('sheet');
   };
@@ -1612,8 +1642,18 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">الدفع المقدم:</label>
-                  <input type="number" step="0.01" value={addInstModal.advanced} onChange={(e) => setAddInstModal({ ...addInstModal, advanced: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                  <label className="block font-bold text-slate-700 mb-1">الدفع المقدم (يُرحّل تلقائياً للخزينة):</label>
+                  <div className="flex gap-1.5">
+                    <input type="number" step="0.01" value={addInstModal.advanced} onChange={(e) => setAddInstModal({ ...addInstModal, advanced: e.target.value })} className="w-1/2 px-2.5 py-2 rounded-xl border border-slate-200 font-mono font-bold text-emerald-700" />
+                    <select value={addInstModal.advancedMethod || 'نقدا'} onChange={(e) => setAddInstModal({ ...addInstModal, advancedMethod: e.target.value })} className="w-1/2 px-2 py-2 rounded-xl border border-slate-200 font-bold text-[11px]">
+                      <option value="نقدا">نقداً</option>
+                      <option value="بطاقة ائتمان / POS">بطاقة / شبكة</option>
+                      <option value="تحويل بنكي">تحويل بنكي</option>
+                      <option value="إنستا باي">إنستا باي</option>
+                      <option value="فودافون كاش / محفظة">محفظة إلكترونية</option>
+                      <option value="شيك">شيك</option>
+                    </select>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">اجمالي مبلغ التقسيط:</label>
@@ -2398,11 +2438,13 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
                       method: voucherForm.paymentMethod,
                       note: voucherForm.notes,
                       account: voucherForm.account,
+                      collectorUid: user?.uid || '',
+                      collectorName: user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير',
+                      branch: liveInv.branch || liveInv.branchName || settings?.branchName || 'الفرع الرئيسي',
                     };
                     await updateInvoice({
                       ...liveInv,
                       paidAmount: newPaid,
-                      paymentMethod: voucherForm.paymentMethod,
                       status: newPaid >= tot - 0.01 ? 'paid' : 'partial',
                       payments: [...invPayments, newEntry],
                     });

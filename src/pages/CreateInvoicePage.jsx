@@ -508,6 +508,22 @@ export function CreateInvoicePage({ onSelectTab }) {
         extraService: additionalExpensesTotal,
         total: totalPayable,
         paidAmount: paidFinal,
+        downPaymentMethod: paymentMethod,
+        payments:
+          paidFinal > 0
+            ? [
+                {
+                  id: `pay-init-${Date.now()}`,
+                  date: saleDateTime.slice(0, 10),
+                  refNo: invoiceNoManual.trim() || `INIT-${String(Date.now()).slice(-5)}`,
+                  amount: paidFinal,
+                  method: paymentMethod === 'آجل' ? 'نقدي' : paymentMethod,
+                  collectorUid: user?.uid || '',
+                  collectorName: user?.displayName || user?.username || settings?.ownerName || 'الكاشير',
+                  branch: branchName,
+                },
+              ]
+            : [],
         changeReturn,
         paymentMethod: enableInstallment ? 'بالتقسيط' : paymentMethod,
         paymentAccount,
