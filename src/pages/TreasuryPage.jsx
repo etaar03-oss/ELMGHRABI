@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { getPlanAccessContext } from '../utils/planAccess';
 
 const DEFAULT_VAULT = {
   id: 'vault-main',
@@ -33,8 +34,10 @@ export function TreasuryPage({ initialView = 'vault' }) {
     saveAddonRecord,
     removeAddonRecord,
     invoices,
+    installments,
     expenses,
     staffMembers,
+    plans,
     settings,
     user,
     isSuperAdmin,
@@ -45,9 +48,19 @@ export function TreasuryPage({ initialView = 'vault' }) {
     t,
   } = useApp();
 
+  const planAccess = useMemo(
+    () => getPlanAccessContext({ settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission }),
+    [settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission]
+  );
+  const isInstallmentsPlanAllowed = planAccess.isModuleAllowed('installments');
+
   const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
-  const canSettle = isManagerView || hasPermission('treasury.settle') || hasPermission('treasury.access');
-  const canSeeReport = isManagerView || hasPermission('treasury.report') || hasPermission('treasury.access');
+  const canSettle =
+    planAccess.isModuleAllowed('treasury') &&
+    (isManagerView || hasPermission('treasury.settle') || hasPermission('treasury.access') || hasPermission('module.treasury'));
+  const canSeeReport =
+    planAccess.isModuleAllowed('treasury') &&
+    (isManagerView || hasPermission('treasury.report') || hasPermission('treasury.access') || hasPermission('module.treasury'));
 
   const [view, setView] = useState(initialView === 'staff-report' ? 'staff-report' : 'vault');
   useEffect(() => {
@@ -123,6 +136,32 @@ export function TreasuryPage({ initialView = 'vault' }) {
     () => (Array.isArray(addonData?.treasury_remittances) ? addonData.treasury_remittances : []),
     [addonData?.treasury_remittances]
   );
+
+  const debtSettlements = useMemo(
+    () => (Array.isArray(addonData?.debt_settlements) ? addonData.debt_settlements : []),
+    [addonData?.debt_settlements]
+  );
+
+  const isCashPaymentMethod = (label) => {
+    const s = String(label || '').trim().toLowerCase();
+    if (!s) return true;
+    if (
+      s.includes('بطاقة') ||
+      s.includes('تحويل') ||
+      s.includes('بنكي') ||
+      s.includes('انستا') ||
+      s.includes('فودافون') ||
+      s.includes('محفظة') ||
+      s.includes('أورنج') ||
+      s.includes('اتصالات') ||
+      s.includes('شيك') ||
+      s.includes('آجل') ||
+      s.includes('خصم')
+    ) {
+      return false;
+    }
+    return s.includes('نقد') || s.includes('cash');
+  };
 
   const shifts = useMemo(() => addonData?.pos_shifts || [], [addonData?.pos_shifts]);
 
@@ -207,8 +246,33 @@ export function TreasuryPage({ initialView = 'vault' }) {
       }
     });
 
+    if (isInstallmentsPlanAllowed) {
+      debtSettlements.forEach((dv) => {
+        if (dv.collectorName) {
+          upsertStaff({
+            uid: dv.collectorUid || '',
+            name: dv.collectorName,
+            branch: dv.branch || settings?.branchName || 'الفرع الرئيسي',
+            roleName: 'محصل أقساط',
+          });
+        }
+      });
+      (installments || []).forEach((pl) => {
+        (pl.schedule || []).forEach((r) => {
+          if (r.collectorName && Number(r.paidAmount || 0) > 0) {
+            upsertStaff({
+              uid: r.collectorUid || '',
+              name: r.collectorName,
+              branch: r.branch || settings?.branchName || 'الفرع الرئيسي',
+              roleName: 'محصل أقساط',
+            });
+          }
+        });
+      });
+    }
+
     return Array.from(map.values());
-  }, [staffMembers, user, settings?.ownerName, settings?.branchName, invoices, shifts, remittances]);
+  }, [staffMembers, user, settings?.ownerName, settings?.branchName, invoices, shifts, remittances, debtSettlements, installments, isInstallmentsPlanAllowed]);
 
   const matchesStaffRecord = (st, recUid, recName) => {
     if (st.uid && recUid && st.uid === recUid) return true;
@@ -229,13 +293,71 @@ export function TreasuryPage({ initialView = 'vault' }) {
           return matchesStaffRecord(st, inv.cashierUid, inv.cashierName);
         });
 
-        const cashCollected = stInvoices
-          .filter((i) => !i.paymentMethod || i.paymentMethod === 'نقدي')
-          .reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+        const directCashCollected = stInvoices
+          .filter((i) => !i.paymentMethod || i.paymentMethod === 'نقدي' || i.paymentMethod === 'نقدا' || i.paymentMethod === 'نقداً')
+          .reduce((s, i) => s + Math.max(0, Number(i.paidAmount || 0) - Number(i.installmentCollectedTotal || 0)), 0);
 
-        const cardCollected = stInvoices
-          .filter((i) => i.paymentMethod && i.paymentMethod !== 'نقدي' && i.paymentMethod !== 'آجل')
-          .reduce((s, i) => s + Number(i.paidAmount || 0), 0);
+        const directCardCollected = stInvoices
+          .filter((i) => i.paymentMethod && !['نقدي', 'نقدا', 'نقداً', 'آجل'].includes(i.paymentMethod))
+          .reduce((s, i) => s + Math.max(0, Number(i.paidAmount || 0) - Number(i.installmentCollectedTotal || 0)), 0);
+
+        // Linked Installments & Debt Settlement Collections (only when Installments module is active on plan)
+        let installmentCashCollected = 0;
+        let installmentCardCollected = 0;
+        let installmentCollectionsCount = 0;
+
+        if (isInstallmentsPlanAllowed) {
+          debtSettlements.forEach((dv) => {
+            if (dateFrom && (dv.paidDate || '') < dateFrom) return;
+            if (dateTo && (dv.paidDate || '') > dateTo) return;
+            if (branchFilter !== 'all' && !sameBranchName(dv.branch, branchFilter)) return;
+            if (!matchesStaffRecord(st, dv.collectorUid, dv.collectorName)) return;
+
+            const amt = Number(dv.amountPaid || 0);
+            if (amt <= 0) return;
+            installmentCollectionsCount += 1;
+
+            if (typeof dv.cashPortion === 'number') {
+              installmentCashCollected += dv.cashPortion;
+              installmentCardCollected += Math.max(0, amt - dv.cashPortion);
+            } else if (Array.isArray(dv.paymentBreakdown) && dv.paymentBreakdown.length > 0) {
+              const cashSum = dv.paymentBreakdown
+                .filter((sp) => isCashPaymentMethod(sp.method))
+                .reduce((s, sp) => s + Number(sp.amount || 0), 0);
+              installmentCashCollected += Math.min(amt, cashSum);
+              installmentCardCollected += Math.max(0, amt - cashSum);
+            } else if (isCashPaymentMethod(dv.paymentMethod)) {
+              installmentCashCollected += amt;
+            } else {
+              installmentCardCollected += amt;
+            }
+          });
+
+          (installments || []).forEach((pl) => {
+            (pl.schedule || []).forEach((r) => {
+              // Skip rows already counted via سداد الديون (DEBT-REC-...) to avoid double counting
+              if (String(r.receiptNo || '').startsWith('DEBT-REC-')) return;
+              const paidAmt = Number(r.collectedAmountNow ?? r.paidAmount ?? 0);
+              if (paidAmt <= 0 || !r.collectorName) return;
+              if (dateFrom && (r.paidDate || '') < dateFrom) return;
+              if (dateTo && (r.paidDate || '') > dateTo) return;
+              if (branchFilter !== 'all' && !sameBranchName(r.branch, branchFilter)) return;
+              if (!matchesStaffRecord(st, r.collectorUid, r.collectorName)) return;
+
+              installmentCollectionsCount += 1;
+              if (isCashPaymentMethod(r.paymentMethod)) {
+                installmentCashCollected += paidAmt;
+              } else {
+                installmentCardCollected += paidAmt;
+              }
+            });
+          });
+        }
+
+        installmentCashCollected = Math.round(installmentCashCollected * 100) / 100;
+        installmentCardCollected = Math.round(installmentCardCollected * 100) / 100;
+        const cashCollected = Math.round((directCashCollected + installmentCashCollected) * 100) / 100;
+        const cardCollected = Math.round((directCardCollected + installmentCardCollected) * 100) / 100;
 
         const creditSales = stInvoices.reduce(
           (s, i) => s + Math.max(0, Number(i.total || 0) - Number(i.paidAmount || 0)),
@@ -283,6 +405,11 @@ export function TreasuryPage({ initialView = 'vault' }) {
           invoiceCount: stInvoices.length,
           shiftCount: stShifts.length,
           openShift,
+          directCashCollected,
+          directCardCollected,
+          installmentCashCollected,
+          installmentCardCollected,
+          installmentCollectionsCount,
           cashCollected,
           cardCollected,
           creditSales,
@@ -296,7 +423,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
           invoicesList: stInvoices,
         };
       });
-  }, [staffDirectory, invoices, expenses, remittances, shifts, branchFilter, dateFrom, dateTo]);
+  }, [staffDirectory, invoices, installments, debtSettlements, isInstallmentsPlanAllowed, expenses, remittances, shifts, branchFilter, dateFrom, dateTo]);
 
   const visibleStaffReportRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -391,7 +518,11 @@ export function TreasuryPage({ initialView = 'vault' }) {
       date: todayIso,
       notes:
         mode === 'settlement'
-          ? `تصفية المبالغ المستحق توريدها للخزينة من الموظف ${stRow.name}`
+          ? `تصفية المبالغ المستحق توريدها للخزينة من الموظف ${stRow.name}${
+              isInstallmentsPlanAllowed && stRow.installmentCashCollected > 0
+                ? ` (يشمل تحصيل أقساط/ديون: ${formatMoney(stRow.installmentCashCollected)})`
+                : ''
+            }`
           : `توريد نقدي للخزينة من الموظف ${stRow.name}`,
     });
     setTxModal(true);
@@ -741,6 +872,11 @@ export function TreasuryPage({ initialView = 'vault' }) {
             <div className="p-3 rounded-xl bg-white/10">
               <div className="text-white/70">{t('إجمالي النقدي المحصل', 'Cash Collected')}</div>
               <div className="text-base font-black text-emerald-300 mt-1">{formatMoney(selectedStaffObj.cashCollected)}</div>
+              {isInstallmentsPlanAllowed && selectedStaffObj.installmentCashCollected > 0 && (
+                <div className="text-[10px] text-emerald-200/90 font-bold mt-0.5">
+                  {t('منها أقساط:', 'Installments:')} {formatMoney(selectedStaffObj.installmentCashCollected)}
+                </div>
+              )}
             </div>
             <div className="p-3 rounded-xl bg-white/10">
               <div className="text-white/70">{t('مصروفات / مرتجعات نقدية', 'Cash Expenses')}</div>
@@ -832,6 +968,11 @@ export function TreasuryPage({ initialView = 'vault' }) {
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${meta.cls}`}>
                             {meta.label}
                           </span>
+                          {(r.sourceType === 'installment_collection' || r.sourceType === 'debt_settlement') && (
+                            <span className="block mt-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] font-black">
+                              {r.sourceType === 'debt_settlement' ? t('مرتبط بسداد الديون', 'Debt Settlement') : t('مرتبط بالأقساط', 'Installments')}
+                            </span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 font-bold text-slate-800">{r.treasuryName || 'الخزينة الرئيسية'}</td>
                         <td className="px-3 py-2.5 font-extrabold text-slate-900">{r.staffName || '—'}</td>
@@ -898,19 +1039,40 @@ export function TreasuryPage({ initialView = 'vault' }) {
               <ExcelToolbar
                 compact
                 filename={`ELMGHRABI-Staff-Treasury-Due-${todayIso}.xlsx`}
-                headers={['اسم الموظف', 'الفرع', 'عدد الفواتير', 'تحصيل نقدي', 'بطاقة/شبكة', 'آجل', 'مصروفات نقدية', 'صافي المستحق', 'تم توريده للخزينة', 'المتبقي المستحق للتوريد']}
-                rows={visibleStaffReportRows.map((st) => [
-                  st.name,
-                  st.branch,
-                  st.invoiceCount,
-                  st.cashCollected,
-                  st.cardCollected,
-                  st.creditSales,
-                  st.cashExpenses + st.crossShiftRefunds,
-                  st.netDueGross,
-                  st.alreadyRemitted,
-                  st.remainingDue,
-                ])}
+                headers={
+                  isInstallmentsPlanAllowed
+                    ? ['اسم الموظف', 'الفرع', 'عدد الفواتير', 'مبيعات نقدية', 'تحصيل أقساط نقدي', 'إجمالي النقدي', 'بطاقة/شبكة', 'آجل', 'مصروفات نقدية', 'صافي المستحق', 'تم توريده للخزينة', 'المتبقي المستحق للتوريد']
+                    : ['اسم الموظف', 'الفرع', 'عدد الفواتير', 'تحصيل نقدي', 'بطاقة/شبكة', 'آجل', 'مصروفات نقدية', 'صافي المستحق', 'تم توريده للخزينة', 'المتبقي المستحق للتوريد']
+                }
+                rows={visibleStaffReportRows.map((st) =>
+                  isInstallmentsPlanAllowed
+                    ? [
+                        st.name,
+                        st.branch,
+                        st.invoiceCount,
+                        st.directCashCollected,
+                        st.installmentCashCollected,
+                        st.cashCollected,
+                        st.cardCollected,
+                        st.creditSales,
+                        st.cashExpenses + st.crossShiftRefunds,
+                        st.netDueGross,
+                        st.alreadyRemitted,
+                        st.remainingDue,
+                      ]
+                    : [
+                        st.name,
+                        st.branch,
+                        st.invoiceCount,
+                        st.cashCollected,
+                        st.cardCollected,
+                        st.creditSales,
+                        st.cashExpenses + st.crossShiftRefunds,
+                        st.netDueGross,
+                        st.alreadyRemitted,
+                        st.remainingDue,
+                      ]
+                )}
               />
               <button
                 type="button"
@@ -931,6 +1093,9 @@ export function TreasuryPage({ initialView = 'vault' }) {
                   <th className="px-3 py-3 text-start">{t('الفرع', 'Branch')}</th>
                   <th className="px-3 py-3 text-center">{t('الفواتير', 'Invoices')}</th>
                   <th className="px-3 py-3 text-end">{t('تحصيل نقدي', 'Cash In')}</th>
+                  {isInstallmentsPlanAllowed && (
+                    <th className="px-3 py-3 text-end">{t('أقساط/ديون نقدي', 'Installments Cash')}</th>
+                  )}
                   <th className="px-3 py-3 text-end">{t('شبكة / بنك', 'Card / Bank')}</th>
                   <th className="px-3 py-3 text-end">{t('مصروفات', 'Expenses')}</th>
                   <th className="px-3 py-3 text-end">{t('المستحق الكلي', 'Net Obligation')}</th>
@@ -943,7 +1108,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
               <tbody className="divide-y divide-slate-100">
                 {visibleStaffReportRows.length === 0 ? (
                   <tr>
-                    <td colSpan={canSettle ? 11 : 10} className="p-8 text-center text-slate-400 font-bold">
+                    <td colSpan={(canSettle ? 11 : 10) + (isInstallmentsPlanAllowed ? 1 : 0)} className="p-8 text-center text-slate-400 font-bold">
                       {t('لا توجد بيانات موظفين مطابقة للفلتر المحدد', 'No employees matching filter')}
                     </td>
                   </tr>
@@ -961,6 +1126,16 @@ export function TreasuryPage({ initialView = 'vault' }) {
                       <td className="px-3 py-2.5 font-bold text-slate-700">{st.branch}</td>
                       <td className="px-3 py-2.5 text-center font-mono font-bold">{st.invoiceCount}</td>
                       <td className="px-3 py-2.5 text-end font-bold text-emerald-700">{formatMoney(st.cashCollected)}</td>
+                      {isInstallmentsPlanAllowed && (
+                        <td className="px-3 py-2.5 text-end font-bold text-indigo-700">
+                          {formatMoney(st.installmentCashCollected)}
+                          {st.installmentCollectionsCount > 0 && (
+                            <span className="block text-[9px] text-slate-400 font-normal">
+                              ({st.installmentCollectionsCount} {t('عملية', 'tx')})
+                            </span>
+                          )}
+                        </td>
+                      )}
                       <td className="px-3 py-2.5 text-end font-bold text-blue-700">{formatMoney(st.cardCollected)}</td>
                       <td className="px-3 py-2.5 text-end font-bold text-rose-600">{formatMoney(st.cashExpenses + st.crossShiftRefunds)}</td>
                       <td className="px-3 py-2.5 text-end font-black text-slate-800">{formatMoney(st.netDueGross)}</td>
@@ -1007,6 +1182,11 @@ export function TreasuryPage({ initialView = 'vault' }) {
                   <td className="px-3 py-3 text-end text-emerald-700">
                     {formatMoney(visibleStaffReportRows.reduce((s, r) => s + r.cashCollected, 0))}
                   </td>
+                  {isInstallmentsPlanAllowed && (
+                    <td className="px-3 py-3 text-end text-indigo-700">
+                      {formatMoney(visibleStaffReportRows.reduce((s, r) => s + r.installmentCashCollected, 0))}
+                    </td>
+                  )}
                   <td className="px-3 py-3 text-end text-blue-700">
                     {formatMoney(visibleStaffReportRows.reduce((s, r) => s + r.cardCollected, 0))}
                   </td>

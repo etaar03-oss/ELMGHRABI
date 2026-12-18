@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from './ExcelToolbar';
+import { getPlanAccessContext } from '../utils/planAccess';
 
 export function DebtSettlementView({ onOpenInstallmentSheet }) {
   const {
@@ -27,12 +28,36 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
     contacts,
     addonData,
     settleCustomerDebts,
+    plans,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
     settings,
     user,
     formatMoney,
     showToast,
     t,
   } = useApp();
+
+  const planAccess = useMemo(
+    () => getPlanAccessContext({ settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission }),
+    [settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission]
+  );
+  const isTreasuryModuleOnPlan = planAccess.isModuleAllowed('treasury');
+  const canDirectTreasury =
+    isTreasuryModuleOnPlan &&
+    (isSuperAdmin || isCompanyAdmin || hasPermission('treasury.settle') || hasPermission('treasury.access') || hasPermission('module.treasury'));
+
+  const treasuryVaults = useMemo(() => {
+    const saved = Array.isArray(addonData?.treasuries) ? addonData.treasuries : [];
+    const hasMain = saved.some((v) => v.id === 'vault-main');
+    return hasMain
+      ? saved
+      : [{ id: 'vault-main', name: 'الخزينة الرئيسية', branch: settings?.branchName || 'الفرع الرئيسي' }, ...saved];
+  }, [addonData?.treasuries, settings?.branchName]);
+
+  const [treasuryMode, setTreasuryMode] = useState('collector_due'); // 'collector_due' | 'direct_vault'
+  const [treasuryVaultId, setTreasuryVaultId] = useState('vault-main');
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const currentPrinterName =
@@ -482,6 +507,8 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
         paymentMethod,
         paymentSplits: activeSplits,
         selectedRowKeys: selectedRowKeys.length > 0 ? selectedRowKeys : null,
+        treasuryMode: canDirectTreasury ? treasuryMode : 'collector_due',
+        treasuryVaultId: treasuryVaultId || 'vault-main',
         paidDate: paidDate || todayIso,
         notes,
         planFilterId,
@@ -1281,6 +1308,51 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                     </div>
                   )}
 
+                  {/* Optional Plan- & Permission-Gated Treasury Sync Control */}
+                  {canDirectTreasury && (
+                    <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-black text-emerald-900 text-[11px]">
+                          {t('الربط بتوريدات الخزينة والتصفية:', 'Treasury Remittance & Settlement Link:')}
+                        </span>
+                        <div className="inline-flex rounded-xl bg-white border border-emerald-200 p-0.5 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => setTreasuryMode('collector_due')}
+                            className={`px-2.5 py-1 rounded-lg font-black cursor-pointer transition ${
+                              treasuryMode === 'collector_due' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                            }`}
+                          >
+                            {t('عهدة المحصّل (لتصفية الموظفين)', 'Collector Custody (Settle Later)')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTreasuryMode('direct_vault')}
+                            className={`px-2.5 py-1 rounded-lg font-black cursor-pointer transition ${
+                              treasuryMode === 'direct_vault' ? 'bg-emerald-600 text-white' : 'text-slate-600'
+                            }`}
+                          >
+                            {t('توريد فوري مباشر للخزينة', 'Direct Remit to Vault')}
+                          </button>
+                        </div>
+                      </div>
+                      {treasuryMode === 'direct_vault' && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="text-[11px] font-bold text-emerald-800">{t('اختر الخزينة المستلمة للنقدي:', 'Target Vault:')}</label>
+                          <select
+                            value={treasuryVaultId}
+                            onChange={(e) => setTreasuryVaultId(e.target.value)}
+                            className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-white font-bold text-xs"
+                          >
+                            {treasuryVaults.map((v) => (
+                              <option key={v.id} value={v.id}>{v.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
                       <input
@@ -1518,7 +1590,22 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
                       )}
                     </td>
                     <td className="px-3 py-2.5 text-center font-bold">{v.paymentMethod}</td>
-                    <td className="px-3 py-2.5 text-center text-slate-600">{v.collectorName || '—'}</td>
+                    <td className="px-3 py-2.5 text-center text-slate-600">
+                      <div>{v.collectorName || '—'}</div>
+                      {isTreasuryModuleOnPlan && (
+                        <span
+                          className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-black ${
+                            v.treasurySynced
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {v.treasurySynced
+                            ? `${t('مورّد لـ', 'Vault:')} ${v.treasuryName || 'الخزينة'}`
+                            : t('عهدة للتصفية', 'Pending Settlement')}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5 text-center no-print">
                       <div className="inline-flex items-center gap-1">
                         <button

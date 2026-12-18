@@ -47,6 +47,7 @@ import {
   toStaffAliasDocId,
   buildInternalAuthEmail,
 } from '../utils/staffAuthHelpers';
+import { getPlanAccessContext } from '../utils/planAccess';
 
 const AppContext = createContext(null);
 const LOCAL_PREFIX = 'elmghrabi_cloud_v2_';
@@ -2461,11 +2462,102 @@ const normalizeLoadedPlans = (rawPlans) => {
     return saved;
   };
 
+  const isCashPaymentLabel = (label) => {
+    const s = String(label || '').trim().toLowerCase();
+    if (!s) return true;
+    if (
+      s.includes('بطاقة') ||
+      s.includes('تحويل') ||
+      s.includes('بنكي') ||
+      s.includes('انستا') ||
+      s.includes('فودافون') ||
+      s.includes('محفظة') ||
+      s.includes('أورنج') ||
+      s.includes('اتصالات') ||
+      s.includes('شيك') ||
+      s.includes('آجل') ||
+      s.includes('خصم')
+    ) {
+      return false;
+    }
+    return s.includes('نقد') || s.includes('cash');
+  };
+
+  const maybeSyncInstallmentTreasury = async ({
+    treasuryMode = 'collector_due',
+    treasuryVaultId = 'vault-main',
+    receiptNo = '',
+    sourceType = 'installment_collection',
+    customerName = '',
+    collectorUid = '',
+    collectorName = '',
+    branch = '',
+    date = '',
+    cashAmount = 0,
+  }) => {
+    const remitCash = Math.round(Number(cashAmount || 0) * 100) / 100;
+    if (treasuryMode !== 'direct_vault' || remitCash <= 0) return null;
+    const planCtx = getPlanAccessContext({
+      settings,
+      plans,
+      isSuperAdmin,
+      isCompanyAdmin,
+      hasPermission,
+    });
+    const hasTreasuryPlan = planCtx.isModuleAllowed('treasury');
+    const hasTreasuryRole =
+      isSuperAdmin ||
+      isCompanyAdmin ||
+      hasPermission('treasury.settle') ||
+      hasPermission('treasury.access') ||
+      hasPermission('module.treasury');
+    if (!hasTreasuryPlan || !hasTreasuryRole) return null;
+
+    const latestAddon = addonDataRef.current || addonData || {};
+    const vaultsList = Array.isArray(latestAddon.treasuries) ? latestAddon.treasuries : [];
+    const matchedVault =
+      vaultsList.find((v) => v.id === treasuryVaultId) ||
+      vaultsList.find((v) => v.id === 'vault-main') ||
+      vaultsList[0] || { id: 'vault-main', name: 'الخزينة الرئيسية' };
+
+    const openShift = (latestAddon.pos_shifts || []).find(
+      (s) => s.status === 'open' && (!collectorUid || !s.cashierUid || s.cashierUid === collectorUid)
+    );
+
+    const rec = {
+      id: `tr-inst-${Date.now()}`,
+      refNo: `INS-TR-${String(Date.now()).slice(-5)}`,
+      type: 'remittance',
+      sourceType,
+      sourceReceiptNo: receiptNo,
+      vaultId: matchedVault.id,
+      treasuryName: matchedVault.name || 'الخزينة الرئيسية',
+      staffUid: collectorUid || '',
+      staffName: collectorName || 'الإدارة',
+      branch: branch || settings?.branchName || 'الفرع الرئيسي',
+      shiftId: openShift?.id || '',
+      shiftNo: openShift?.shiftNo || '',
+      amount: remitCash,
+      paymentMethod: 'نقدي',
+      date: date || new Date().toISOString().slice(0, 10),
+      notes: `توريد تلقائي (${sourceType === 'debt_settlement' ? 'سداد الديون' : 'تحصيل قسط'}) — ${customerName} — إيصال ${receiptNo}`,
+      recordedBy: collectorName || 'الإدارة',
+      createdAt: new Date().toISOString(),
+    };
+    await saveAddonRecord('treasury_remittances', rec);
+    return rec;
+  };
+
   const collectInstallmentRow = async (planId, rowNo, payDetails = {}) => {
     const plan = installments.find((p) => p.id === planId);
     if (!plan) return null;
     const today = payDetails.paidDate || new Date().toISOString().slice(0, 10);
     const receiptNo = payDetails.receiptNo || `INS-REC-${String(Date.now()).slice(-6)}`;
+    const collectorUid = user?.uid || '';
+    const collectorName = user?.displayName || user?.name || user?.username || settings?.ownerName || 'Admin';
+    const currentBranch = payDetails.branch || settings?.branchName || 'الفرع الرئيسي';
+    const payMethodUsed = payDetails.paymentMethod || 'نقدا';
+
     let updatedRowObj = null;
     let appliedAddPay = 0;
     const nextSchedule = (plan.schedule || []).map((r) => {
@@ -2481,18 +2573,20 @@ const normalizeLoadedPlans = (rawPlans) => {
         paidAmount: newPaid,
         status: isFull ? 'paid' : newPaid > 0 ? 'partial' : 'pending',
         paidDate: today,
-        paymentMethod: payDetails.paymentMethod || r.paymentMethod || 'نقدا',
+        paymentMethod: payMethodUsed,
         notes: payDetails.notes ?? r.notes ?? '',
         receiptNo,
-        collectedAmountNow: addPay,
-        collectorName: user?.displayName || user?.name || 'Admin',
+        collectedAmountNow: appliedAddPay,
+        collectorUid,
+        collectorName,
+        branch: currentBranch,
       };
       return updatedRowObj;
     });
     const updatedPlan = { ...plan, schedule: nextSchedule };
     await upsertItem('installments', setInstallments, updatedPlan);
 
-    // Sync linked invoice & customer portal balance automatically
+    // Sync linked invoice & customer portal balance automatically (and mark installmentCollectedTotal to avoid double counting in Treasury)
     const nextInstallments = installments.map((p) => (p.id === planId ? updatedPlan : p));
     const linkedInv = invoices.find(
       (i) => i.status !== 'returned' && plan.invoiceNumber && i.invoiceNumber === plan.invoiceNumber
@@ -2511,13 +2605,44 @@ const normalizeLoadedPlans = (rawPlans) => {
           : nextInvPaid > 0
             ? 'partial'
             : linkedInv.status || 'partial';
-      const updatedInv = { ...linkedInv, paidAmount: nextInvPaid, status: nextStatus, lastPaymentDate: today };
+      const updatedInv = {
+        ...linkedInv,
+        paidAmount: nextInvPaid,
+        installmentCollectedTotal: Math.round((Number(linkedInv.installmentCollectedTotal || 0) + appliedAddPay) * 100) / 100,
+        status: nextStatus,
+        lastPaymentDate: today,
+      };
       await upsertItem('invoices', setInvoices, updatedInv);
       const nextInvoices = invoices.map((i) => (i.id === updatedInv.id ? updatedInv : i));
       syncPublicCustomerPortal(updatedInv, nextInvoices, nextInstallments);
     }
 
-    showToast(lang === 'ar' ? `تم تحصيل القسط رقم ${rowNo} بنجاح!` : `Installment #${rowNo} collected!`);
+    // Optional direct Treasury Vault remittance if plan + permissions allow Treasury
+    const cashPortion = isCashPaymentLabel(payMethodUsed) ? appliedAddPay : 0;
+    const syncedRemit = await maybeSyncInstallmentTreasury({
+      treasuryMode: payDetails.treasuryMode || 'collector_due',
+      treasuryVaultId: payDetails.treasuryVaultId || 'vault-main',
+      receiptNo,
+      sourceType: 'installment_collection',
+      customerName: plan.customerName || 'عميل تقسيط',
+      collectorUid,
+      collectorName,
+      branch: currentBranch,
+      date: today,
+      cashAmount: cashPortion,
+    });
+    if (updatedRowObj) {
+      updatedRowObj.treasurySynced = Boolean(syncedRemit);
+      updatedRowObj.treasuryName = syncedRemit?.treasuryName || '';
+    }
+
+    showToast(
+      lang === 'ar'
+        ? syncedRemit
+          ? `تم تحصيل القسط رقم ${rowNo} وتوريده إلى ${syncedRemit.treasuryName}!`
+          : `تم تحصيل القسط رقم ${rowNo} بنجاح!`
+        : `Installment #${rowNo} collected!`
+    );
     return updatedRowObj;
   };
 
@@ -2532,6 +2657,8 @@ const normalizeLoadedPlans = (rawPlans) => {
     planFilterId = 'all',
     selectedRowKeys = null,
     paymentSplits = null,
+    treasuryMode = 'collector_due',
+    treasuryVaultId = 'vault-main',
     receiptNo: customReceiptNo = '',
   } = {}) => {
     const cleanSplits = Array.isArray(paymentSplits)
@@ -2693,6 +2820,7 @@ const normalizeLoadedPlans = (rawPlans) => {
       const updatedInv = {
         ...matchedInv,
         paidAmount: nextInvPaid,
+        installmentCollectedTotal: Math.round((Number(matchedInv.installmentCollectedTotal || 0) + paidForInv) * 100) / 100,
         status: nextStatus,
         lastPaymentDate: today,
       };
@@ -2710,6 +2838,28 @@ const normalizeLoadedPlans = (rawPlans) => {
       Math.round(nextInstallments.filter(matchesCustomer).reduce((s, p) => s + calcPlanRemaining(p), 0) * 100) / 100
     );
 
+    const breakdownList = cleanSplits.length > 0 ? cleanSplits : [{ method: effectivePaymentMethod, amount: actualApplied }];
+    const totalPaySum = breakdownList.reduce((s, sp) => s + Number(sp.amount || 0), 0);
+    const cashRatio = totalPaySum > 0
+      ? breakdownList.filter((sp) => isCashPaymentLabel(sp.method)).reduce((s, sp) => s + Number(sp.amount || 0), 0) / totalPaySum
+      : (isCashPaymentLabel(effectivePaymentMethod) ? 1 : 0);
+    const cashPortion = Math.round(actualApplied * cashRatio * 100) / 100;
+    const collectorUid = user?.uid || '';
+    const currentBranch = settings?.branchName || 'الفرع الرئيسي';
+
+    const syncedRemit = await maybeSyncInstallmentTreasury({
+      treasuryMode,
+      treasuryVaultId,
+      receiptNo,
+      sourceType: 'debt_settlement',
+      customerName: customerName || 'عميل تقسيط',
+      collectorUid,
+      collectorName,
+      branch: currentBranch,
+      date: today,
+      cashAmount: cashPortion,
+    });
+
     const voucher = {
       id: `debt-pay-${Date.now()}`,
       receiptNo,
@@ -2719,21 +2869,29 @@ const normalizeLoadedPlans = (rawPlans) => {
       customerName: customerName || 'عميل تقسيط',
       customerPhone: customerPhone || '',
       amountPaid: actualApplied,
+      cashPortion,
       debtBefore,
       debtAfter,
       paymentMethod: effectivePaymentMethod,
-      paymentBreakdown: cleanSplits.length > 0 ? cleanSplits : [{ method: effectivePaymentMethod, amount: actualApplied }],
+      paymentBreakdown: breakdownList,
       notes,
+      collectorUid,
       collectorName,
       printedBy: collectorName,
-      branch: settings?.branchName || 'الفرع الرئيسي',
+      branch: currentBranch,
+      treasuryMode: syncedRemit ? 'direct_vault' : 'collector_due',
+      treasurySynced: Boolean(syncedRemit),
+      treasuryRefNo: syncedRemit?.refNo || '',
+      treasuryName: syncedRemit?.treasuryName || '',
       allocations,
     };
 
     await saveAddonRecord('debt_settlements', voucher);
     showToast(
       lang === 'ar'
-        ? `تم سداد ${actualApplied.toFixed(2)} ج.م وضبط حساب العميل تلقائياً`
+        ? syncedRemit
+          ? `تم سداد ${actualApplied.toFixed(2)} ج.م وضبط حساب العميل وتوريد النقدي إلى ${syncedRemit.treasuryName}`
+          : `تم سداد ${actualApplied.toFixed(2)} ج.م وضبط حساب العميل تلقائياً`
         : `Debt payment of ${actualApplied.toFixed(2)} recorded!`
     );
     return voucher;

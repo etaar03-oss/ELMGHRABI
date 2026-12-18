@@ -32,6 +32,7 @@ import { ExcelToolbar } from '../components/ExcelToolbar';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
 import { DebtSettlementView } from '../components/DebtSettlementView';
+import { getPlanAccessContext } from '../utils/planAccess';
 
 const DEFAULT_INSTALLMENT_SYSTEMS = [
   {
@@ -111,6 +112,9 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
     updateInvoiceStatus,
     removeInvoice,
     hasPermission,
+    isSuperAdmin,
+    isCompanyAdmin,
+    plans,
     getCustomerPortalUrl,
     syncPublicCustomerPortal,
     settings,
@@ -120,10 +124,25 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
     t,
   } = useApp();
 
-  const [view, setView] = useState(initialView || 'sheet'); // 'plans' | 'sells' | 'customers' | 'sheet' | 'report'
+  const [view, setView] = useState(initialView || 'sheet'); // 'plans' | 'sells' | 'customers' | 'sheet' | 'report' | 'debts'
   useEffect(() => {
     if (initialView) setView(initialView);
   }, [initialView]);
+
+  const planAccess = useMemo(
+    () => getPlanAccessContext({ settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission }),
+    [settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission]
+  );
+  const canDirectTreasury =
+    planAccess.isModuleAllowed('treasury') &&
+    (isSuperAdmin || isCompanyAdmin || hasPermission('treasury.settle') || hasPermission('treasury.access') || hasPermission('module.treasury'));
+  const treasuryVaults = useMemo(() => {
+    const saved = Array.isArray(addonData?.treasuries) ? addonData.treasuries : [];
+    const hasMain = saved.some((v) => v.id === 'vault-main');
+    return hasMain
+      ? saved
+      : [{ id: 'vault-main', name: 'الخزينة الرئيسية', branch: settings?.branchName || 'الفرع الرئيسي' }, ...saved];
+  }, [addonData?.treasuries, settings?.branchName]);
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const customers = contacts.filter((c) => c.type === 'customer' || c.type === 'both');
@@ -418,6 +437,8 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
       paymentMethod: 'نقدا',
       paidDate: todayIso,
       notes: '',
+      treasuryMode: 'collector_due',
+      treasuryVaultId: 'vault-main',
       autoPrintReceipt: true,
     });
   };
@@ -468,6 +489,8 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
       paymentMethod: collectForm.paymentMethod,
       paidDate: collectForm.paidDate || todayIso,
       notes: collectForm.notes,
+      treasuryMode: canDirectTreasury ? (collectForm.treasuryMode || 'collector_due') : 'collector_due',
+      treasuryVaultId: collectForm.treasuryVaultId || 'vault-main',
       receiptNo,
     });
 
@@ -1747,6 +1770,45 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
                 />
               </div>
             </div>
+
+            {canDirectTreasury && (
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-black text-emerald-900 text-[11px]">الربط بالخزينة والتصفية:</span>
+                  <div className="inline-flex rounded-lg bg-white border border-emerald-200 p-0.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setCollectForm((p) => ({ ...p, treasuryMode: 'collector_due' }))}
+                      className={`px-2 py-0.5 rounded font-black cursor-pointer ${
+                        (collectForm.treasuryMode || 'collector_due') === 'collector_due' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      عهدة المحصّل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCollectForm((p) => ({ ...p, treasuryMode: 'direct_vault' }))}
+                      className={`px-2 py-0.5 rounded font-black cursor-pointer ${
+                        collectForm.treasuryMode === 'direct_vault' ? 'bg-emerald-600 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      توريد مباشر للخزينة
+                    </button>
+                  </div>
+                </div>
+                {collectForm.treasuryMode === 'direct_vault' && (
+                  <select
+                    value={collectForm.treasuryVaultId || 'vault-main'}
+                    onChange={(e) => setCollectForm((p) => ({ ...p, treasuryVaultId: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white font-bold text-[11px]"
+                  >
+                    {treasuryVaults.map((v) => (
+                      <option key={v.id} value={v.id}>{v.name}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
 
             <label className="flex items-center gap-2 font-extrabold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-2.5 rounded-xl cursor-pointer">
               <input
