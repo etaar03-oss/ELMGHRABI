@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   Clock,
   FileText,
   History,
@@ -36,6 +37,8 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
     user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير';
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [custDropdownOpen, setCustDropdownOpen] = useState(false);
+  const custDropdownRef = useRef(null);
   const [statusFilter, setStatusFilter] = useState('debt'); // 'all' | 'debt' | 'overdue' | 'settled'
   const [selectedCustKey, setSelectedCustKey] = useState('');
   const [planFilterId, setPlanFilterId] = useState('all');
@@ -161,6 +164,35 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
     return list;
   }, [installments, contacts, todayIso]);
 
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (custDropdownRef.current && !custDropdownRef.current.contains(e.target)) {
+        setCustDropdownOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setCustDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, []);
+
+  // Dropdown matches ALL installment customers regardless of status pill so any client can be picked quickly
+  const dropdownMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return customerProfiles;
+    return customerProfiles.filter(
+      (c) =>
+        String(c.customerName).toLowerCase().includes(q) ||
+        String(c.customerPhone || '').toLowerCase().includes(q) ||
+        c.plans.some((p) => String(p.invoiceNumber || '').toLowerCase().includes(q))
+    );
+  }, [customerProfiles, searchQuery]);
+
   const filteredCustomers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return customerProfiles.filter((c) => {
@@ -258,6 +290,9 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
     const firstOpen = cust.rows.find((r) => r.remainingAmount > 0.01);
     setPayAmount(firstOpen ? String(firstOpen.remainingAmount) : '');
     setNotes('');
+    if (statusFilter === 'debt' && cust.totalRemaining <= 0.01) setStatusFilter('all');
+    if (statusFilter === 'overdue' && cust.overdueAmount <= 0.01) setStatusFilter('all');
+    if (statusFilter === 'settled' && cust.totalRemaining > 0.01) setStatusFilter('all');
   };
 
   // Consolidated High-Craft Receipt Print (80mm Thermal & A4)
@@ -490,15 +525,118 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
             </span>
           </div>
 
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+          <div className="relative" ref={custDropdownRef}>
+            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('ابحث باسم العميل، الهاتف، أو رقم الفاتورة...', 'Search name, phone, or invoice...')}
-              className="w-full ps-9 pe-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-400 outline-none font-bold"
+              onFocus={() => setCustDropdownOpen(true)}
+              onClick={() => setCustDropdownOpen(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCustDropdownOpen(true);
+              }}
+              placeholder={
+                activeCustomer
+                  ? t(`ابحث أو اختر عميل تقسيط... (${activeCustomer.customerName})`, `Search or select client... (${activeCustomer.customerName})`)
+                  : t('ابحث أو اختر عميل تقسيط بالاسم أو الهاتف...', 'Search or pick installment customer...')
+              }
+              className="w-full ps-9 pe-16 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-400 outline-none font-bold"
             />
+            <div className="absolute top-1/2 -translate-y-1/2 end-2 flex items-center gap-1">
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCustDropdownOpen(true);
+                  }}
+                  title={t('مسح البحث', 'Clear')}
+                  className="p-1 rounded-lg hover:bg-slate-200/80 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCustDropdownOpen((prev) => !prev)}
+                title={t('عرض قائمة عملاء التقسيط', 'Show installment customers')}
+                className="p-1 rounded-lg hover:bg-slate-200/80 text-slate-500 cursor-pointer"
+              >
+                <ChevronDown className={`w-4 h-4 transition-transform ${custDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+              </button>
+            </div>
+
+            {custDropdownOpen && (
+              <div className="absolute z-40 start-0 end-0 mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px] font-black text-slate-600">
+                  <span>{t('اختر من عملاء التقسيط', 'Select Installment Customer')}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">{dropdownMatches.length}</span>
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                  {dropdownMatches.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-slate-400 font-bold">
+                      {t('لا يوجد عملاء تقسيط مطابقون', 'No matching installment customers')}
+                    </div>
+                  ) : (
+                    dropdownMatches.map((c) => {
+                      const isActive = activeCustomer?.key === c.key;
+                      return (
+                        <button
+                          key={c.key}
+                          type="button"
+                          onClick={() => {
+                            selectCustomer(c);
+                            setSearchQuery('');
+                            setCustDropdownOpen(false);
+                          }}
+                          className={`w-full px-3 py-2.5 text-start flex items-center justify-between gap-2 transition cursor-pointer ${
+                            isActive ? 'bg-blue-50/90' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center shrink-0 ${
+                                c.overdueAmount > 0
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : c.totalRemaining > 0.01
+                                    ? 'bg-blue-100 text-blue-700'
+                                    : 'bg-emerald-100 text-emerald-700'
+                              }`}
+                            >
+                              {String(c.customerName || 'ع').slice(0, 1)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-black text-slate-900 truncate flex items-center gap-1.5">
+                                <span>{c.customerName}</span>
+                                {isActive && (
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-600 text-white font-black">
+                                    {t('محدد', 'Active')}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-bold truncate">
+                                {c.customerPhone || t('بدون هاتف', 'No phone')} • {c.plans.length} {t('عقد', 'contracts')} • {c.openRowsCount} {t('قسط متبقي', 'open')}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-end shrink-0">
+                            <div className={`font-black text-xs ${c.totalRemaining <= 0.01 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                              {c.totalRemaining <= 0.01 ? t('خالص', 'Settled') : formatMoney(c.totalRemaining)}
+                            </div>
+                            {c.overdueAmount > 0.01 && (
+                              <span className="inline-block text-[9px] font-black text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded mt-0.5">
+                                {t('متأخر', 'Late')}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-1.5">
