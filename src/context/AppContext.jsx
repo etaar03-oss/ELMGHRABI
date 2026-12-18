@@ -2277,6 +2277,15 @@ const normalizeLoadedPlans = (rawPlans) => {
       });
     }
 
+    // 5b. Clean up any debt_settlements & automatic installment treasury remittances linked to the returned invoice / deleted plans
+    const deadReceipts = new Set();
+    linkedPlans.forEach((pl) => {
+      (pl.schedule || []).forEach((r) => {
+        if (r.receiptNo) deadReceipts.add(r.receiptNo);
+      });
+    });
+    await cleanupRevertedInstallmentLogs(deletedPlanIds, [target.invoiceNumber], deadReceipts);
+
     // 6. Sync public customer portal & balances back to original
     await syncPublicCustomerPortal(updated, nextList, nextInstallments);
     showToast(
@@ -2897,9 +2906,131 @@ const normalizeLoadedPlans = (rawPlans) => {
     return voucher;
   };
 
+  const cleanupRevertedInstallmentLogs = async (
+    deletedPlanIds = new Set(),
+    revertedInvoiceNumbers = [],
+    extraReceiptNos = new Set()
+  ) => {
+    const revInvSet = new Set((revertedInvoiceNumbers || []).filter(Boolean));
+    const deadReceipts = new Set(extraReceiptNos || []);
+    const scaledReceiptAmounts = {};
+    const latest = addonDataRef.current || {};
+
+    const prevVouchers = Array.isArray(latest.debt_settlements) ? latest.debt_settlements : [];
+    if (prevVouchers.length > 0) {
+      let changedVouchers = false;
+      const nextVouchers = [];
+      for (const dv of prevVouchers) {
+        const allocs = Array.isArray(dv.allocations) ? dv.allocations : [];
+        if (allocs.length === 0) {
+          nextVouchers.push(dv);
+          continue;
+        }
+        const survivingAllocs = allocs.filter(
+          (al) => !deletedPlanIds.has(al.planId) && !(al.invoiceNumber && revInvSet.has(al.invoiceNumber))
+        );
+        if (survivingAllocs.length === allocs.length) {
+          nextVouchers.push(dv);
+          continue;
+        }
+        changedVouchers = true;
+        if (survivingAllocs.length === 0) {
+          if (dv.receiptNo) deadReceipts.add(dv.receiptNo);
+        } else {
+          const newPaid = Math.round(survivingAllocs.reduce((s, a) => s + Number(a.paidNow || 0), 0) * 100) / 100;
+          const ratio = Number(dv.amountPaid || 0) > 0 ? newPaid / Number(dv.amountPaid) : 0;
+          const newCash =
+            typeof dv.cashPortion === 'number'
+              ? Math.round(dv.cashPortion * ratio * 100) / 100
+              : newPaid;
+          if (dv.receiptNo) scaledReceiptAmounts[dv.receiptNo] = newCash;
+          nextVouchers.push({
+            ...dv,
+            amountPaid: newPaid,
+            cashPortion: newCash,
+            allocations: survivingAllocs,
+          });
+        }
+      }
+      if (changedVouchers) {
+        await updateAddonData('debt_settlements', nextVouchers);
+      }
+    }
+
+    const prevRemits = Array.isArray(latest.treasury_remittances) ? latest.treasury_remittances : [];
+    if (prevRemits.length > 0 && (deadReceipts.size > 0 || Object.keys(scaledReceiptAmounts).length > 0)) {
+      let changedRemits = false;
+      const nextRemits = [];
+      for (const r of prevRemits) {
+        const isAutoInst = r.sourceType === 'installment_collection' || r.sourceType === 'debt_settlement';
+        if (!isAutoInst || !r.sourceReceiptNo) {
+          nextRemits.push(r);
+          continue;
+        }
+        if (deadReceipts.has(r.sourceReceiptNo)) {
+          changedRemits = true;
+          continue;
+        }
+        if (Object.prototype.hasOwnProperty.call(scaledReceiptAmounts, r.sourceReceiptNo)) {
+          const nextAmt = scaledReceiptAmounts[r.sourceReceiptNo];
+          changedRemits = true;
+          if (nextAmt > 0) nextRemits.push({ ...r, amount: nextAmt });
+          continue;
+        }
+        nextRemits.push(r);
+      }
+      if (changedRemits) {
+        await updateAddonData('treasury_remittances', nextRemits);
+      }
+    }
+  };
+
   const removeInstallmentPlan = async (id) => {
+    const targetPlan = installments.find((p) => p.id === id);
     await deleteItem('installments', setInstallments, id);
-    showToast(lang === 'ar' ? 'تم حذف عقد التقسيط' : 'Installment plan deleted', 'info');
+    const nextInstallments = installments.filter((p) => p.id !== id);
+
+    if (targetPlan) {
+      const deadReceipts = new Set();
+      let planCollectedTotal = 0;
+      (targetPlan.schedule || []).forEach((r) => {
+        if (r.receiptNo) deadReceipts.add(r.receiptNo);
+        const pd = Number(r.paidAmount ?? (r.status === 'paid' ? r.totalAmount ?? r.amount ?? 0 : 0));
+        if (pd > 0) planCollectedTotal += pd;
+      });
+      planCollectedTotal = Math.round(planCollectedTotal * 100) / 100;
+
+      // Revert installment collection amounts from the linked invoice if still active
+      const linkedInv = invoices.find(
+        (i) => i.status !== 'returned' && targetPlan.invoiceNumber && i.invoiceNumber === targetPlan.invoiceNumber
+      );
+      if (linkedInv && planCollectedTotal > 0) {
+        const nextInstCollected = Math.max(
+          0,
+          Math.round((Number(linkedInv.installmentCollectedTotal || 0) - planCollectedTotal) * 100) / 100
+        );
+        const nextInvPaid = Math.max(
+          0,
+          Math.round((Number(linkedInv.paidAmount || 0) - planCollectedTotal) * 100) / 100
+        );
+        const invTotal = Number(linkedInv.total || 0);
+        const nextStatus =
+          nextInvPaid >= invTotal - 0.01 ? 'paid' : nextInvPaid > 0 ? 'partial' : 'unpaid';
+        const updatedInv = {
+          ...linkedInv,
+          paidAmount: nextInvPaid,
+          installmentCollectedTotal: nextInstCollected,
+          status: nextStatus,
+        };
+        await upsertItem('invoices', setInvoices, updatedInv);
+        const nextInvoices = invoices.map((i) => (i.id === updatedInv.id ? updatedInv : i));
+        syncPublicCustomerPortal(updatedInv, nextInvoices, nextInstallments);
+      }
+
+      await cleanupRevertedInstallmentLogs(new Set([id]), [], deadReceipts);
+    }
+
+    showToast(lang === 'ar' ? 'تم حذف عقد التقسيط وتحديث الخزينة والحسابات تلقائياً' : 'Installment plan deleted', 'info');
   };
 
   // Manager-Only Reset/Wipe System for Any Shift or Branch (تصفير أي فرع أو أي شيفت من قبل المدير)

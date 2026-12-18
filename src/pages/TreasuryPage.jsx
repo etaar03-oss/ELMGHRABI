@@ -132,15 +132,85 @@ export function TreasuryPage({ initialView = 'vault' }) {
     return Array.from(s);
   }, [settings?.branchName, addonData?.branches, staffMembers, invoices]);
 
-  const remittances = useMemo(
-    () => (Array.isArray(addonData?.treasury_remittances) ? addonData.treasury_remittances : []),
-    [addonData?.treasury_remittances]
-  );
+  const returnedInvoiceNumbers = useMemo(() => {
+    const s = new Set();
+    (invoices || []).forEach((i) => {
+      if (i.status === 'returned' && i.invoiceNumber) s.add(i.invoiceNumber);
+    });
+    return s;
+  }, [invoices]);
 
-  const debtSettlements = useMemo(
-    () => (Array.isArray(addonData?.debt_settlements) ? addonData.debt_settlements : []),
-    [addonData?.debt_settlements]
-  );
+  const livePlanMap = useMemo(() => {
+    const m = new Map();
+    (installments || []).forEach((pl) => {
+      if (pl?.id && !(pl.invoiceNumber && returnedInvoiceNumbers.has(pl.invoiceNumber))) {
+        m.set(pl.id, pl);
+      }
+    });
+    return m;
+  }, [installments, returnedInvoiceNumbers]);
+
+  // Live debt settlements validated against existing non-returned installment plans
+  const debtSettlements = useMemo(() => {
+    const raw = Array.isArray(addonData?.debt_settlements) ? addonData.debt_settlements : [];
+    const out = [];
+    raw.forEach((dv) => {
+      const allocs = Array.isArray(dv.allocations) ? dv.allocations : [];
+      if (allocs.length === 0) {
+        out.push(dv);
+        return;
+      }
+      const origSum = allocs.reduce((s, a) => s + Number(a.paidNow || 0), 0);
+      const validAllocs = allocs.filter((a) => {
+        if (a.invoiceNumber && returnedInvoiceNumbers.has(a.invoiceNumber)) return false;
+        const pl = livePlanMap.get(a.planId);
+        if (!pl) return false;
+        const row = (pl.schedule || []).find((r) => r.no === a.installmentNo);
+        return row ? Number(row.paidAmount || 0) > 0.001 : false;
+      });
+      if (validAllocs.length === 0) return;
+      if (validAllocs.length === allocs.length) {
+        out.push(dv);
+        return;
+      }
+      const validSum = Math.round(validAllocs.reduce((s, a) => s + Number(a.paidNow || 0), 0) * 100) / 100;
+      const scale = origSum > 0 ? validSum / origSum : 0;
+      out.push({
+        ...dv,
+        amountPaid: validSum,
+        cashPortion:
+          typeof dv.cashPortion === 'number'
+            ? Math.round(dv.cashPortion * scale * 100) / 100
+            : undefined,
+        allocations: validAllocs,
+      });
+    });
+    return out;
+  }, [addonData?.debt_settlements, livePlanMap, returnedInvoiceNumbers]);
+
+  // Live active receipt numbers currently collected in installments / debt settlements
+  const liveInstallmentReceiptSet = useMemo(() => {
+    const s = new Set();
+    debtSettlements.forEach((dv) => dv.receiptNo && s.add(dv.receiptNo));
+    livePlanMap.forEach((pl) => {
+      (pl.schedule || []).forEach((r) => {
+        if (r.receiptNo && Number(r.paidAmount || 0) > 0) s.add(r.receiptNo);
+      });
+    });
+    return s;
+  }, [debtSettlements, livePlanMap]);
+
+  // Exclude automatic installment treasury remittances whose source contract/invoice was deleted or returned
+  const remittances = useMemo(() => {
+    const raw = Array.isArray(addonData?.treasury_remittances) ? addonData.treasury_remittances : [];
+    return raw.filter((r) => {
+      const isAutoInst = r.sourceType === 'installment_collection' || r.sourceType === 'debt_settlement';
+      if (isAutoInst && r.sourceReceiptNo) {
+        return liveInstallmentReceiptSet.has(r.sourceReceiptNo);
+      }
+      return true;
+    });
+  }, [addonData?.treasury_remittances, liveInstallmentReceiptSet]);
 
   const isCashPaymentMethod = (label) => {
     const s = String(label || '').trim().toLowerCase();
@@ -281,7 +351,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
           });
         }
       });
-      (installments || []).forEach((pl) => {
+      livePlanMap.forEach((pl) => {
         (pl.schedule || []).forEach((r) => {
           if (r.collectorName && Number(r.paidAmount || 0) > 0) {
             upsertStaff({
@@ -296,7 +366,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
     }
 
     return Array.from(map.values());
-  }, [staffMembers, user, settings?.ownerName, settings?.branchName, invoices, shifts, remittances, debtSettlements, installments, isInstallmentsPlanAllowed]);
+  }, [staffMembers, user, settings?.ownerName, settings?.branchName, invoices, shifts, remittances, debtSettlements, livePlanMap, isInstallmentsPlanAllowed]);
 
   const matchesStaffRecord = (st, recUid, recName) => {
     if (st.uid && recUid && st.uid === recUid) return true;
@@ -309,7 +379,14 @@ export function TreasuryPage({ initialView = 'vault' }) {
     return staffDirectory
       .map((st) => {
         const stInvoices = invoices.filter((inv) => {
-          if (inv.status === 'returned' || inv.status === 'quotation') return false;
+          if (
+            inv.status === 'returned' ||
+            inv.status === 'quotation' ||
+            inv.status === 'draft' ||
+            inv.status === 'proforma'
+          ) {
+            return false;
+          }
           if (dateFrom && (inv.date || '') < dateFrom) return false;
           if (dateTo && (inv.date || '') > dateTo) return false;
           if (branchFilter !== 'all' && !sameBranchName(inv.branch || inv.branchName, branchFilter)) return false;
@@ -356,7 +433,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
             }
           });
 
-          (installments || []).forEach((pl) => {
+          livePlanMap.forEach((pl) => {
             (pl.schedule || []).forEach((r) => {
               // Skip rows already counted via سداد الديون (DEBT-REC-...) to avoid double counting
               if (String(r.receiptNo || '').startsWith('DEBT-REC-')) return;
@@ -396,14 +473,18 @@ export function TreasuryPage({ initialView = 'vault' }) {
         });
         const cashExpenses = stExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
 
-        // Cross-shift cash refunds paid out by this employee
+        // Cross-shift cash refunds paid out by a different staff member OR outside the filtered sale date window
         const crossShiftRefunds = invoices
           .filter((inv) => {
             if (inv.status !== 'returned') return false;
             if (!inv.returnedInShiftId || inv.shiftId === inv.returnedInShiftId) return false;
-            if (inv.returnedMethod && inv.returnedMethod !== 'نقدي') return false;
-            if (dateFrom && (inv.returnedAt || inv.date || '').slice(0, 10) < dateFrom) return false;
-            if (dateTo && (inv.returnedAt || inv.date || '').slice(0, 10) > dateTo) return false;
+            if (inv.returnedMethod && !isCashPaymentMethod(inv.returnedMethod)) return false;
+            const retDate = (inv.returnedAt || inv.date || '').slice(0, 10);
+            if (dateFrom && retDate < dateFrom) return false;
+            if (dateTo && retDate > dateTo) return false;
+            const sameCollector = matchesStaffRecord(st, inv.cashierUid, inv.cashierName);
+            const origWasOutsideRange = Boolean(dateFrom && (inv.date || '') < dateFrom);
+            if (sameCollector && !origWasOutsideRange) return false;
             return matchesStaffRecord(st, inv.returnedByUid, inv.returnedByName);
           })
           .reduce((s, inv) => s + Number(inv.returnedPaidAmount || 0), 0);
@@ -458,7 +539,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
           sameBranchName(row.branch, branchFilter) ||
           row._hasBranchActivity
       );
-  }, [staffDirectory, invoices, installments, debtSettlements, isInstallmentsPlanAllowed, expenses, remittances, shifts, branchFilter, dateFrom, dateTo]);
+  }, [staffDirectory, invoices, livePlanMap, debtSettlements, isInstallmentsPlanAllowed, expenses, remittances, shifts, branchFilter, dateFrom, dateTo]);
 
   const visibleStaffReportRows = useMemo(() => {
     const q = search.trim().toLowerCase();
