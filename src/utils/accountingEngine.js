@@ -354,14 +354,19 @@ export function buildAccountingSnapshot({
     };
   });
 
-  // Aggregate core financial metrics (exclude returned & quotation invoices, respect taxExempt/0% setting)
+  // Aggregate core financial metrics (exclude returned, quotation, draft & proforma; respect taxExempt/0% setting)
   const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
-  const activeInvoices = invoices.filter((i) => i.status !== 'returned' && i.status !== 'quotation');
+  const activeInvoices = invoices.filter(
+    (i) => i.status !== 'returned' && i.status !== 'quotation' && i.status !== 'draft' && i.status !== 'proforma'
+  );
   const totalSales = activeInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
   const totalSalesDiscount = activeInvoices.reduce((s, i) => s + Number(i.discount || 0), 0);
   const totalSalesShipping = activeInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
   const totalSalesVat = isTaxExempt ? 0 : activeInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
-  const totalSalesExtra = activeInvoices.reduce((s, i) => s + Number(i.serviceFee || i.extraCharges || 0), 0);
+  const totalSalesExtra = activeInvoices.reduce(
+    (s, i) => s + Number(i.serviceFee || i.extraCharges || i.extraService || 0),
+    0
+  );
   const netSalesExTaxShip = Math.max(0, totalSales - totalSalesVat - totalSalesShipping - totalSalesExtra);
   const totalSalesCollected = activeInvoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
   const totalCustomerDue = Math.max(0, totalSales - totalSalesCollected);
@@ -376,7 +381,7 @@ export function buildAccountingSnapshot({
     0
   );
 
-  // Compute COGS from actual product costPrice matched by id, sku, or name (never invent 62% fake cost)
+  // Compute COGS from actual product/purchase costPrice matched by id, sku, or name (never invent 62% fake cost)
   let computedCogs = 0;
   const prodCostById = {};
   const prodCostBySku = {};
@@ -387,15 +392,42 @@ export function buildAccountingSnapshot({
     if (p.sku) prodCostBySku[String(p.sku).trim()] = cp;
     if (p.name) prodCostByName[String(p.name).trim().toLowerCase()] = cp;
   });
+  const purchCostById = {};
+  const purchCostByName = {};
+  purchases.forEach((pur) => {
+    if (pur.status === 'returned') return;
+    if (Array.isArray(pur.items) && pur.items.length) {
+      pur.items.forEach((pi) => {
+        const c = Number(pi.cost ?? pi.costPrice ?? pi.unitCost ?? 0);
+        if (c > 0) {
+          if (pi.productId) purchCostById[pi.productId] = c;
+          if (pi.name) purchCostByName[String(pi.name).trim().toLowerCase()] = c;
+        }
+      });
+    } else {
+      const c = Number(pur.unitCost ?? pur.costPrice ?? 0);
+      if (c > 0) {
+        if (pur.productId) purchCostById[pur.productId] = c;
+        if (pur.productName) purchCostByName[String(pur.productName).trim().toLowerCase()] = c;
+      }
+    }
+  });
   activeInvoices.forEach((inv) => {
     if (Array.isArray(inv.items) && inv.items.length > 0) {
       inv.items.forEach((it) => {
-        const matchedCost =
-          prodCostById[it.productId] ??
-          prodCostBySku[String(it.sku || '').trim()] ??
-          prodCostByName[String(it.name || '').trim().toLowerCase()] ??
-          0;
-        const unitCost = Number(it.costPrice ?? matchedCost);
+        const itemCost = Number(it.costPrice || 0);
+        const prodCost = Number(
+          prodCostById[it.productId] ||
+            prodCostBySku[String(it.sku || '').trim()] ||
+            prodCostByName[String(it.name || '').trim().toLowerCase()] ||
+            0
+        );
+        const purCost = Number(
+          purchCostById[it.productId] ||
+            purchCostByName[String(it.name || '').trim().toLowerCase()] ||
+            0
+        );
+        const unitCost = itemCost > 0 ? itemCost : prodCost > 0 ? prodCost : purCost;
         computedCogs += unitCost * Number(it.qty || 1);
       });
     }

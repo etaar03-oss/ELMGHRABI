@@ -6,11 +6,14 @@ export function ReportsPage() {
   const { invoices, purchases, expenses, products, settings, formatMoney, t } = useApp();
 
   const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
-  const activeInvoices = invoices.filter((i) => i.status !== 'returned' && i.status !== 'quotation');
+  const activeInvoices = invoices.filter(
+    (i) => i.status !== 'returned' && i.status !== 'quotation' && i.status !== 'draft' && i.status !== 'proforma'
+  );
   const totalSales = activeInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
   const totalVat = isTaxExempt ? 0 : activeInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
   const totalShipping = activeInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
-  const netSalesBeforeTax = Math.max(0, totalSales - totalVat - totalShipping);
+  const totalExtraFees = activeInvoices.reduce((s, i) => s + Number(i.serviceFee || i.extraCharges || i.extraService || 0), 0);
+  const netSalesBeforeTax = Math.max(0, totalSales - totalVat - totalShipping - totalExtraFees);
   const totalPurchases = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
   const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
   const prodCostById = {};
@@ -24,7 +27,9 @@ export function ReportsPage() {
       return (
         sum +
         (inv.items || []).reduce((ls, it) => {
-          const uc = Number(it.costPrice ?? prodCostById[it.productId] ?? prodCostByName[String(it.name || '').trim().toLowerCase()] ?? 0);
+          const itemC = Number(it.costPrice || 0);
+          const prodC = Number(prodCostById[it.productId] || prodCostByName[String(it.name || '').trim().toLowerCase()] || 0);
+          const uc = itemC > 0 ? itemC : prodC;
           return ls + uc * Number(it.qty || 1);
         }, 0)
       );

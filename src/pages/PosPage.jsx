@@ -430,7 +430,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       }
       return [
         ...prev,
-        { productId: product.id, name: product.name, sku: product.sku, price: unitPrice, qty: 1 },
+        { productId: product.id, name: product.name, sku: product.sku, price: unitPrice, costPrice: Number(product.costPrice || 0), qty: 1 },
       ];
     });
   };

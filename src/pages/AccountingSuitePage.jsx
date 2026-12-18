@@ -65,8 +65,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
   } = useApp();
 
   const canManage = hasPermission('account.edit_tx') || hasPermission('account.enable') || hasPermission('settings.business');
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const yearStartIso = `${new Date().getFullYear()}-01-01`;
+  const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const yearStartIso = `${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).getFullYear()}-01-01`;
 
   // Unified live accounting snapshot
   const snapshot = useMemo(
@@ -1185,6 +1185,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
       (i) =>
         i.status !== 'returned' &&
         i.status !== 'quotation' &&
+        i.status !== 'draft' &&
+        i.status !== 'proforma' &&
         matchPlBranch(i.branch || i.branchName) &&
         (!dateFrom || (i.date || '') >= dateFrom) &&
         (!dateTo || (i.date || '') <= dateTo)
@@ -1229,7 +1231,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         (!dateTo || (adj.date || '') <= dateTo)
     );
 
-    // Product lookup by id, sku, and normalized name
+    // Product & latest-purchase cost lookup by id, sku, and normalized name
     const prodById = {};
     const prodBySku = {};
     const prodByName = {};
@@ -1239,11 +1241,49 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
       if (p.name) prodByName[String(p.name).trim().toLowerCase()] = p;
     });
 
+    const purchCostById = {};
+    const purchCostByName = {};
+    (purchases || []).forEach((pur) => {
+      if (pur.status === 'returned') return;
+      if (Array.isArray(pur.items) && pur.items.length) {
+        pur.items.forEach((pi) => {
+          const c = Number(pi.cost ?? pi.costPrice ?? pi.unitCost ?? 0);
+          if (c > 0) {
+            if (pi.productId) purchCostById[pi.productId] = c;
+            if (pi.name) purchCostByName[String(pi.name).trim().toLowerCase()] = c;
+          }
+        });
+      } else {
+        const c = Number(pur.unitCost ?? pur.costPrice ?? 0);
+        if (c > 0) {
+          if (pur.productId) purchCostById[pur.productId] = c;
+          if (pur.productName) purchCostByName[String(pur.productName).trim().toLowerCase()] = c;
+        }
+      }
+    });
+
     const resolveProd = (it) =>
       prodById[it.productId] ||
       prodBySku[String(it.sku || '').trim()] ||
       prodByName[String(it.name || '').trim().toLowerCase()] ||
       null;
+
+    const resolveItemCost = (it, prod) => {
+      const itemCost = Number(it.costPrice || 0);
+      if (itemCost > 0) return { cost: itemCost, hasCost: true };
+      const prodCost = Number(prod?.costPrice || 0);
+      if (prodCost > 0) return { cost: prodCost, hasCost: true };
+      const purCost = Number(
+        purchCostById[it.productId] ||
+          purchCostByName[String(it.name || '').trim().toLowerCase()] ||
+          0
+      );
+      if (purCost > 0) return { cost: purCost, hasCost: true };
+      return {
+        cost: 0,
+        hasCost: it.costPrice === 0 || prod?.costPrice === 0 || Boolean(prod?.isService),
+      };
+    };
 
     const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
 
@@ -1253,22 +1293,23 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     const pSalesVat = isTaxExempt ? 0 : Math.round(fInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0) * 100) / 100;
     const pSalesShip = Math.round(fInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0) * 100) / 100;
     const pSalesExtraFees = Math.round(
-      fInvoices.reduce((s, i) => s + Number(i.serviceFee || i.extraCharges || 0), 0) * 100
+      fInvoices.reduce((s, i) => s + Number(i.serviceFee || i.extraCharges || i.extraService || 0), 0) * 100
     ) / 100;
     const pRoundOff = Math.round(fInvoices.reduce((s, i) => s + Number(i.roundOff || 0), 0) * 100) / 100;
 
     // Net Merchandise Sales = Total - (VAT if taxable) - Shipping - ExtraFees - RoundOff
     const getInvNetSales = (inv) => {
+      const extraFee = Number(inv.serviceFee || inv.extraCharges || inv.extraService || 0);
       if (isTaxExempt) {
         return Math.max(
           0,
           Number(inv.total || 0) -
             Number(inv.shipping || 0) -
-            Number(inv.serviceFee || inv.extraCharges || 0) -
+            extraFee -
             Number(inv.roundOff || 0)
         );
       }
-      if (inv.subtotal != null && inv.items?.length) {
+      if (inv.subtotal != null && inv.items?.length && Number(inv.vatAmount || 0) === 0) {
         return Math.max(0, Number(inv.subtotal || 0) - Number(inv.discount || 0));
       }
       return Math.max(
@@ -1276,7 +1317,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         Number(inv.total || 0) -
           Number(inv.vatAmount || 0) -
           Number(inv.shipping || 0) -
-          Number(inv.serviceFee || inv.extraCharges || 0) -
+          extraFee -
           Number(inv.roundOff || 0)
       );
     };
@@ -1292,7 +1333,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     fReturnedInvoices.forEach((inv) => {
       (inv.items || []).forEach((it) => {
         const prod = resolveProd(it);
-        const uc = Number(it.costPrice ?? prod?.costPrice ?? 0);
+        const { cost: uc } = resolveItemCost(it, prod);
         pReturnedCogs += uc * Number(it.qty || 1);
       });
     });
@@ -1370,10 +1411,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         const qty = Number(it.qty || 1);
         const rawLine = Number(it.price || 0) * qty;
         const prod = resolveProd(it);
-        const hasExplicitCost = it.costPrice != null || prod?.costPrice != null;
-        const uc = Number(it.costPrice ?? prod?.costPrice ?? 0);
-        if (!hasExplicitCost && Number(it.price || 0) > 0) uncostedItemsCount += 1;
-        else if (uc === 0 && Number(it.price || 0) > 0 && prod && prod.stock < 900 && !prod.isService) uncostedItemsCount += 1;
+        const { cost: uc, hasCost } = resolveItemCost(it, prod);
+        if (!hasCost && Number(it.price || 0) > 0) uncostedItemsCount += 1;
 
         const lineCost = uc * qty;
         invCogs += lineCost;
@@ -1491,6 +1530,38 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
             </span>
           </div>
         )}
+
+        {/* Top 4-Card Exact P&L Equation Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-white rounded-2xl p-4 border border-emerald-200 shadow-xs">
+            <div className="text-[11px] font-bold text-slate-500">{t('صافي مبيعات البضاعة', 'Net Sales Revenue')}</div>
+            <div className="text-xl font-black text-emerald-700 mt-1">{formatMoney(pNetSales)}</div>
+            <div className="text-[10px] text-slate-400 font-bold mt-0.5">{t('شامل الفواتير النشطة بعد الخصم', 'Active invoices net of discounts')}</div>
+          </div>
+          <div className="bg-white rounded-2xl p-4 border border-rose-200 shadow-xs">
+            <div className="text-[11px] font-bold text-slate-500">{t('− تكلفة البضاعة المباعة (COGS)', '− Cost of Goods Sold')}</div>
+            <div className="text-xl font-black text-rose-700 mt-1">{formatMoney(pCogs)}</div>
+            <div className="text-[10px] text-slate-400 font-bold mt-0.5">{t('ثمن الشراء الفعلي للكميات المباعة', 'Actual cost of sold items')}</div>
+          </div>
+          <div className="bg-blue-50/70 rounded-2xl p-4 border border-blue-200 shadow-xs">
+            <div className="text-[11px] font-bold text-blue-700">{t('= مجمل الربح (المكسب من البضاعة)', '= Gross Merchandise Profit')}</div>
+            <div className="text-xl font-black text-blue-800 mt-1">{formatMoney(pGross)}</div>
+            <div className="text-[10px] text-blue-700/80 font-bold mt-0.5">
+              {formatMoney(pNetSales)} − {formatMoney(pCogs)} ({pGrossMarginPct}%)
+            </div>
+          </div>
+          <div className={`rounded-2xl p-4 border shadow-xs ${pNet >= 0 ? 'bg-emerald-50 border-emerald-300' : 'bg-rose-50 border-rose-300'}`}>
+            <div className={`text-[11px] font-bold ${pNet >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+              {t('= صافي الربح / الخسارة النهائي', '= Net Profit / Loss')}
+            </div>
+            <div className={`text-xl font-black mt-1 ${pNet >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+              {formatMoney(pNet)}
+            </div>
+            <div className="text-[10px] font-bold text-slate-600 mt-0.5">
+              +{formatMoney(pOtherRevenues)} {t('إيرادات', 'other')} / −{formatMoney(pOperatingCosts)} {t('مصاريف', 'exp')}
+            </div>
+          </div>
+        </div>
 
         {/* 2 Side-by-Side Tables */}
         <div className="grid lg:grid-cols-2 gap-4">
