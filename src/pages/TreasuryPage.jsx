@@ -165,13 +165,31 @@ export function TreasuryPage({ initialView = 'vault' }) {
 
   const shifts = useMemo(() => addonData?.pos_shifts || [], [addonData?.pos_shifts]);
 
-  // Unified normalized staff directory (registered staff + owner + any cashier name on invoices/shifts/remittances)
+  // Unified normalized staff directory (strictly deduplicated by uid OR alias so no employee is double-counted)
   const staffDirectory = useMemo(() => {
     const map = new Map();
     const upsertStaff = (entry) => {
       const nameClean = String(entry.name || '').trim();
-      if (!nameClean) return;
-      const key = entry.uid ? `uid:${entry.uid}` : `name:${nameClean.toLowerCase()}`;
+      if (!nameClean || nameClean === 'غير محدد') return;
+      const candidateAliases = [
+        nameClean.toLowerCase(),
+        entry.username ? String(entry.username).trim().toLowerCase() : '',
+        entry.email ? String(entry.email).trim().toLowerCase() : '',
+      ].filter(Boolean);
+
+      let matchedKey = '';
+      for (const [k, rec] of map.entries()) {
+        if (entry.uid && rec.uid && entry.uid === rec.uid) {
+          matchedKey = k;
+          break;
+        }
+        if (candidateAliases.some((a) => rec.aliases.has(a))) {
+          matchedKey = k;
+          break;
+        }
+      }
+
+      const key = matchedKey || (entry.uid ? `uid:${entry.uid}` : `name:${nameClean.toLowerCase()}`);
       if (!map.has(key)) {
         map.set(key, {
           key,
@@ -180,14 +198,12 @@ export function TreasuryPage({ initialView = 'vault' }) {
           username: entry.username || '',
           branch: entry.branch || settings?.branchName || 'الفرع الرئيسي',
           roleName: entry.roleName || 'موظف',
-          aliases: new Set([nameClean.toLowerCase()]),
+          aliases: new Set(candidateAliases),
         });
       }
       const rec = map.get(key);
       if (entry.uid && !rec.uid) rec.uid = entry.uid;
-      if (entry.username) rec.aliases.add(String(entry.username).trim().toLowerCase());
-      if (entry.email) rec.aliases.add(String(entry.email).trim().toLowerCase());
-      rec.aliases.add(nameClean.toLowerCase());
+      candidateAliases.forEach((a) => rec.aliases.add(a));
     };
 
     (staffMembers || []).forEach((st) => {
@@ -208,6 +224,14 @@ export function TreasuryPage({ initialView = 'vault' }) {
         name: ownerDisplay,
         username: user?.username || '',
         email: user?.email || '',
+        branch: user?.branch || settings?.branchName || 'الفرع الرئيسي',
+        roleName: 'المدير / المالك',
+      });
+    }
+    if (settings?.ownerName && settings.ownerName !== ownerDisplay) {
+      upsertStaff({
+        uid: user?.uid || '',
+        name: settings.ownerName,
         branch: user?.branch || settings?.branchName || 'الفرع الرئيسي',
         roleName: 'المدير / المالك',
       });
@@ -283,7 +307,6 @@ export function TreasuryPage({ initialView = 'vault' }) {
   // Compute Staff Remittance & Settlement Ledger per Employee
   const staffBalances = useMemo(() => {
     return staffDirectory
-      .filter((st) => branchFilter === 'all' || sameBranchName(st.branch, branchFilter))
       .map((st) => {
         const stInvoices = invoices.filter((inv) => {
           if (inv.status === 'returned' || inv.status === 'quotation') return false;
@@ -421,8 +444,20 @@ export function TreasuryPage({ initialView = 'vault' }) {
           lastRemittanceDate: stRemittances[0]?.date || '',
           remittancesList: stRemittances,
           invoicesList: stInvoices,
+          _hasBranchActivity:
+            stInvoices.length > 0 ||
+            stExpenses.length > 0 ||
+            installmentCollectionsCount > 0 ||
+            stRemittances.length > 0 ||
+            crossShiftRefunds > 0,
         };
-      });
+      })
+      .filter(
+        (row) =>
+          branchFilter === 'all' ||
+          sameBranchName(row.branch, branchFilter) ||
+          row._hasBranchActivity
+      );
   }, [staffDirectory, invoices, installments, debtSettlements, isInstallmentsPlanAllowed, expenses, remittances, shifts, branchFilter, dateFrom, dateTo]);
 
   const visibleStaffReportRows = useMemo(() => {
@@ -464,26 +499,51 @@ export function TreasuryPage({ initialView = 'vault' }) {
     });
   }, [remittances, vaultFilter, typeFilter, branchFilter, selectedStaffKey, staffBalances, dateFrom, dateTo, search]);
 
-  // Vault Balances & Global KPIs
+  // Vault Balances & Global KPIs (synchronized with active branch/date/staff/vault filters and Staff Report)
   const vaultSummary = useMemo(() => {
     const openingTotal = vaults
-      .filter((v) => vaultFilter === 'all' || v.id === vaultFilter)
+      .filter((v) => (vaultFilter === 'all' || v.id === vaultFilter) && (branchFilter === 'all' || sameBranchName(v.branch, branchFilter)))
       .reduce((s, v) => s + Number(v.openingBalance || 0), 0);
 
-    const activeTxs = remittances.filter((r) => vaultFilter === 'all' || r.vaultId === vaultFilter);
-    const totalRemittedIn = activeTxs
-      .filter((r) => r.type === 'remittance' || r.type === 'settlement')
-      .reduce((s, r) => s + Number(r.amount || 0), 0);
-    const totalDirectDeposits = activeTxs
-      .filter((r) => r.type === 'deposit')
-      .reduce((s, r) => s + Number(r.amount || 0), 0);
-    const totalWithdrawals = activeTxs
-      .filter((r) => r.type === 'withdrawal')
-      .reduce((s, r) => s + Number(r.amount || 0), 0);
+    const selectedStaffObjForSummary =
+      selectedStaffKey !== 'all' ? staffBalances.find((s) => s.key === selectedStaffKey) || null : null;
+
+    const activeTxs = remittances.filter((r) => {
+      if (vaultFilter !== 'all' && r.vaultId !== vaultFilter) return false;
+      if (branchFilter !== 'all' && !sameBranchName(r.branch, branchFilter)) return false;
+      if (dateFrom && (r.date || '') < dateFrom) return false;
+      if (dateTo && (r.date || '') > dateTo) return false;
+      if (selectedStaffObjForSummary && !matchesStaffRecord(selectedStaffObjForSummary, r.staffUid, r.staffName)) {
+        return false;
+      }
+      return true;
+    });
+
+    const totalRemittedIn = Math.round(
+      activeTxs
+        .filter((r) => r.type === 'remittance' || r.type === 'settlement')
+        .reduce((s, r) => s + Number(r.amount || 0), 0) * 100
+    ) / 100;
+    const totalDirectDeposits = Math.round(
+      activeTxs
+        .filter((r) => r.type === 'deposit')
+        .reduce((s, r) => s + Number(r.amount || 0), 0) * 100
+    ) / 100;
+    const totalWithdrawals = Math.round(
+      activeTxs
+        .filter((r) => r.type === 'withdrawal')
+        .reduce((s, r) => s + Number(r.amount || 0), 0) * 100
+    ) / 100;
 
     const currentTreasuryBalance =
       Math.round((openingTotal + totalRemittedIn + totalDirectDeposits - totalWithdrawals) * 100) / 100;
-    const totalOutstandingDue = staffBalances.reduce((s, st) => s + Number(st.remainingDue || 0), 0);
+
+    const totalOutstandingDue =
+      Math.round(visibleStaffReportRows.reduce((s, st) => s + Number(st.remainingDue || 0), 0) * 100) / 100;
+    const totalNetObligation =
+      Math.round(visibleStaffReportRows.reduce((s, st) => s + Number(st.netDueGross || 0), 0) * 100) / 100;
+    const totalStaffRemitted =
+      Math.round(visibleStaffReportRows.reduce((s, st) => s + Number(st.alreadyRemitted || 0), 0) * 100) / 100;
 
     return {
       openingTotal,
@@ -492,8 +552,10 @@ export function TreasuryPage({ initialView = 'vault' }) {
       totalWithdrawals,
       currentTreasuryBalance,
       totalOutstandingDue,
+      totalNetObligation,
+      totalStaffRemitted,
     };
-  }, [vaults, vaultFilter, remittances, staffBalances]);
+  }, [vaults, vaultFilter, branchFilter, dateFrom, dateTo, selectedStaffKey, remittances, staffBalances, visibleStaffReportRows]);
 
   const getVaultBalance = (v) => {
     const vTxs = remittances.filter((r) => r.vaultId === v.id);
@@ -735,6 +797,9 @@ export function TreasuryPage({ initialView = 'vault' }) {
             <Wallet className="w-4 h-4 text-amber-600" />
           </div>
           <div className="text-xl font-black text-amber-600 mt-1.5">{formatMoney(vaultSummary.totalOutstandingDue)}</div>
+          <div className="text-[10px] text-slate-500 font-bold mt-1">
+            {t('صافي المستحق', 'Net')}: {formatMoney(vaultSummary.totalNetObligation)} − {t('مورّد', 'Remitted')}: {formatMoney(vaultSummary.totalStaffRemitted)}
+          </div>
         </div>
         <div className="rounded-2xl p-4 bg-white border border-slate-200/80 shadow-xs">
           <div className="text-[11px] font-bold text-slate-500 flex items-center justify-between">
