@@ -125,7 +125,8 @@ export function printThermalHtml({
 </head>
 <body>
   <div class="center">
-    ${lay.showBusinessName !== false ? `<div class="bold" style="font-size:${isA4 ? '20px' : is58 ? '14px' : '16px'};">${settings.businessName || 'ELMGHRABI'}</div>` : ''}
+    ${lay.showLogo !== false ? `<div class="bold" style="font-size:${isA4 ? '12px' : is58 ? '9.5px' : '10.5px'};margin-bottom:3px;">تم التطوير @ ELMGHRABI</div>` : ''}
+    ${lay.showBusinessName !== false ? `<div class="bold" style="font-size:${isA4 ? '20px' : is58 ? '14px' : '16px'};">${settings.businessName || 'تم التطوير @ ELMGHRABI'}</div>` : ''}
     ${lay.headerText ? `<div class="bold" style="margin-top:2px;">${lay.headerText}</div>` : ''}
     ${subHeadingsHtml}
     ${lay.showLandmark !== false && settings.address ? `<div>${settings.address}</div>` : ''}
@@ -459,7 +460,7 @@ export function InvoiceReceiptModal({ invoice, onClose }) {
             <div className="text-center border-b border-dashed border-slate-300 pb-3 space-y-1">
               {lay.showLogo !== false && (
                 <div className="flex justify-center">
-                  <BrandLogo size={32} />
+                  <BrandLogo size={32} titleText="تم التطوير @ ELMGHRABI" />
                 </div>
               )}
               {lay.showBusinessName !== false && <div className="font-bold text-slate-700">{settings.businessName}</div>}

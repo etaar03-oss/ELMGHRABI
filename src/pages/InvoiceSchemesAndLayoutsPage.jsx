@@ -910,7 +910,7 @@ export function InvoiceSchemesAndLayoutsPage() {
                   }`}
                 >
                   <div className="text-center border-b border-dashed border-slate-300 pb-2 space-y-0.5">
-                    {editingLayout.showLogo && <div className="flex justify-center"><BrandLogo size={26} /></div>}
+                    {editingLayout.showLogo && <div className="flex justify-center"><BrandLogo size={26} titleText="تم التطوير @ ELMGHRABI" /></div>}
                     {editingLayout.showBusinessName && <div className="font-black">{settings.businessName}</div>}
                     {editingLayout.headerText && <div className="font-bold text-blue-700">{editingLayout.headerText}</div>}
                     {[1, 2, 3, 4, 5].slice(0, Number(editingLayout.subHeadingsCount || 0)).map((num) =>

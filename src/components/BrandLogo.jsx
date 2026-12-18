@@ -1,6 +1,7 @@
 import React from 'react';
 
-export function BrandLogo({ size = 40, showText = true, light = false }) {
+export function BrandLogo({ size = 40, showText = true, light = false, titleText = 'ELMGHRABI', subtitleText = 'المغربي كلاود' }) {
+  const isCustomTitle = titleText !== 'ELMGHRABI';
   return (
     <div className="inline-flex items-center gap-2.5 select-none">
       <div
@@ -33,18 +34,18 @@ export function BrandLogo({ size = 40, showText = true, light = false }) {
       {showText && (
         <div className="leading-tight">
           <div
-            className={`font-black tracking-tight text-lg ${
+            className={`font-black tracking-tight ${isCustomTitle ? 'text-xs sm:text-sm' : 'text-lg'} ${
               light ? 'text-white' : 'text-slate-900'
             }`}
           >
-            ELMGHRABI
+            {titleText}
           </div>
           <div
             className={`text-[11px] font-bold ${
               light ? 'text-blue-100' : 'text-emerald-600'
             }`}
           >
-            المغربي كلاود
+            {subtitleText}
           </div>
         </div>
       )}
