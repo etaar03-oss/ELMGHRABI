@@ -45,6 +45,10 @@ import {
   Cog,
   Dumbbell,
   ChefHat,
+  UserPlus,
+  AlertTriangle,
+  Activity,
+  Phone,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -63,8 +67,13 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     hasPermission,
     settings,
     plans,
+    products,
     invoices,
     expenses,
+    checks,
+    installments,
+    allTenants,
+    platformEvents,
     addonData,
     subscriptionRequests,
     globalAnnouncement,
@@ -91,6 +100,7 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
   const [clockNote, setClockNote] = useState('');
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showBellMenu, setShowBellMenu] = useState(false);
+  const [bellTab, setBellTab] = useState('all'); // 'all' | 'platform' | 'store' | 'ops'
   const bellWrapRef = useRef(null);
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const prevBellCountRef = useRef(null);
@@ -101,6 +111,57 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     [subscriptionRequests]
   );
   const pendingReqCount = pendingReqs.length;
+  const trialRegistrations = useMemo(() => {
+    if (!isSuperAdmin) return [];
+    return (allTenants || [])
+      .filter((ten) => {
+        const em = String(ten?.email || '').toLowerCase();
+        if (ten?.isSuperAdmin || em === 'etaar03@gmail.com' || em === 'admin@elmghrabi.com') return false;
+        const sub = ten?.subscription || {};
+        return sub.status !== 'active' && !sub.convertedFromTrial && !sub.subscribedVia;
+      })
+      .sort((a, b) =>
+        String(b.registeredAt || b.createdAt || b.subscription?.startDate || '').localeCompare(
+          String(a.registeredAt || a.createdAt || a.subscription?.startDate || '')
+        )
+      );
+  }, [isSuperAdmin, allTenants]);
+
+  const recentPlatformEvents = useMemo(
+    () => (isSuperAdmin ? (platformEvents || []).slice(0, 15) : []),
+    [isSuperAdmin, platformEvents]
+  );
+
+  const lowStockAlerts = useMemo(
+    () =>
+      (products || []).filter(
+        (p) => p.manageStock !== false && Number(p.stock || 0) <= Number(p.minStock ?? 5) && Number(p.stock || 0) < 9000
+      ),
+    [products]
+  );
+  const expiringProductAlerts = useMemo(() => {
+    const plus30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    return (products || []).filter((p) => p.expiryDate && p.expiryDate <= plus30);
+  }, [products]);
+  const dueCheckAlerts = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return (checks || []).filter(
+      (c) => c.status !== 'محصل' && c.status !== 'collected' && c.status !== 'مرتجع' && c.dueDate && c.dueDate <= today
+    );
+  }, [checks]);
+  const dueInstallmentAlerts = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const due = [];
+    (installments || []).forEach((pl) => {
+      (pl.schedule || []).forEach((row) => {
+        if (row.status !== 'paid' && row.dueDate && row.dueDate <= today) {
+          due.push({ id: `${pl.id}-${row.num || row.dueDate}`, customerName: pl.customerName, dueDate: row.dueDate, amount: row.amount });
+        }
+      });
+    });
+    return due;
+  }, [installments]);
+
   const storeMessages = useMemo(() => addonData?.store_messages || [], [addonData?.store_messages]);
   const storeOrders = useMemo(() => addonData?.store_orders || [], [addonData?.store_orders]);
   const unreadStoreMsgs = useMemo(
@@ -116,19 +177,38 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     [isSuperAdmin, subscriptionRequests]
   );
 
-  // Per-item signature keys so reading from Bell clears the red badge, and ANY new item/reply lights it up again
+  // Per-item signature keys so reading from Bell clears the red badge, and ANY new registration/request/event/alert lights it up again
   const activeBellKeys = useMemo(() => {
     const keys = [];
     unreadStoreMsgs.forEach((m) => keys.push(`msg:${m.id}:${m.updatedAt || m.date || ''}:${m.status || ''}`));
     newStoreOrders.forEach((o) => keys.push(`ord:${o.id}:${o.updatedAt || o.date || ''}:${o.status || ''}`));
+    lowStockAlerts.slice(0, 15).forEach((p) => keys.push(`low:${p.id}:${p.stock}`));
+    expiringProductAlerts.slice(0, 10).forEach((p) => keys.push(`exp:${p.id}:${p.expiryDate}`));
+    dueCheckAlerts.slice(0, 10).forEach((c) => keys.push(`chk:${c.id}:${c.dueDate}`));
+    dueInstallmentAlerts.slice(0, 10).forEach((it) => keys.push(`inst:${it.id}`));
     if (isSuperAdmin) {
       pendingReqs.forEach((r) => keys.push(`req:${r.id}:${r.status}`));
+      trialRegistrations.forEach((ten) => keys.push(`trial:${ten.id}:${ten.registeredAt || ten.createdAt || ten.subscription?.startDate || ''}`));
+      recentPlatformEvents.forEach((ev) => keys.push(`pev:${ev.id}`));
     } else {
       customerSubNotifs.forEach((r) => keys.push(`sub:${r.id}:${r.status}:${r.approvedAt || ''}`));
       if (globalAnnouncement) keys.push(`ann:${globalAnnouncement}`);
     }
     return keys;
-  }, [unreadStoreMsgs, newStoreOrders, isSuperAdmin, pendingReqs, customerSubNotifs, globalAnnouncement]);
+  }, [
+    unreadStoreMsgs,
+    newStoreOrders,
+    lowStockAlerts,
+    expiringProductAlerts,
+    dueCheckAlerts,
+    dueInstallmentAlerts,
+    isSuperAdmin,
+    pendingReqs,
+    trialRegistrations,
+    recentPlatformEvents,
+    customerSubNotifs,
+    globalAnnouncement,
+  ]);
 
   const seenBellStorageKey = `elmghrabi_seen_bell_${user?.uid || 'guest'}`;
   const [seenBellKeys, setSeenBellKeys] = useState(() => {
@@ -171,15 +251,15 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     return () => window.removeEventListener('elmghrabi-sound-toggle', onToggleSound);
   }, []);
 
-  const openAdminRequestsSection = () => {
+  const openAdminRequestsSection = (targetTab = 'requests') => {
     setShowBellMenu(false);
     try {
-      localStorage.setItem('elmghrabi_admin_initial_tab', 'requests');
+      localStorage.setItem('elmghrabi_admin_initial_tab', targetTab);
     } catch {
       // ignore
     }
     onSelectTab('superadmin');
-    window.dispatchEvent(new CustomEvent('elmghrabi-admin-tab', { detail: 'requests' }));
+    window.dispatchEvent(new CustomEvent('elmghrabi-admin-tab', { detail: targetTab }));
   };
 
   const markBellAllRead = () => {
@@ -1125,19 +1205,118 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
               </button>
 
               {showBellMenu && (
-                <div className="absolute top-11 end-0 w-80 max-w-[calc(100vw-24px)] bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50 text-xs">
-                  <div className="px-4 py-3 gradient-brand-rtl text-white flex items-center justify-between">
-                    <div className="font-black flex items-center gap-1.5">
-                      <Bell className="w-4 h-4" />
-                      {t('مركز الإشعارات ورسائل المتجر', 'Notifications & Store Messages')}
+                <div className="absolute top-11 end-0 w-96 max-w-[calc(100vw-20px)] bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50 text-xs">
+                  <div className="px-4 py-3 gradient-brand-rtl text-white space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="font-black flex items-center gap-1.5">
+                        <Bell className="w-4 h-4" />
+                        {t('مركز التنبيهات والإشعارات الشامل', 'All Notifications Center')}
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-black">
+                        {unreadBellCount > 0 ? `${unreadBellCount} جديد` : 'تمت القراءة'}
+                      </span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-black">
-                      {unreadBellCount > 0 ? `${unreadBellCount} جديد` : 'تمت القراءة'}
-                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        { id: 'all', label: t('الكل', 'All') },
+                        { id: 'platform', label: isSuperAdmin ? t('التجريبيين والاشتراكات', 'Trials & Plans') : t('الاشتراك', 'Plan') },
+                        { id: 'store', label: t('المتجر والرسائل', 'Store') },
+                        { id: 'ops', label: t('المخزون والعمليات', 'Ops & Alerts') },
+                      ].map((tb) => (
+                        <button
+                          key={tb.id}
+                          type="button"
+                          onClick={() => setBellTab(tb.id)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer transition ${
+                            bellTab === tb.id ? 'bg-white text-slate-900' : 'bg-white/15 text-white hover:bg-white/25'
+                          }`}
+                        >
+                          {tb.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
-                  <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+                  <div className="max-h-[430px] overflow-y-auto divide-y divide-slate-100">
+                    {/* A. SUPER ADMIN: NEW TRIAL REGISTRATIONS */}
+                    {isSuperAdmin && (bellTab === 'all' || bellTab === 'platform') && (
+                      <div className="p-2.5 space-y-1.5 bg-blue-50/30">
+                        <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-600">
+                          <span className="flex items-center gap-1">
+                            <UserPlus className="w-3.5 h-3.5 text-blue-600" />
+                            {t('تسجيلات النسخة التجريبية الجديدة', 'New Trial Registrations')} ({trialRegistrations.length})
+                          </span>
+                          <button
+                            onClick={() => openAdminRequestsSection('tenants')}
+                            className="text-blue-600 hover:underline font-extrabold cursor-pointer"
+                          >
+                            {t('عرض الكل', 'View all')}
+                          </button>
+                        </div>
+                        {trialRegistrations.length === 0 ? (
+                          <div className="px-2 py-2 text-[11px] text-slate-400 text-center">
+                            {t('لا توجد تسجيلات تجريبية جديدة حالياً', 'No trial registrations yet')}
+                          </div>
+                        ) : (
+                          trialRegistrations.slice(0, 5).map((ten) => (
+                            <button
+                              key={ten.id}
+                              onClick={() => openAdminRequestsSection('tenants')}
+                              className="w-full text-start p-2 rounded-xl bg-white hover:bg-blue-50 border border-blue-100 flex items-start gap-2 transition cursor-pointer"
+                            >
+                              <div className="w-2 h-2 rounded-full bg-blue-600 mt-1.5 shrink-0" />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="font-black text-slate-900 truncate">{ten.businessName || 'منشأة تجريبية'}</span>
+                                  <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                                    {ten.subscription?.startDate || String(ten.registeredAt || ten.createdAt || '').slice(0, 10)}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-600 truncate">
+                                  {ten.ownerName || 'مالك المنشأة'} • {ten.email}
+                                </div>
+                                {ten.phone && (
+                                  <div className="text-[11px] font-mono font-extrabold text-emerald-700 flex items-center gap-1 mt-0.5" dir="ltr">
+                                    <Phone className="w-3 h-3" /> {ten.phone}
+                                  </div>
+                                )}
+                              </div>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+
+                    {/* B. SUPER ADMIN: LIVE PLATFORM ACTIVITY EVENTS */}
+                    {isSuperAdmin && (bellTab === 'all' || bellTab === 'platform') && recentPlatformEvents.length > 0 && (
+                      <div className="p-2.5 space-y-1.5">
+                        <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">
+                          <span className="flex items-center gap-1">
+                            <Activity className="w-3.5 h-3.5 text-indigo-600" />
+                            {t('أحدث نشاطات المنصة المباشرة', 'Live Platform Activity')} ({recentPlatformEvents.length})
+                          </span>
+                        </div>
+                        {recentPlatformEvents.slice(0, 5).map((ev) => (
+                          <button
+                            key={ev.id}
+                            onClick={() => openAdminRequestsSection(ev.targetTab || 'tenants')}
+                            className="w-full text-start p-2 rounded-xl hover:bg-indigo-50/70 flex items-start gap-2 transition cursor-pointer"
+                          >
+                            <div className="w-2 h-2 rounded-full bg-indigo-500 mt-1.5 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <div className="font-black text-slate-900 truncate">{ev.title}</div>
+                              {ev.detail && <div className="text-[10px] text-slate-500 truncate">{ev.detail}</div>}
+                              <div className="text-[9px] font-mono text-slate-400 mt-0.5">
+                                {String(ev.createdAt || '').replace('T', ' ').slice(0, 16)}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     {/* 1. Store Contact Messages */}
+                    {(bellTab === 'all' || bellTab === 'store') && (
                     <div className="p-2.5 space-y-1.5">
                       <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">
                         <span className="flex items-center gap-1">
@@ -1175,9 +1354,10 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                         ))
                       )}
                     </div>
+                    )}
 
                     {/* 2. New Store Orders */}
-                    {newStoreOrders.length > 0 && (
+                    {(bellTab === 'all' || bellTab === 'store') && newStoreOrders.length > 0 && (
                       <div className="p-2.5 space-y-1.5">
                         <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">
                           <span className="flex items-center gap-1">
@@ -1208,15 +1388,15 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                     )}
 
                     {/* 3. Admin Upgrade Requests OR Customer Subscription Updates */}
-                    {isSuperAdmin ? (
+                    {(bellTab === 'all' || bellTab === 'platform') && (isSuperAdmin ? (
                       <div className="p-2.5 space-y-1.5">
                         <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">
                           <span className="flex items-center gap-1">
                             <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
-                            {t('رسائل وطلبات الاشتراك في الباقات', 'Plan Subscription Requests')}
+                            {t('رسائل وطلبات الاشتراك في الباقات', 'Plan Subscription Requests')} ({pendingReqs.length})
                           </span>
                           <button
-                            onClick={openAdminRequestsSection}
+                            onClick={() => openAdminRequestsSection('requests')}
                             className="text-blue-600 hover:underline font-extrabold cursor-pointer"
                           >
                             {t('فتح الكل', 'View all')} ({subscriptionRequests.length})
@@ -1228,11 +1408,11 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                           </div>
                         ) : (
                           [...pendingReqs, ...subscriptionRequests.filter((r) => r.status !== 'pending')]
-                            .slice(0, 5)
+                            .slice(0, 6)
                             .map((req) => (
                               <button
                                 key={req.id}
-                                onClick={openAdminRequestsSection}
+                                onClick={() => openAdminRequestsSection('requests')}
                                 className={`w-full text-start p-2 rounded-xl flex items-start gap-2 transition cursor-pointer ${
                                   req.status === 'pending'
                                     ? 'bg-amber-50/80 hover:bg-amber-100/80 border border-amber-200'
@@ -1260,13 +1440,18 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                                           : 'bg-rose-100 text-rose-700'
                                       }`}
                                     >
-                                      {req.status === 'pending' ? 'طلب جديد' : req.status === 'approved' ? 'مفعّل' : 'مرفوض'}
+                                      {req.status === 'pending' ? 'طلب اشتراك جديد' : req.status === 'approved' ? 'مفعّل' : 'مرفوض'}
                                     </span>
                                   </div>
                                   <div className="text-[11px] font-bold text-blue-700 truncate">
                                     {req.approvedPlanName || req.requestedPlanName} (
                                     {req.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')} • ${req.amountUsd})
                                   </div>
+                                  {req.phone && (
+                                    <div className="text-[10px] font-mono font-bold text-emerald-700" dir="ltr">
+                                      📱 {req.phone}
+                                    </div>
+                                  )}
                                   {req.paymentNote && (
                                     <div className="text-[10px] text-slate-500 truncate">{req.paymentNote}</div>
                                   )}
@@ -1314,6 +1499,69 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
                             <Megaphone className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
                             <span>{globalAnnouncement}</span>
                           </div>
+                        )}
+                      </div>
+                    ))}
+
+                    {/* 4. Operational Alerts: Low Stock, Expiring Food/Products, Due Checks & Installments */}
+                    {(bellTab === 'all' || bellTab === 'ops') && (
+                      <div className="p-2.5 space-y-1.5">
+                        <div className="px-1.5 flex items-center justify-between text-[11px] font-black text-slate-500">
+                          <span className="flex items-center gap-1">
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                            {t('تنبيهات المخزون والشيكات والأقساط', 'Inventory, Checks & Installments Alerts')}
+                          </span>
+                        </div>
+                        {lowStockAlerts.length === 0 &&
+                        expiringProductAlerts.length === 0 &&
+                        dueCheckAlerts.length === 0 &&
+                        dueInstallmentAlerts.length === 0 ? (
+                          <div className="px-2 py-2 text-[11px] text-slate-400 text-center">
+                            {t('لا توجد تنبيهات مخزون أو شيكات أو أقساط متأخرة حالياً', 'All stock & financial items clear')}
+                          </div>
+                        ) : (
+                          <>
+                            {lowStockAlerts.slice(0, 3).map((p) => (
+                              <button
+                                key={`low-${p.id}`}
+                                onClick={() => { setShowBellMenu(false); onSelectTab('products'); }}
+                                className="w-full text-start p-2 rounded-xl bg-rose-50/70 hover:bg-rose-100/70 flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="font-bold text-rose-900 truncate">⚠️ نقص مخزون: {p.name}</span>
+                                <span className="font-mono font-black text-rose-700 shrink-0">{p.stock}</span>
+                              </button>
+                            ))}
+                            {expiringProductAlerts.slice(0, 2).map((p) => (
+                              <button
+                                key={`exp-${p.id}`}
+                                onClick={() => { setShowBellMenu(false); onSelectTab('products'); }}
+                                className="w-full text-start p-2 rounded-xl bg-amber-50/80 hover:bg-amber-100 flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="font-bold text-amber-900 truncate">⏳ قرب انتهاء الصلاحية: {p.name}</span>
+                                <span className="font-mono text-[10px] font-black text-amber-800 shrink-0">{p.expiryDate}</span>
+                              </button>
+                            ))}
+                            {dueCheckAlerts.slice(0, 2).map((c) => (
+                              <button
+                                key={`chk-${c.id}`}
+                                onClick={() => { setShowBellMenu(false); onSelectTab('cheques'); }}
+                                className="w-full text-start p-2 rounded-xl bg-blue-50/70 hover:bg-blue-100 flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="font-bold text-blue-900 truncate">💳 شيك مستحق: {c.partyName || c.checkNo}</span>
+                                <span className="font-mono font-black text-blue-700 shrink-0">{formatMoney(c.amount || 0)}</span>
+                              </button>
+                            ))}
+                            {dueInstallmentAlerts.slice(0, 2).map((it) => (
+                              <button
+                                key={`inst-${it.id}`}
+                                onClick={() => { setShowBellMenu(false); onSelectTab('installments'); }}
+                                className="w-full text-start p-2 rounded-xl bg-indigo-50/70 hover:bg-indigo-100 flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="font-bold text-indigo-900 truncate">📅 قسط مستحق: {it.customerName}</span>
+                                <span className="font-mono font-black text-indigo-700 shrink-0">{formatMoney(it.amount || 0)}</span>
+                              </button>
+                            ))}
+                          </>
                         )}
                       </div>
                     )}

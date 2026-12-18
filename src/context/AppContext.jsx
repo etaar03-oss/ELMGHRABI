@@ -190,6 +190,9 @@ const normalizeLoadedPlans = (rawPlans) => {
   const [quickLinksConfig, setQuickLinksConfig] = useState(() =>
     sanitizeQuickLinks(loadLocal('quickLinksConfig', DEFAULT_QUICK_LINKS))
   );
+  const [platformEvents, setPlatformEvents] = useState(() =>
+    loadLocal('platformEvents', [])
+  );
   const trialLabels = useMemo(() => buildTrialLabels(trialSettings), [trialSettings]);
 
   const isSuperAdmin = Boolean(
@@ -580,6 +583,17 @@ const normalizeLoadedPlans = (rawPlans) => {
           () => {}
         )
       );
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'platformEvents'),
+          (snap) => {
+            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+            setPlatformEvents(list.slice(0, 80));
+          },
+          () => {}
+        )
+      );
     } else {
       unsubs.push(
         onSnapshot(
@@ -618,6 +632,7 @@ const normalizeLoadedPlans = (rawPlans) => {
       saveLocal('tutorialVideos', tutorialVideos);
       saveLocal('trialSettings', trialSettings);
       saveLocal('quickLinksConfig', quickLinksConfig);
+      saveLocal('platformEvents', platformEvents);
     }
   }, [
     authMode,
@@ -639,7 +654,33 @@ const normalizeLoadedPlans = (rawPlans) => {
     tutorialVideos,
     trialSettings,
     quickLinksConfig,
+    platformEvents,
   ]);
+
+  const logPlatformEvent = useCallback(async (ev = {}) => {
+    const entry = {
+      id: `pev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: ev.type || 'activity',
+      title: ev.title || 'نشاط جديد على التطبيق',
+      detail: ev.detail || '',
+      businessName: ev.businessName || settings.businessName || '',
+      ownerName: ev.ownerName || settings.ownerName || '',
+      phone: ev.phone || settings.phone || '',
+      email: ev.email || user?.email || settings.email || '',
+      tenantId: ev.tenantId || activeBusinessId || user?.uid || '',
+      targetTab: ev.targetTab || 'tenants',
+      createdAt: new Date().toISOString(),
+    };
+    setPlatformEvents((prev) => [entry, ...prev].slice(0, 80));
+    if (db) {
+      try {
+        await setDoc(doc(db, 'platformEvents', entry.id), JSON.parse(JSON.stringify(entry)));
+      } catch {
+        // ignore offline write errors
+      }
+    }
+    return entry;
+  }, [activeBusinessId, settings.businessName, settings.email, settings.ownerName, settings.phone, user?.email, user?.uid]);
 
   // Initialize a brand-new company with ZERO fake/demo business data (100% clean workspace!)
   const initializeCleanBusinessForUser = useCallback(async (uid, customSettings) => {
@@ -993,6 +1034,17 @@ const normalizeLoadedPlans = (rawPlans) => {
         // Brand-new company starts 100% CLEAN & EMPTY — zero fake data!
         await initializeCleanBusinessForUser(cred.user.uid, newSettings);
       }
+      await logPlatformEvent({
+        type: 'trial_register',
+        title: `تسجيل حساب تجريبي جديد: ${newSettings.businessName}`,
+        detail: `${newSettings.ownerName || ''} • ${newSettings.phone || ''} • ${newSettings.country || 'مصر'}`,
+        businessName: newSettings.businessName,
+        ownerName: newSettings.ownerName,
+        phone: newSettings.phone,
+        email: newSettings.email,
+        tenantId: cred.user.uid,
+        targetTab: 'tenants',
+      });
       showToast(lang === 'ar' ? 'تم إنشاء حساب منشأتك المستقل وفارغاً وجاهزاً لبياناتك!' : 'Clean isolated business account created!');
       return cred.user;
     }
@@ -1016,6 +1068,17 @@ const normalizeLoadedPlans = (rawPlans) => {
     saveLocal('settings', newSettings);
     const localTenant = { id: demoUser.uid, ...newSettings };
     setAllTenants((prev) => [localTenant, ...prev.filter((x) => x.id !== localTenant.id)]);
+    await logPlatformEvent({
+      type: 'trial_register',
+      title: `تسجيل حساب تجريبي جديد: ${newSettings.businessName}`,
+      detail: `${newSettings.ownerName || ''} • ${newSettings.phone || ''} • ${newSettings.country || 'مصر'}`,
+      businessName: newSettings.businessName,
+      ownerName: newSettings.ownerName,
+      phone: newSettings.phone,
+      email: newSettings.email,
+      tenantId: localTenant.id,
+      targetTab: 'tenants',
+    });
     saveLocal('demo_session', demoUser);
     setUser(demoUser);
     setAuthMode('demo');
@@ -2439,6 +2502,12 @@ const normalizeLoadedPlans = (rawPlans) => {
         moduleInvoices: nextInvoices,
       },
     });
+    await logPlatformEvent({
+      type: 'module_trial',
+      title: `تجربة مجانية لموديول: ${mod.nameAr}`,
+      detail: `${settings.businessName || ''} • المدة: ${trialDays} أيام`,
+      targetTab: 'tenants',
+    });
     showToast(
       lang === 'ar'
         ? `تم تفعيل التجربة المجانية (${trialDays} أيام) لموديول "${mod.nameAr}" وإضافته للقائمة الجانبية!`
@@ -2523,6 +2592,16 @@ const normalizeLoadedPlans = (rawPlans) => {
     } else {
       setSubscriptionRequests((prev) => [req, ...prev]);
     }
+    await logPlatformEvent({
+      type: 'subscription_request',
+      title: `طلب اشتراك / ترقية: ${req.requestedPlanName}`,
+      detail: `${req.businessName} • ${billingCycle === 'annual' ? 'سنوي' : 'شهري'} ($${req.amountUsd}) • ${req.paymentMethod}`,
+      businessName: req.businessName,
+      phone: req.phone,
+      email: req.email,
+      tenantId: req.tenantId,
+      targetTab: 'requests',
+    });
     showToast(lang === 'ar' ? 'تم استلام إشعار الدفع وإرساله للمدير العام للتفعيل!' : 'Payment receipt submitted to Super Admin!');
     return req;
   };
@@ -3509,6 +3588,8 @@ const normalizeLoadedPlans = (rawPlans) => {
         adminSaveTutorials,
         adminSaveTrialSettings,
         adminSaveQuickLinks,
+        platformEvents,
+        logPlatformEvent,
         exportAccountBackup,
         importAccountBackup,
         saveCloudBackupSnapshot,

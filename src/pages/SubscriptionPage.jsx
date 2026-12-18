@@ -81,6 +81,7 @@ export function SubscriptionPage({ onSelectTab }) {
     accountLockState,
     isSuperAdmin,
     requestSubscriptionUpgrade,
+    logPlatformEvent,
     refreshPlatformConfig,
     showToast,
     lang,
@@ -694,11 +695,45 @@ export function SubscriptionPage({ onSelectTab }) {
                       href={`https://wa.me/201124158545?text=${cardWaText}`}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={() => {
+                        logPlatformEvent?.({
+                          type: 'subscription_intent',
+                          title: `طلب رابط دفع / استفسار اشتراك (${checkoutPlan.nameAr})`,
+                          detail: `${settings.businessName} • ${billingAnnual ? 'سنوي' : 'شهري'} ($${finalUsd}) • ${settings.phone || ''}`,
+                          targetTab: 'requests',
+                        });
+                      }}
                       className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
                       {t('رابط فيزا', 'Visa Link')}
                     </a>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={async () => {
+                        setSubmitting(true);
+                        try {
+                          const req = await requestSubscriptionUpgrade(
+                            checkoutPlan,
+                            billingAnnual ? 'annual' : 'monthly',
+                            {
+                              finalUsd,
+                              country: countryObj.nameAr,
+                              paymentMethod: 'طلب اشتراك وتواصل فوري (بدون إيصال الآن)',
+                              receiptName: 'طلب اشتراك — بانتظار التواصل',
+                              note: `العميل أبدى رغبته في الاشتراك بباقة ${checkoutPlan.nameAr} ويطلب التواصل والتفعيل`,
+                            }
+                          );
+                          setSubmittedRequest(req);
+                        } finally {
+                          setSubmitting(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
+                    >
+                      {t('أرغب بالاشتراك الآن (طلب تواصل)', 'Request Subscription Now')}
+                    </button>
                   </div>
                 </div>
 

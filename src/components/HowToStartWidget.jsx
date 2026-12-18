@@ -17,7 +17,7 @@ export function extractYouTubeId(input = '') {
 }
 
 export function HowToStartWidget({ onSelectTab }) {
-  const { tutorialVideos, settings, updateSettings, showToast, t } = useApp();
+  const { tutorialVideos, settings, updateSettings, logPlatformEvent, isSuperAdmin, showToast, t } = useApp();
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [selectedSector, setSelectedSector] = useState(null);
   const [deviceMode, setDeviceMode] = useState(null); // null | 'laptop' | 'mobile'
@@ -35,6 +35,14 @@ export function HowToStartWidget({ onSelectTab }) {
         focusMode: true,
       },
     });
+    if (!isSuperAdmin) {
+      logPlatformEvent?.({
+        type: 'sector_selected',
+        title: `اختار عميل نشاطه التجاري: ${sec.name}`,
+        detail: `${settings.businessName || ''} • ${settings.phone || ''}`,
+        targetTab: 'tenants',
+      });
+    }
     showToast(t(`تم تفعيل واجهة إلزاميات نشاط: ${sec.name}`, `Workspace tailored for: ${sec.name}`));
   };
 
