@@ -3,6 +3,7 @@ import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
 } from 'firebase/auth';
 import {
@@ -15,6 +16,7 @@ import {
   getDoc,
   getDocs,
   getDocFromServer,
+  getCountFromServer,
   query,
   where,
 } from 'firebase/firestore';
@@ -196,6 +198,8 @@ const normalizeLoadedPlans = (rawPlans) => {
   const [subscriberSessions, setSubscriberSessions] = useState(() =>
     loadLocal('subscriberSessions', [])
   );
+  const [impersonatedTenant, setImpersonatedTenant] = useState(null);
+  const [superAdminHomeBizId, setSuperAdminHomeBizId] = useState(null);
   const activeSessionRef = useRef(null);
   const currentPageRef = useRef('الرئيسية');
   const trialLabels = useMemo(() => buildTrialLabels(trialSettings), [trialSettings]);
@@ -707,7 +711,7 @@ const normalizeLoadedPlans = (rawPlans) => {
 
   // Real-time Subscriber Login / Activity Heartbeat / Logout Session Tracker
   useEffect(() => {
-    if (authMode === 'none' || !user?.uid || !activeBusinessId) return undefined;
+    if (authMode === 'none' || !user?.uid || !activeBusinessId || impersonatedTenant) return undefined;
     const storageKey = `elmghrabi_session_id_${user.uid}`;
     let sid = '';
     try {
@@ -874,7 +878,44 @@ const normalizeLoadedPlans = (rawPlans) => {
       document.removeEventListener('visibilitychange', onVisibilityOrFocus);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [authMode, user?.uid, activeBusinessId, isSuperAdmin]);
+  }, [authMode, user?.uid, activeBusinessId, isSuperAdmin, impersonatedTenant]);
+
+  // Auto-sync live business usage stats for Work Percentage calculation on Super Admin dashboard
+  useEffect(() => {
+    if (authMode !== 'firebase' || !db || !activeBusinessId || isSuperAdmin || impersonatedTenant) return;
+    const timerId = setTimeout(() => {
+      const stats = {
+        productsCount: products.length,
+        invoicesCount: invoices.length,
+        purchasesCount: purchases.length,
+        expensesCount: expenses.length,
+        contactsCount: contacts.length,
+        staffCount: staffMembers.length,
+        installmentsCount: installments.length,
+        branchesCount: Array.isArray(settings?.branches) ? settings.branches.length : 1,
+        enabledModulesCount: Array.isArray(settings?.subscription?.enabledModules)
+          ? settings.subscription.enabledModules.length
+          : 0,
+        updatedAt: new Date().toISOString(),
+      };
+      setDoc(doc(db, 'businesses', activeBusinessId), { usageStats: stats }, { merge: true }).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(timerId);
+  }, [
+    authMode,
+    activeBusinessId,
+    isSuperAdmin,
+    impersonatedTenant,
+    products.length,
+    invoices.length,
+    purchases.length,
+    expenses.length,
+    contacts.length,
+    staffMembers.length,
+    installments.length,
+    settings?.branches,
+    settings?.subscription?.enabledModules,
+  ]);
 
   // Keep live business name, phone, and plan updated on the current open session once Firestore business doc loads
   useEffect(() => {
@@ -3895,6 +3936,106 @@ const normalizeLoadedPlans = (rawPlans) => {
     }
   }, [authMode, isSuperAdmin]);
 
+  const enterSubscriberAccount = useCallback(
+    (tenant) => {
+      if (!isSuperAdmin || !tenant?.id) return false;
+      setSuperAdminHomeBizId((prev) => prev || activeBusinessId || user?.uid || null);
+      setImpersonatedTenant({
+        id: tenant.id,
+        businessName: tenant.businessName || 'منشأة مسجلة',
+        ownerName: tenant.ownerName || '',
+        email: tenant.email || '',
+        phone: tenant.phone || '',
+      });
+      setActiveBusinessId(tenant.id);
+      showToast(
+        lang === 'ar'
+          ? `تم الدخول إلى حساب المشترك: ${tenant.businessName || tenant.email}`
+          : `Entered tenant account: ${tenant.businessName || tenant.email}`
+      );
+      return true;
+    },
+    [isSuperAdmin, activeBusinessId, user?.uid, lang]
+  );
+
+  const exitSubscriberAccount = useCallback(() => {
+    if (!impersonatedTenant) return;
+    const homeId = superAdminHomeBizId || user?.uid;
+    setImpersonatedTenant(null);
+    if (homeId) setActiveBusinessId(homeId);
+    showToast(lang === 'ar' ? 'تمت العودة لحساب المدير العام' : 'Returned to Super Admin');
+  }, [impersonatedTenant, superAdminHomeBizId, user?.uid, lang]);
+
+  const adminResetTenantPassword = useCallback(
+    async (tenant, localNewPassword = '') => {
+      if (!isSuperAdmin || !tenant) return { ok: false };
+      const targetEmail = String(tenant.email || '').trim();
+      if (authMode === 'firebase' && auth && targetEmail) {
+        await sendPasswordResetEmail(auth, targetEmail);
+        if (db && tenant.id) {
+          await setDoc(
+            doc(db, 'businesses', tenant.id),
+            { passwordResetRequestedAt: new Date().toISOString() },
+            { merge: true }
+          ).catch(() => {});
+        }
+        showToast(
+          lang === 'ar'
+            ? `تم إرسال رابط تغيير كلمة المرور الرسمي إلى بريد المشترك (${targetEmail}) بنجاح`
+            : `Password reset email sent to ${targetEmail}`
+        );
+        return { ok: true, mode: 'email_reset', email: targetEmail };
+      }
+      if (localNewPassword && tenant.id) {
+        const aliases = loadLocal('staffLoginAliases', []);
+        const nextAliases = aliases.map((al) =>
+          al.businessId === tenant.id || al.email === targetEmail ? { ...al, localPassword: localNewPassword } : al
+        );
+        saveLocal('staffLoginAliases', nextAliases);
+        showToast(lang === 'ar' ? 'تم تحديث كلمة المرور للحساب المحلي' : 'Local password updated');
+        return { ok: true, mode: 'local_updated' };
+      }
+      return { ok: false };
+    },
+    [isSuperAdmin, authMode, lang]
+  );
+
+  const fetchTenantWorkMetrics = useCallback(
+    async (tenant) => {
+      const tid = typeof tenant === 'string' ? tenant : tenant?.id;
+      if (!tid || authMode !== 'firebase' || !db || !isSuperAdmin) return null;
+      const safeCount = async (colName) => {
+        try {
+          const snap = await getCountFromServer(collection(db, 'businesses', tid, colName));
+          return Number(snap.data().count || 0);
+        } catch {
+          return 0;
+        }
+      };
+      const [productsCount, invoicesCount, purchasesCount, expensesCount, contactsCount, staffCount] =
+        await Promise.all([
+          safeCount('products'),
+          safeCount('invoices'),
+          safeCount('purchases'),
+          safeCount('expenses'),
+          safeCount('contacts'),
+          safeCount('staffMembers'),
+        ]);
+      const stats = {
+        productsCount,
+        invoicesCount,
+        purchasesCount,
+        expensesCount,
+        contactsCount,
+        staffCount,
+        updatedAt: new Date().toISOString(),
+      };
+      setAllTenants((prev) => prev.map((tItem) => (tItem.id === tid ? { ...tItem, usageStats: { ...(tItem.usageStats || {}), ...stats } } : tItem)));
+      return stats;
+    },
+    [authMode, isSuperAdmin]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -3989,6 +4130,11 @@ const normalizeLoadedPlans = (rawPlans) => {
         subscriberSessions: mergedSubscriberSessions,
         trackSubscriberPageVisit,
         refreshLiveActivity,
+        impersonatedTenant,
+        enterSubscriberAccount,
+        exitSubscriberAccount,
+        adminResetTenantPassword,
+        fetchTenantWorkMetrics,
         exportAccountBackup,
         importAccountBackup,
         saveCloudBackupSnapshot,

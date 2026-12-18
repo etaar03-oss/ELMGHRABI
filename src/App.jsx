@@ -628,9 +628,9 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
       case 'apps':
         return <MarketplacePage onSelectTab={guardedSelectTab} />;
       case 'superadmin':
-        return isSuperAdmin ? <SuperAdminPage /> : <HomePortalPage onSelectTab={guardedSelectTab} />;
+        return isSuperAdmin ? <SuperAdminPage onSelectTab={guardedSelectTab} /> : <HomePortalPage onSelectTab={guardedSelectTab} />;
       case 'subscriber-activity':
-        return isSuperAdmin ? <SuperAdminPage initialTab="activity" /> : <HomePortalPage onSelectTab={guardedSelectTab} />;
+        return isSuperAdmin ? <SuperAdminPage initialTab="activity" onSelectTab={guardedSelectTab} /> : <HomePortalPage onSelectTab={guardedSelectTab} />;
       default:
         return <HomePortalPage onSelectTab={guardedSelectTab} />;
     }

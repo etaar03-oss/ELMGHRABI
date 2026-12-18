@@ -81,6 +81,8 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
     showToast,
     formatMoney,
     logout,
+    impersonatedTenant,
+    exitSubscriberAccount,
     toast,
   } = useApp();
 
@@ -1640,6 +1642,31 @@ export function AppShell({ activeTab, onSelectTab, onNavigate, children }) {
             </div>
           </div>
         </header>
+
+        {/* Impersonation Active Banner (Super Admin viewing Subscriber Account) */}
+        {impersonatedTenant && (
+          <div className="bg-indigo-700 text-white px-3 sm:px-5 py-2 text-xs font-extrabold flex flex-wrap items-center justify-between gap-2 shadow-sm no-print">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">
+                {t(
+                  `أنت تتصفح الآن داخل حساب المشترك: ${impersonatedTenant.businessName} (${impersonatedTenant.email || impersonatedTenant.phone || impersonatedTenant.id})`,
+                  `Impersonating Subscriber: ${impersonatedTenant.businessName}`
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                exitSubscriberAccount();
+                onSelectTab('superadmin');
+              }}
+              className="px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black cursor-pointer shrink-0"
+            >
+              {t('العودة لحساب المدير العام', 'Exit to Super Admin')}
+            </button>
+          </div>
+        )}
 
         {/* Global Super Admin Announcement Banner (if set) */}
         {globalAnnouncement && (

@@ -36,6 +36,8 @@ import {
   Monitor,
   Users,
   Printer,
+  KeyRound,
+  Gauge,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -45,7 +47,7 @@ import { buildCleanPromoUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
 import { DEFAULT_QUICK_LINKS, sanitizeQuickLinks } from '../components/QuickLinksStrip';
 
-export function SuperAdminPage({ initialTab = null }) {
+export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
   const {
     allTenants,
     subscriptionRequests,
@@ -71,6 +73,9 @@ export function SuperAdminPage({ initialTab = null }) {
     listCloudBackupSnapshots,
     deleteCloudBackupSnapshot,
     refreshLiveActivity,
+    enterSubscriberAccount,
+    adminResetTenantPassword,
+    fetchTenantWorkMetrics,
     showToast,
     t,
   } = useApp();
@@ -176,6 +181,66 @@ export function SuperAdminPage({ initialTab = null }) {
   const [activateUsers, setActivateUsers] = useState('5');
   const [activatePos, setActivatePos] = useState('3');
   const [quotaDraft, setQuotaDraft] = useState({ maxUsers: 3, maxBranches: 1, maxPos: 1 });
+  const [passwordModalTenant, setPasswordModalTenant] = useState(null);
+  const [localPassInput, setLocalPassInput] = useState('');
+  const [passResetBusy, setPassResetBusy] = useState(false);
+  const [passResetResult, setPassResetResult] = useState('');
+  const [scanningWorkMetrics, setScanningWorkMetrics] = useState(false);
+
+  const calcTenantWorkScore = useCallback(
+    (ten) => {
+      if (!ten) return { pct: 0, label: 'جديد', barClass: 'bg-slate-400', stats: {} };
+      const st = ten.usageStats || {};
+      const prodCount = Number(st.productsCount || 0);
+      const invCount = Number(st.invoicesCount || 0);
+      const custCount = Number(st.contactsCount || 0);
+      const purchCount = Number(st.purchasesCount || 0);
+      const expCount = Number(st.expensesCount || 0);
+      const staffCount = Number(st.staffCount || 0);
+      const sessForTen = (subscriberSessions || []).filter((s) => !s.isSuperAdminSession && s.tenantId === ten.id);
+      const hasActivity = sessForTen.length > 0 || Boolean(ten.lastLoginAt || ten.lastSeenAt);
+
+      let score = 0;
+      if (ten.businessName && ten.phone) score += 10;
+      if (prodCount >= 1) score += 10;
+      if (prodCount >= 5) score += 10;
+      if (custCount >= 1) score += 10;
+      if (invCount >= 1) score += 10;
+      if (invCount >= 5) score += 10;
+      if (purchCount >= 1) score += 10;
+      if (expCount >= 1) score += 10;
+      if (staffCount >= 1 || Number(st.branchesCount || 1) > 1) score += 10;
+      if (hasActivity) score += 10;
+
+      const label = score >= 60 ? 'نشط جداً' : score >= 20 ? 'متوسط' : 'مبتدئ / إعداد';
+      const barClass = score >= 60 ? 'bg-emerald-500' : score >= 20 ? 'bg-amber-500' : 'bg-rose-400';
+      return {
+        pct: score,
+        label,
+        barClass,
+        stats: { prodCount, invCount, custCount, purchCount, expCount, staffCount, updatedAt: st.updatedAt || '' },
+      };
+    },
+    [subscriberSessions]
+  );
+
+  const handleScanAllWorkMetrics = async (list) => {
+    const targets = (list || allTenants || []).filter((x) => !isSuperAdminTenant(x)).slice(0, 40);
+    if (targets.length === 0) return;
+    setScanningWorkMetrics(true);
+    try {
+      await Promise.all(targets.map((ten) => fetchTenantWorkMetrics(ten)));
+      showToast(t(`تم فحص نسبة العمل الفعلية لـ ${targets.length} منشأة`, `Scanned ${targets.length} accounts`));
+    } finally {
+      setScanningWorkMetrics(false);
+    }
+  };
+
+  useEffect(() => {
+    if (inspectTenant?.id) {
+      fetchTenantWorkMetrics(inspectTenant.id).catch(() => {});
+    }
+  }, [inspectTenant?.id, fetchTenantWorkMetrics]);
 
   useEffect(() => {
     if (editingTenantMods) {
@@ -671,14 +736,25 @@ export function SuperAdminPage({ initialTab = null }) {
                 {t('تُعرض هنا فقط الحسابات التي سجّلت ودخلت بالنظام التجريبي. لتفعيل باقة ونقل الحساب للباقات المفعّلة استخدم زر «تفعيل باقة» أو انتقل لصفحة «طلبات الترقية والتفعيل».', 'Only trial-registered accounts appear here. Activating a plan moves the account to the Plan Activation & Upgrade Requests tab.')}
               </p>
             </div>
-            <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t('بحث باسم المنشأة أو المالك أو البريد...', 'Search business, owner, email...')}
-                className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:border-blue-500"
-              />
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                disabled={scanningWorkMetrics}
+                onClick={() => handleScanAllWorkMetrics(trialTenants)}
+                className="px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Gauge className="w-3.5 h-3.5" />
+                {scanningWorkMetrics ? t('جاري الفحص...', 'Scanning...') : t('فحص نسبة العمل للجميع', 'Scan Work %')}
+              </button>
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t('بحث باسم المنشأة أو المالك أو البريد...', 'Search business, owner, email...')}
+                  className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:border-blue-500"
+                />
+              </div>
             </div>
           </div>
 
@@ -688,6 +764,7 @@ export function SuperAdminPage({ initialTab = null }) {
                 <tr>
                   <th className="px-4 py-3 text-start">{t('المنشأة والمالك', 'Business & Owner')}</th>
                   <th className="px-4 py-3 text-start">{t('الباقة ونظام الاشتراك', 'Plan & Billing Cycle')}</th>
+                  <th className="px-4 py-3 text-center">{t('نسبة العمل', 'Work %')}</th>
                   <th className="px-4 py-3 text-center">{t('نوع الخطة (اشتراك / تجريبية)', 'Plan Type (Paid / Trial)')}</th>
                   <th className="px-4 py-3 text-center">{t('الحالة', 'Status')}</th>
                   <th className="px-4 py-3 text-center">{t('تاريخ الانتهاء', 'Expires')}</th>
@@ -697,11 +774,12 @@ export function SuperAdminPage({ initialTab = null }) {
               <tbody className="divide-y divide-slate-100">
                 {trialTenants.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-400 font-bold">
+                    <td colSpan={7} className="p-8 text-center text-slate-400 font-bold">
                       {t('لا توجد منشآت على الفترة التجريبية حالياً — جميع المنشآت المفعّلة موجودة في «طلبات الترقية والتفعيل».', 'No trial accounts remaining — all active accounts are in Upgrade Requests.')}
                     </td>
                   </tr>
                 ) : trialTenants.map((ten) => {
+                  const workInfo = calcTenantWorkScore(ten);
                   const sub = ten.subscription || {};
                   const trialStart =
                     sub.startDate ||
@@ -832,6 +910,20 @@ export function SuperAdminPage({ initialTab = null }) {
                           </div>
                         </div>
                       </td>
+                      <td className="px-4 py-3">
+                        <div className="min-w-[115px] space-y-1 text-center">
+                          <div className="flex items-center justify-between text-[11px] font-black">
+                            <span className="font-mono text-slate-900">{workInfo.pct}%</span>
+                            <span className="text-[10px] text-slate-500">{workInfo.label}</span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div className={`h-full rounded-full ${workInfo.barClass}`} style={{ width: `${workInfo.pct}%` }} />
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            فواتير:{workInfo.stats.invCount || 0} • أصناف:{workInfo.stats.prodCount || 0}
+                          </div>
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-center">
                         {renderPlanTypeBadge(sub, isTenantExpired, hasApprovedReq, activePlanLabel, effectiveCycle)}
                       </td>
@@ -886,6 +978,29 @@ export function SuperAdminPage({ initialTab = null }) {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                          <button
+                            onClick={() => {
+                              enterSubscriberAccount(ten);
+                              onSelectTab?.('index');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-extrabold cursor-pointer shadow-2xs"
+                            title={t('الدخول مباشرة على حساب هذا المشترك', 'Enter Subscriber Account')}
+                          >
+                            <LogIn className="w-3 h-3" />
+                            {t('دخول للحساب', 'Enter')}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setPasswordModalTenant(ten);
+                              setLocalPassInput('');
+                              setPassResetResult('');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 hover:bg-amber-200 font-extrabold cursor-pointer"
+                            title={t('تغيير / إعادة تعيين كلمة المرور للمشترك', 'Reset Tenant Password')}
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            {t('كلمة المرور', 'Password')}
+                          </button>
                           <button
                             onClick={() => setInspectTenant(ten)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 text-white hover:bg-slate-900 font-extrabold cursor-pointer shadow-2xs"
@@ -2049,18 +2164,29 @@ export function SuperAdminPage({ initialTab = null }) {
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
                 <span>{t('المشاركة اللحظية متصلة — يتم بث نشاط وحالة المشتركين كل 15 ثانية تلقائياً', 'Real-time multi-device presence stream active (15s live sync)')}</span>
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await refreshLiveActivity?.();
-                  setLiveNowMs(Date.now());
-                  showToast(t('تم تحديث حالة المتصلين لحظياً', 'Live activity synced'));
-                }}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                {t('تحديث فوري', 'Refresh Now')}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={scanningWorkMetrics}
+                  onClick={() => handleScanAllWorkMetrics()}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <Gauge className="w-3.5 h-3.5" />
+                  {scanningWorkMetrics ? t('جاري الفحص...', 'Scanning...') : t('فحص نسبة العمل الفعلية للجميع', 'Scan Work %')}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await refreshLiveActivity?.();
+                    setLiveNowMs(Date.now());
+                    showToast(t('تم تحديث حالة المتصلين لحظياً', 'Live activity synced'));
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {t('تحديث فوري', 'Refresh Now')}
+                </button>
+              </div>
             </div>
 
             {/* Live Activity KPIs */}
@@ -2161,15 +2287,25 @@ export function SuperAdminPage({ initialTab = null }) {
                       <th className="px-3 py-3 text-center">{t('آخر وقت خروج', 'Last Logout')}</th>
                       <th className="px-3 py-3 text-center">{t('مرات الدخول', 'Logins')}</th>
                       <th className="px-3 py-3 text-center">{t('إجمالي الساعات', 'Total Hours')}</th>
+                      <th className="px-3 py-3 text-center">{t('نسبة العمل', 'Work %')}</th>
                       <th className="px-3 py-3 text-start">{t('آخر صفحة والجهاز', 'Last Page & Device')}</th>
                       <th className="px-3 py-3 text-center no-print">{t('خيار', 'Action')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {summaryRows.length === 0 ? (
-                      <tr><td colSpan={8} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد بيانات نشاط مطابقة للبحث', 'No subscriber activity matching filters')}</td></tr>
+                      <tr><td colSpan={9} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد بيانات نشاط مطابقة للبحث', 'No subscriber activity matching filters')}</td></tr>
                     ) : (
-                      summaryRows.map((row) => (
+                      summaryRows.map((row) => {
+                        const matchedTenRow = allTenants.find((tItem) => tItem.id === row.tenantId) || {
+                          id: row.tenantId,
+                          businessName: row.businessName,
+                          ownerName: row.ownerName,
+                          email: row.email,
+                          phone: row.phone,
+                        };
+                        const workScore = calcTenantWorkScore(matchedTenRow);
+                        return (
                         <tr key={row.tenantId} className="hover:bg-slate-50/70">
                           <td className="px-4 py-3">
                             <div className="font-black text-slate-900">{row.businessName}</div>
@@ -2194,23 +2330,48 @@ export function SuperAdminPage({ initialTab = null }) {
                           <td className="px-3 py-3 text-center font-mono font-black">{row.sessionsCount}</td>
                           <td className="px-3 py-3 text-center font-mono font-black text-indigo-700">{formatDurationAr(row.totalMinutes)}</td>
                           <td className="px-3 py-3">
+                            <div className="min-w-[105px] space-y-1">
+                              <div className="flex justify-between text-[10px] font-black">
+                                <span>{workScore.pct}%</span>
+                                <span className="text-slate-400">{workScore.label}</span>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                                <div className={`h-full rounded-full ${workScore.barClass}`} style={{ width: `${workScore.pct}%` }} />
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3 py-3">
                             <div className="font-bold text-slate-800">{row.lastPage}</div>
                             <div className="text-[10px] text-slate-400 font-mono">{row.deviceLabel}</div>
                           </td>
                           <td className="px-3 py-3 text-center no-print">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActTenantFilter(row.tenantId);
-                                setActView('sessions');
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-extrabold cursor-pointer"
-                            >
-                              {t('الجلسات', 'Sessions')}
-                            </button>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  enterSubscriberAccount(matchedTenRow);
+                                  onSelectTab?.('index');
+                                }}
+                                className="px-2 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-extrabold cursor-pointer"
+                                title={t('دخول لحساب المشترك', 'Enter Account')}
+                              >
+                                {t('دخول', 'Enter')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActTenantFilter(row.tenantId);
+                                  setActView('sessions');
+                                }}
+                                className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-extrabold cursor-pointer"
+                              >
+                                {t('الجلسات', 'Sessions')}
+                              </button>
+                            </div>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -2899,16 +3060,18 @@ export function SuperAdminPage({ initialTab = null }) {
 
       {/* Inspect Full Account Details Modal (عرض تفاصيل الحساب بالكامل) */}
       {inspectTenant && (() => {
-        const sub = inspectTenant.subscription || {};
+        const liveInspect = allTenants.find((x) => x.id === inspectTenant.id) || inspectTenant;
+        const sub = liveInspect.subscription || {};
         const pObj = plans.find((p) => p.id === sub.planId);
-        const startD = sub.startDate || String(inspectTenant.registeredAt || inspectTenant.createdAt || '').slice(0, 10) || '—';
+        const startD = sub.startDate || String(liveInspect.registeredAt || liveInspect.createdAt || '').slice(0, 10) || '—';
         const endD =
           sub.status === 'trial' && !sub.endDateManuallySet && startD !== '—'
             ? new Date(new Date(`${startD}T00:00:00`).getTime() + activeTrialDays * 86400000).toISOString().slice(0, 10)
             : sub.endDate || '—';
         const allowedMods = sub.allowedModules ?? pObj?.allowedModules ?? [];
-        const cleanPhone = String(inspectTenant.phone || '').replace(/[^0-9]/g, '');
+        const cleanPhone = String(liveInspect.phone || '').replace(/[^0-9]/g, '');
         const waPhone = cleanPhone.startsWith('0') ? `2${cleanPhone}` : cleanPhone;
+        const workScore = calcTenantWorkScore(liveInspect);
 
         return (
           <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -3039,8 +3202,64 @@ export function SuperAdminPage({ initialTab = null }) {
                 </div>
               </div>
 
+              {/* Work Percentage & Real App Usage Breakdown */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-black text-slate-900 flex items-center gap-1.5">
+                    <Gauge className="w-4 h-4 text-blue-600" />
+                    {t('نسبة العمل الفعلية على التطبيق:', 'Actual App Work %:')}
+                    <span className="font-mono text-base text-blue-700 ms-1">{workScore.pct}%</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">{workScore.label}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fetchTenantWorkMetrics(liveInspect.id)}
+                    className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-extrabold cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3 inline me-1" />
+                    {t('فحص الآن', 'Scan Now')}
+                  </button>
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                  <div className={`h-full rounded-full transition-all ${workScore.barClass}`} style={{ width: `${workScore.pct}%` }} />
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center pt-1">
+                  <div className="bg-white rounded-xl p-2 border"><div className="text-[10px] text-slate-400 font-bold">الفواتير</div><div className="font-black font-mono text-blue-700">{workScore.stats.invCount || 0}</div></div>
+                  <div className="bg-white rounded-xl p-2 border"><div className="text-[10px] text-slate-400 font-bold">الأصناف</div><div className="font-black font-mono text-emerald-700">{workScore.stats.prodCount || 0}</div></div>
+                  <div className="bg-white rounded-xl p-2 border"><div className="text-[10px] text-slate-400 font-bold">العملاء/موردين</div><div className="font-black font-mono">{workScore.stats.custCount || 0}</div></div>
+                  <div className="bg-white rounded-xl p-2 border"><div className="text-[10px] text-slate-400 font-bold">المشتريات</div><div className="font-black font-mono">{workScore.stats.purchCount || 0}</div></div>
+                  <div className="bg-white rounded-xl p-2 border"><div className="text-[10px] text-slate-400 font-bold">المصاريف</div><div className="font-black font-mono">{workScore.stats.expCount || 0}</div></div>
+                  <div className="bg-white rounded-xl p-2 border"><div className="text-[10px] text-slate-400 font-bold">الموظفين</div><div className="font-black font-mono">{workScore.stats.staffCount || 0}</div></div>
+                </div>
+              </div>
+
               {/* Footer Actions */}
               <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = liveInspect;
+                    setInspectTenant(null);
+                    enterSubscriberAccount(target);
+                    onSelectTab?.('index');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" /> {t('الدخول على الحساب الآن', 'Enter Account')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = liveInspect;
+                    setInspectTenant(null);
+                    setPasswordModalTenant(target);
+                    setLocalPassInput('');
+                    setPassResetResult('');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-100 text-amber-800 hover:bg-amber-200 font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5" /> {t('تغيير كلمة المرور', 'Reset Password')}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -3424,8 +3643,38 @@ export function SuperAdminPage({ initialTab = null }) {
             {matchedTenForMenu && (
               <>
                 <button
+                  onClick={() => {
+                    setOpenReqMenuId(null);
+                    enterSubscriberAccount(matchedTenForMenu);
+                    onSelectTab?.('index');
+                  }}
+                  className="w-full px-3 py-2 hover:bg-blue-50 flex items-center gap-2 text-blue-700 font-extrabold cursor-pointer border-t border-slate-100"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  {t('دخول على حساب المشترك', 'Enter Subscriber Account')}
+                </button>
+                <button
+                  onClick={() => {
+                    setOpenReqMenuId(null);
+                    setPasswordModalTenant(matchedTenForMenu);
+                    setLocalPassInput('');
+                    setPassResetResult('');
+                  }}
+                  className="w-full px-3 py-2 hover:bg-amber-50 flex items-center gap-2 text-amber-700 cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  {t('تغيير كلمة المرور للمشترك', 'Reset Tenant Password')}
+                </button>
+                <button
+                  onClick={() => { setOpenReqMenuId(null); setInspectTenant(matchedTenForMenu); }}
+                  className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+                >
+                  <Gauge className="w-3.5 h-3.5 text-emerald-600" />
+                  {t('نسبة العمل وتفاصيل الحساب', 'Work % & Account Details')}
+                </button>
+                <button
                   onClick={() => { setOpenReqMenuId(null); setEditingTenantMods(matchedTenForMenu); }}
-                  className="w-full px-3 py-2 hover:bg-indigo-50 flex items-center gap-2 text-indigo-700 cursor-pointer border-t border-slate-100"
+                  className="w-full px-3 py-2 hover:bg-indigo-50 flex items-center gap-2 text-indigo-700 cursor-pointer"
                 >
                   <Sliders className="w-3.5 h-3.5" />
                   {t('التحكم في الموديولات والصلاحيات', 'Manage Tenant Modules')}
@@ -3491,6 +3740,94 @@ export function SuperAdminPage({ initialTab = null }) {
           document.body
         );
       })()}
+
+      {/* Super Admin: Subscriber Password Reset Modal */}
+      {passwordModalTenant && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-amber-600" />
+                {t('تغيير كلمة المرور للمشترك', 'Reset Subscriber Password')}
+              </h3>
+              <button type="button" onClick={() => setPasswordModalTenant(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+              <div className="font-black text-slate-900">{passwordModalTenant.businessName || 'منشأة مسجلة'}</div>
+              <div className="text-[11px] font-mono text-blue-700">{passwordModalTenant.email || 'بدون بريد إلكتروني'}</div>
+              {passwordModalTenant.phone && <div className="text-[11px] font-mono font-bold text-emerald-700" dir="ltr">{passwordModalTenant.phone}</div>}
+            </div>
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 font-bold leading-relaxed">
+              {t(
+                'لأمان حسابات Firebase Cloud، يُرسل زر «إرسال رابط تغيير كلمة المرور» رابطاً رسمياً فورياً إلى بريد المشترك لتعيين كلمة مروره الجديدة بنفسه فوراً.',
+                'For Firebase Cloud security, sending the official reset link allows the subscriber to set a new password immediately via their registered email.'
+              )}
+            </div>
+            {!passwordModalTenant.email && (
+              <div>
+                <label className="block font-bold mb-1">{t('كلمة مرور جديدة (للحسابات المحلية):', 'New Local Password:')}</label>
+                <input
+                  type="text"
+                  value={localPassInput}
+                  onChange={(e) => setLocalPassInput(e.target.value)}
+                  placeholder="أدخل كلمة المرور الجديدة..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+            )}
+            {passResetResult && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-extrabold">
+                ✅ {passResetResult}
+              </div>
+            )}
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+              {passwordModalTenant.phone && (
+                <a
+                  href={`https://wa.me/${String(passwordModalTenant.phone).replace(/[^0-9]/g, '').replace(/^0/, '20')}?text=${encodeURIComponent(
+                    `مرحباً، تم إرسال رابط تغيير كلمة المرور لحسابكم في المغربي كلاود على البريد: ${passwordModalTenant.email || ''}`
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" /> واتساب للمشترك
+                </a>
+              )}
+              <button type="button" onClick={() => setPasswordModalTenant(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">
+                {t('إغلاق', 'Close')}
+              </button>
+              <button
+                type="button"
+                disabled={passResetBusy}
+                onClick={async () => {
+                  setPassResetBusy(true);
+                  try {
+                    const res = await adminResetTenantPassword(passwordModalTenant, localPassInput);
+                    if (res?.ok) {
+                      setPassResetResult(
+                        res.mode === 'email_reset'
+                          ? `تم إرسال رابط تغيير كلمة المرور الرسمي إلى ${res.email}`
+                          : 'تم تحديث كلمة المرور المحلية بنجاح'
+                      );
+                    }
+                  } catch (err) {
+                    setPassResetResult(`تعذر الإرسال: ${err?.message || 'تحقق من صحة البريد الإلكتروني'}`);
+                  } finally {
+                    setPassResetBusy(false);
+                  }
+                }}
+                className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                {passResetBusy
+                  ? t('جاري الإرسال...', 'Sending...')
+                  : passwordModalTenant.email
+                  ? t('إرسال رابط تغيير كلمة المرور الفوري', 'Send Password Reset Link')
+                  : t('تعيين كلمة المرور', 'Set Password')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
