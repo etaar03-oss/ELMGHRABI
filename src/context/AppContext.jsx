@@ -776,20 +776,24 @@ const normalizeLoadedPlans = (rawPlans) => {
         return exists ? prev.map((x) => (x.id === payload.id ? { ...x, ...payload } : x)) : [payload, ...prev].slice(0, 300);
       });
       if (authMode === 'firebase' && db) {
-        try {
-          await setDoc(doc(db, 'subscriberSessions', payload.id), JSON.parse(JSON.stringify(payload)), { merge: true });
-          await setDoc(
-            doc(db, 'businesses', activeBusinessId),
-            {
-              lastLoginAt: payload.loginAt,
-              lastSeenAt: payload.lastSeenAt,
-              isOnline: payload.status === 'online',
-            },
-            { merge: true }
-          );
-        } catch {
-          // ignore permission errors on non-owned docs
-        }
+        const cleanPayload = JSON.parse(JSON.stringify(payload));
+        const bizPresencePatch = {
+          lastLoginAt: cleanPayload.loginAt || startIso,
+          lastSeenAt: cleanPayload.lastSeenAt || new Date().toISOString(),
+          isOnline: cleanPayload.status === 'online',
+          lastPage: cleanPayload.lastPage || currentPageRef.current || 'الرئيسية',
+          activeDevice: cleanPayload.deviceLabel || deviceLabel,
+          activeSession: cleanPayload,
+          liveSessionsMap: {
+            [cleanPayload.id]: cleanPayload,
+          },
+        };
+        // 1. Primary live-permitted mirror on /businesses/{activeBusinessId}
+        setDoc(doc(db, 'businesses', activeBusinessId), bizPresencePatch, { merge: true }).catch(() => {});
+        // 2. Permitted tenant subcollection /businesses/{activeBusinessId}/sessions/{sid}
+        setDoc(doc(db, 'businesses', activeBusinessId, 'sessions', cleanPayload.id), cleanPayload, { merge: true }).catch(() => {});
+        // 3. Root subscriberSessions fallback
+        setDoc(doc(db, 'subscriberSessions', cleanPayload.id), cleanPayload, { merge: true }).catch(() => {});
       }
     };
 
@@ -811,28 +815,53 @@ const normalizeLoadedPlans = (rawPlans) => {
       };
       setPlatformEvents((prev) => [evPayload, ...prev].slice(0, 80));
       if (authMode === 'firebase' && db) {
+        setDoc(
+          doc(db, 'businesses', activeBusinessId),
+          { recentEventsMap: { [evPayload.id]: evPayload } },
+          { merge: true }
+        ).catch(() => {});
         setDoc(doc(db, 'platformEvents', evPayload.id), evPayload).catch(() => {});
       }
     }
 
-    const heartbeatId = setInterval(() => {
-      syncSessionDoc({
-        id: sid,
-        businessName: settings.businessName || 'منشأة جديدة',
-        phone: settings.phone || '',
-        planName: settings.subscription?.planName || 'فترة تجريبية',
-        lastSeenAt: new Date().toISOString(),
-        durationMinutes: calcMins(),
-        lastPage: currentPageRef.current || 'الرئيسية',
-        status: 'online',
-      });
-    }, 60000);
+    const pushLiveHeartbeat = () => {
+      syncSessionDoc(
+        buildSessionPayload({
+          lastSeenAt: new Date().toISOString(),
+          durationMinutes: calcMins(),
+          lastPage: currentPageRef.current || 'الرئيسية',
+          status: 'online',
+        })
+      );
+    };
+
+    const heartbeatId = setInterval(pushLiveHeartbeat, 15000);
+
+    const onVisibilityOrFocus = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        pushLiveHeartbeat();
+      }
+    };
+    window.addEventListener('focus', onVisibilityOrFocus);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
 
     const onBeforeUnload = () => {
       if (authMode === 'firebase' && db) {
+        const nowIso = new Date().toISOString();
+        const mins = calcMins();
+        setDoc(
+          doc(db, 'businesses', activeBusinessId),
+          {
+            lastSeenAt: nowIso,
+            liveSessionsMap: {
+              [sid]: { lastSeenAt: nowIso, durationMinutes: mins },
+            },
+          },
+          { merge: true }
+        ).catch(() => {});
         setDoc(
           doc(db, 'subscriberSessions', sid),
-          { lastSeenAt: new Date().toISOString(), durationMinutes: calcMins() },
+          { lastSeenAt: nowIso, durationMinutes: mins },
           { merge: true }
         ).catch(() => {});
       }
@@ -841,6 +870,8 @@ const normalizeLoadedPlans = (rawPlans) => {
 
     return () => {
       clearInterval(heartbeatId);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [authMode, user?.uid, activeBusinessId, isSuperAdmin]);
@@ -858,9 +889,14 @@ const normalizeLoadedPlans = (rawPlans) => {
     };
     setSubscriberSessions((prev) => prev.map((x) => (x.id === sess.sid ? { ...x, ...patch } : x)));
     if (authMode === 'firebase' && db) {
+      setDoc(
+        doc(db, 'businesses', sess.tenantId || activeBusinessId),
+        { activeSession: patch, liveSessionsMap: { [sess.sid]: patch } },
+        { merge: true }
+      ).catch(() => {});
       setDoc(doc(db, 'subscriberSessions', sess.sid), patch, { merge: true }).catch(() => {});
     }
-  }, [settings.businessName, settings.phone, settings.subscription?.planName, settings.subscription?.status, authMode, user?.uid]);
+  }, [settings.businessName, settings.phone, settings.subscription?.planName, settings.subscription?.status, authMode, user?.uid, activeBusinessId]);
 
   const trackSubscriberPageVisit = useCallback(
     (pageTitle) => {
@@ -870,13 +906,27 @@ const normalizeLoadedPlans = (rawPlans) => {
       if (!sess?.sid || authMode === 'none') return;
       const nowIso = new Date().toISOString();
       const mins = Math.max(1, Math.round((Date.now() - (sess.startMs || Date.now())) / 60000));
+      const patch = { lastPage: pageTitle, lastSeenAt: nowIso, durationMinutes: mins, status: 'online' };
       setSubscriberSessions((prev) =>
-        prev.map((x) => (x.id === sess.sid ? { ...x, lastPage: pageTitle, lastSeenAt: nowIso, durationMinutes: mins } : x))
+        prev.map((x) => (x.id === sess.sid ? { ...x, ...patch } : x))
       );
       if (authMode === 'firebase' && db) {
+        if (sess.tenantId) {
+          setDoc(
+            doc(db, 'businesses', sess.tenantId),
+            {
+              lastSeenAt: nowIso,
+              isOnline: true,
+              lastPage: pageTitle,
+              activeSession: { id: sess.sid, ...patch },
+              liveSessionsMap: { [sess.sid]: patch },
+            },
+            { merge: true }
+          ).catch(() => {});
+        }
         setDoc(
           doc(db, 'subscriberSessions', sess.sid),
-          { lastPage: pageTitle, lastSeenAt: nowIso, durationMinutes: mins },
+          patch,
           { merge: true }
         ).catch(() => {});
       }
@@ -885,6 +935,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   );
 
   const logPlatformEvent = useCallback(async (ev = {}) => {
+    const targetTenantId = ev.tenantId || activeBusinessId || user?.uid || '';
     const entry = {
       id: `pev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: ev.type || 'activity',
@@ -894,12 +945,19 @@ const normalizeLoadedPlans = (rawPlans) => {
       ownerName: ev.ownerName || settings.ownerName || '',
       phone: ev.phone || settings.phone || '',
       email: ev.email || user?.email || settings.email || '',
-      tenantId: ev.tenantId || activeBusinessId || user?.uid || '',
+      tenantId: targetTenantId,
       targetTab: ev.targetTab || 'tenants',
       createdAt: new Date().toISOString(),
     };
     setPlatformEvents((prev) => [entry, ...prev].slice(0, 80));
     if (db) {
+      if (targetTenantId) {
+        setDoc(
+          doc(db, 'businesses', targetTenantId),
+          { recentEventsMap: { [entry.id]: entry } },
+          { merge: true }
+        ).catch(() => {});
+      }
       try {
         await setDoc(doc(db, 'platformEvents', entry.id), JSON.parse(JSON.stringify(entry)));
       } catch {
@@ -1357,14 +1415,19 @@ const normalizeLoadedPlans = (rawPlans) => {
         // ignore
       }
       if (authMode === 'firebase' && db) {
-        await setDoc(doc(db, 'subscriberSessions', sess.sid), closePatch, { merge: true }).catch(() => {});
         if (sess.tenantId) {
-          await setDoc(
+          setDoc(
             doc(db, 'businesses', sess.tenantId),
-            { lastLogoutAt: nowIso, isOnline: false },
+            {
+              lastLogoutAt: nowIso,
+              isOnline: false,
+              activeSession: closePatch,
+              liveSessionsMap: { [sess.sid]: closePatch },
+            },
             { merge: true }
           ).catch(() => {});
         }
+        await setDoc(doc(db, 'subscriberSessions', sess.sid), closePatch, { merge: true }).catch(() => {});
         if (!isSuperAdmin) {
           await logPlatformEvent({
             type: 'subscriber_logout',
@@ -3764,6 +3827,74 @@ const normalizeLoadedPlans = (rawPlans) => {
     planName: subInfo.planName || '',
   };
 
+  const mergedSubscriberSessions = useMemo(() => {
+    const map = new Map();
+    const put = (s) => {
+      if (!s || !s.id) return;
+      const prev = map.get(s.id);
+      if (!prev || String(s.lastSeenAt || s.loginAt || '') >= String(prev.lastSeenAt || prev.loginAt || '')) {
+        map.set(s.id, { ...prev, ...s });
+      }
+    };
+    (subscriberSessions || []).forEach(put);
+    (allTenants || []).forEach((ten) => {
+      if (ten?.liveSessionsMap && typeof ten.liveSessionsMap === 'object') {
+        Object.values(ten.liveSessionsMap).forEach((s) => {
+          if (s && s.id) {
+            put({
+              businessName: ten.businessName || '',
+              phone: ten.phone || '',
+              email: ten.email || '',
+              tenantId: ten.id,
+              ...s,
+            });
+          }
+        });
+      }
+      if (ten?.activeSession?.id) {
+        put({
+          businessName: ten.businessName || '',
+          phone: ten.phone || '',
+          email: ten.email || '',
+          tenantId: ten.id,
+          ...ten.activeSession,
+        });
+      }
+    });
+    return Array.from(map.values())
+      .sort((a, b) => String(b.loginAt || b.lastSeenAt || '').localeCompare(String(a.loginAt || a.lastSeenAt || '')))
+      .slice(0, 300);
+  }, [subscriberSessions, allTenants]);
+
+  const mergedPlatformEvents = useMemo(() => {
+    const map = new Map();
+    (platformEvents || []).forEach((ev) => {
+      if (ev?.id) map.set(ev.id, ev);
+    });
+    (allTenants || []).forEach((ten) => {
+      if (ten?.recentEventsMap && typeof ten.recentEventsMap === 'object') {
+        Object.values(ten.recentEventsMap).forEach((ev) => {
+          if (ev?.id && !map.has(ev.id)) map.set(ev.id, ev);
+        });
+      }
+    });
+    return Array.from(map.values())
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .slice(0, 120);
+  }, [platformEvents, allTenants]);
+
+  const refreshLiveActivity = useCallback(async () => {
+    if (authMode !== 'firebase' || !db || !isSuperAdmin) return;
+    try {
+      const snap = await getDocs(collection(db, 'businesses'));
+      if (!snap.empty) {
+        setAllTenants(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }
+    } catch {
+      // ignore network errors
+    }
+  }, [authMode, isSuperAdmin]);
+
   return (
     <AppContext.Provider
       value={{
@@ -3853,10 +3984,11 @@ const normalizeLoadedPlans = (rawPlans) => {
         adminSaveTutorials,
         adminSaveTrialSettings,
         adminSaveQuickLinks,
-        platformEvents,
+        platformEvents: mergedPlatformEvents,
         logPlatformEvent,
-        subscriberSessions,
+        subscriberSessions: mergedSubscriberSessions,
         trackSubscriberPageVisit,
+        refreshLiveActivity,
         exportAccountBackup,
         importAccountBackup,
         saveCloudBackupSnapshot,

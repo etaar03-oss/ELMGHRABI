@@ -50,6 +50,19 @@ service cloud.firestore {
       allow read, update, delete: if isSuperAdmin() || (request.auth != null && resource.data.tenantId == request.auth.uid);
     }
 
+    // Real-time subscriber activity sessions & platform events
+    match /subscriberSessions/{sessionId} {
+      allow read: if isSuperAdmin() || (request.auth != null && resource.data.tenantId == request.auth.uid);
+      allow create, update: if isSuperAdmin() || request.auth != null;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /platformEvents/{eventId} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() || request.auth != null;
+      allow delete: if isSuperAdmin();
+    }
+
     // Strictly isolated business tenants: ONLY Owner + their Employees + Super Admin
     match /businesses/{businessId} {
       allow read, write: if isSuperAdmin() || isTenantMember(businessId);

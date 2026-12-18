@@ -70,6 +70,7 @@ export function SuperAdminPage({ initialTab = null }) {
     saveCloudBackupSnapshot,
     listCloudBackupSnapshots,
     deleteCloudBackupSnapshot,
+    refreshLiveActivity,
     showToast,
     t,
   } = useApp();
@@ -110,6 +111,13 @@ export function SuperAdminPage({ initialTab = null }) {
   const [actTenantFilter, setActTenantFilter] = useState('all');
   const [actDateFrom, setActDateFrom] = useState('');
   const [actDateTo, setActDateTo] = useState('');
+  const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (activeSubTab !== 'activity') return undefined;
+    refreshLiveActivity?.();
+    const tid = setInterval(() => setLiveNowMs(Date.now()), 5000);
+    return () => clearInterval(tid);
+  }, [activeSubTab, refreshLiveActivity]);
   const [search, setSearch] = useState('');
   const [editingPlans, setEditingPlans] = useState(() => plans.map((p) => ({ ...p, featuresAr: [...(p.featuresAr || [])] })));
   const [newFeatureInputs, setNewFeatureInputs] = useState({});
@@ -1917,11 +1925,11 @@ export function SuperAdminPage({ initialTab = null }) {
       {/* TAB: Subscribers Activity & Login/Logout Hours */}
       {activeSubTab === 'activity' && (() => {
         const todayIso = new Date().toISOString().slice(0, 10);
-        const nowMs = Date.now();
+        const nowMs = liveNowMs;
         const isLiveOnline = (s) => {
           if (!s || s.status !== 'online' || s.logoutAt) return false;
           const seenMs = new Date(s.lastSeenAt || s.loginAt || 0).getTime();
-          return nowMs - seenMs < 4 * 60 * 1000;
+          return nowMs - seenMs < 3 * 60 * 1000;
         };
         const formatDurationAr = (mins) => {
           const m = Math.max(0, Math.round(Number(mins || 0)));
@@ -1968,12 +1976,16 @@ export function SuperAdminPage({ initialTab = null }) {
             planName: ten.subscription?.planName || 'تجريبي',
             sessionsCount: 0,
             totalMinutes: 0,
-            lastLoginAt: ten.lastLoginAt || '',
+            lastLoginAt: ten.lastLoginAt || ten.activeSession?.loginAt || '',
             lastLogoutAt: ten.lastLogoutAt || '',
-            lastSeenAt: ten.lastSeenAt || '',
-            lastPage: '—',
-            deviceLabel: '—',
-            isOnline: Boolean(ten.isOnline && ten.lastSeenAt && nowMs - new Date(ten.lastSeenAt).getTime() < 4 * 60 * 1000),
+            lastSeenAt: ten.lastSeenAt || ten.activeSession?.lastSeenAt || '',
+            lastPage: ten.lastPage || ten.activeSession?.lastPage || '—',
+            deviceLabel: ten.activeDevice || ten.activeSession?.deviceLabel || '—',
+            isOnline: Boolean(
+              ten.isOnline &&
+                (ten.lastSeenAt || ten.activeSession?.lastSeenAt) &&
+                nowMs - new Date(ten.lastSeenAt || ten.activeSession?.lastSeenAt).getTime() < 3 * 60 * 1000
+            ),
           });
         });
 
@@ -2031,6 +2043,26 @@ export function SuperAdminPage({ initialTab = null }) {
 
         return (
           <div className="space-y-4">
+            {/* Real-Time Sync Indicator Banner */}
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 font-extrabold text-emerald-900">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                <span>{t('المشاركة اللحظية متصلة — يتم بث نشاط وحالة المشتركين كل 15 ثانية تلقائياً', 'Real-time multi-device presence stream active (15s live sync)')}</span>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await refreshLiveActivity?.();
+                  setLiveNowMs(Date.now());
+                  showToast(t('تم تحديث حالة المتصلين لحظياً', 'Live activity synced'));
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                {t('تحديث فوري', 'Refresh Now')}
+              </button>
+            </div>
+
             {/* Live Activity KPIs */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="bg-white rounded-2xl p-4 border border-emerald-200/80 shadow-xs">
