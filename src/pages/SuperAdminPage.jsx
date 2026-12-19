@@ -78,6 +78,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
     enterSubscriberAccount,
     adminResetTenantPassword,
     fetchTenantWorkMetrics,
+    resetTenantData,
     showToast,
     t,
   } = useApp();
@@ -188,6 +189,9 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
   const [passResetBusy, setPassResetBusy] = useState(false);
   const [passResetResult, setPassResetResult] = useState('');
   const [scanningWorkMetrics, setScanningWorkMetrics] = useState(false);
+  const [resettingTenant, setResettingTenant] = useState(null);
+  const [tenantResetOpts, setTenantResetOpts] = useState({ includeStaffAndRoles: false, includeBranches: false });
+  const [tenantResetBusy, setTenantResetBusy] = useState(false);
 
   const calcTenantWorkScore = useCallback(
     (ten) => {
@@ -1060,6 +1064,17 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                           >
                             <Database className="w-3 h-3" />
                             {t('نسخ احتياطي', 'Backup')}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setTenantResetOpts({ includeStaffAndRoles: false, includeBranches: false });
+                              setResettingTenant(ten);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 font-extrabold cursor-pointer border border-rose-200"
+                            title={t('تصفير بيانات هذا المشترك بالكامل', 'Reset / Wipe Subscriber Data')}
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            {t('تصفير البيانات', 'Reset Data')}
                           </button>
                           <button
                             onClick={() => handleExtendDays(ten, 30)}
@@ -2911,6 +2926,42 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                     />
                   </div>
                 </div>
+
+                {/* Reset Buttons Permission Grant (مخفية افتراضياً عن جميع المشتركين) */}
+                <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black text-slate-800">
+                      {t('صلاحية ظهور أزرار التصفير لهذا المشترك:', 'Grant Reset Buttons Permission:')}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {t(
+                        'افتراضياً أزرار التصفير مخفية عن جميع المشتركين ولا تظهر إلا عند تفعيل هذا الخيار.',
+                        'Reset buttons are hidden for all subscribers unless explicitly enabled here.'
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const nextGrant = !Boolean(liveTenant.subscription?.allowResetButtons === true);
+                      await adminUpdateTenantSubscription(liveTenant.id, { allowResetButtons: nextGrant });
+                      showToast(
+                        nextGrant
+                          ? t(`تم منح صلاحية أزرار التصفير لحساب ${liveTenant.businessName}`, 'Reset buttons enabled for tenant')
+                          : t(`تم إخفاء أزرار التصفير عن حساب ${liveTenant.businessName}`, 'Reset buttons hidden for tenant')
+                      );
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer border transition ${
+                      liveTenant.subscription?.allowResetButtons === true
+                        ? 'bg-rose-600 text-white border-rose-700 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    {liveTenant.subscription?.allowResetButtons === true
+                      ? t('✓ مفعّل للمشترك (اضغط للإخفاء)', '✓ Enabled (Click to Hide)')
+                      : t('مخفي عن المشترك (اضغط للسماح)', 'Hidden (Click to Grant)')}
+                  </button>
+                </div>
               </div>
 
               {/* 2. Core App Sections Toggle (Restrict / Allow ANY section) */}
@@ -3137,6 +3188,98 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                 className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer"
               >
                 {t('تأكيد إيقاف الحساب فوراً', 'Confirm Immediate Suspend')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin Tenant Data Reset Modal */}
+      {resettingTenant && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-t-4 border-t-rose-600 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-rose-600" />
+                {t('تصفير بيانات المشترك:', 'Reset Subscriber Data:')} {resettingTenant.businessName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setResettingTenant(null)}
+                className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-1 text-[11px]">
+              <div><span className="font-bold text-slate-500">{t('البريد:', 'Email:')}</span> <span className="font-mono font-bold text-slate-800">{resettingTenant.email}</span></div>
+              <div className="font-bold text-rose-700">
+                {t(
+                  'سيتم تصفير وحذف كل المبيعات، المشتريات، المصاريف، الأصناف، العملاء والموردين، الأقساط، الشيكات، الخزينة، الشيفتات، والأقسام المضافة لهذا المشترك مع الإبقاء على بيانات التسجيل والباقة.',
+                  'Clears invoices, purchases, expenses, products, contacts, installments, checks, treasury, shifts & module data while preserving login & plan.'
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={tenantResetOpts.includeStaffAndRoles}
+                  onChange={(e) => setTenantResetOpts((p) => ({ ...p, includeStaffAndRoles: e.target.checked }))}
+                  className="accent-rose-600"
+                />
+                {t('تصفير حسابات الموظفين والأدوار الإضافية أيضاً', 'Also reset staff accounts & custom roles')}
+              </label>
+              <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={tenantResetOpts.includeBranches}
+                  onChange={(e) => setTenantResetOpts((p) => ({ ...p, includeBranches: e.target.checked }))}
+                  className="accent-rose-600"
+                />
+                {t('تصفير الفروع الإضافية والطابعات ونقاط البيع', 'Also reset extra branches, printers & POS terminals')}
+              </label>
+            </div>
+
+            <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-2.5 font-bold">
+              {t('يتم حفظ نقطة استعادة سحابية تلقائية قبل تنفيذ التصفير.', 'Automatic cloud backup point is saved before resetting.')}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setResettingTenant(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer"
+              >
+                {t('إلغاء', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={tenantResetBusy}
+                onClick={async () => {
+                  if (
+                    !window.confirm(
+                      t(
+                        `تحذير نهائي: هل أنت متأكد من تصفير بيانات "${resettingTenant.businessName}" الآن؟`,
+                        `Confirm resetting data for "${resettingTenant.businessName}"?`
+                      )
+                    )
+                  ) {
+                    return;
+                  }
+                  setTenantResetBusy(true);
+                  try {
+                    await resetTenantData(resettingTenant.id, tenantResetOpts);
+                    setResettingTenant(null);
+                  } finally {
+                    setTenantResetBusy(false);
+                  }
+                }}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer disabled:opacity-60"
+              >
+                {tenantResetBusy ? t('جاري التصفير...', 'Resetting...') : t('تأكيد تصفير بيانات المشترك', 'Confirm Subscriber Reset')}
               </button>
             </div>
           </div>

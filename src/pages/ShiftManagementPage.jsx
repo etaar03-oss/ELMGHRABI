@@ -30,6 +30,7 @@ export function ShiftManagementPage() {
     user,
     isSuperAdmin,
     isCompanyAdmin,
+    canResetTools,
     hasPermission,
     settings,
     formatMoney,
@@ -361,7 +362,7 @@ export function ShiftManagementPage() {
               ];
             })}
           />
-          {isManagerView && (
+          {canResetTools && (
             <button
               type="button"
               onClick={() => {
@@ -536,7 +537,7 @@ export function ShiftManagementPage() {
                           <button type="button" onClick={() => printShiftReport(s)} className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer" title={t('طباعة Z-Report', 'Print Z-Report')}>
                             <Printer className="w-3.5 h-3.5" />
                           </button>
-                          {isManagerView && (
+                          {canResetTools && (
                             <button
                               type="button"
                               onClick={() => {
@@ -791,7 +792,7 @@ export function ShiftManagementPage() {
       })()}
 
       {/* MANAGER ADVANCED RESET SHIFT / BRANCH MODAL */}
-      {isManagerView && showManagerResetModal && (
+      {canResetTools && showManagerResetModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-t-4 border-t-rose-600 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">

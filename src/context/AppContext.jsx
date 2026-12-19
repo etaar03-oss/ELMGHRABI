@@ -22,6 +22,11 @@ import {
 } from 'firebase/firestore';
 import { auth, db, secondaryAuth, isFirebaseConfigured, firebaseProjectId } from '../firebase';
 import {
+  canUseResetTools,
+  getPageResetScope,
+  ALL_OPERATIONAL_ADDON_KEYS,
+} from '../utils/resetTools';
+import {
   SUPER_ADMIN_EMAILS,
   CURRENCIES,
   DEFAULT_SETTINGS,
@@ -237,6 +242,12 @@ const normalizeLoadedPlans = (rawPlans) => {
 
   const canExportExcel = hasPermission('excel.export') || hasPermission('others.export_buttons');
   const canImportExcel = hasPermission('excel.import');
+  const canResetTools = canUseResetTools({
+    isSuperAdmin,
+    isCompanyAdmin,
+    settings,
+    hasPermission,
+  });
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() });
@@ -3114,7 +3125,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const resetShiftData = async (shiftId, opts = {}) => {
-    if (!isSuperAdmin && !isCompanyAdmin) {
+    if (!canResetTools) {
       denyNoPerm('تصفير الشيفتات');
       return { ok: false };
     }
@@ -3251,7 +3262,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const resetBranchData = async (branchName, opts = {}) => {
-    if (!isSuperAdmin && !isCompanyAdmin) {
+    if (!canResetTools) {
       denyNoPerm('تصفير الفروع');
       return { ok: false };
     }
@@ -3394,6 +3405,186 @@ const normalizeLoadedPlans = (rawPlans) => {
       deletedPurchases: branchPurchases.length,
       deletedExpenses: branchExpenses.length,
     };
+  };
+
+  // Super Admin ONLY: Wipe & Reset ANY subscriber tenant OR current active page
+  const COLLECTION_SETTERS = {
+    products: setProducts,
+    contacts: setContacts,
+    invoices: setInvoices,
+    purchases: setPurchases,
+    expenses: setExpenses,
+    checks: setChecks,
+    installments: setInstallments,
+    staff: setStaffMembers,
+  };
+
+  const wipeSubcollectionsForBusiness = async (bizId, colNames = [], preserveSystemRoles = true) => {
+    const ops = [];
+    let deletedDocs = 0;
+    const isCurrentBiz = bizId === (activeBusinessId || user?.uid);
+    if (authMode === 'firebase' && db && bizId) {
+      for (const cName of colNames) {
+        const snap = await getDocs(collection(db, 'businesses', bizId, cName));
+        snap.docs.forEach((d) => {
+          const data = d.data() || {};
+          if (cName === 'roles' && preserveSystemRoles && (data.isSystem || d.id === 'role-admin')) {
+            return;
+          }
+          ops.push({ type: 'delete', ref: d.ref });
+          deletedDocs += 1;
+        });
+      }
+      await commitFirestoreBatchOps(ops);
+    }
+    if (isCurrentBiz) {
+      colNames.forEach((cName) => {
+        if (cName === 'roles') {
+          setRoles((prev) => (preserveSystemRoles ? prev.filter((r) => r.isSystem || r.id === 'role-admin') : []));
+        } else if (COLLECTION_SETTERS[cName]) {
+          COLLECTION_SETTERS[cName]([]);
+          if (authMode !== 'firebase') saveLocal(cName, []);
+        }
+      });
+    }
+    return deletedDocs;
+  };
+
+  const resetTenantData = async (targetTenantId = null, opts = {}) => {
+    if (!isSuperAdmin) {
+      denyNoPerm('تصفير بيانات المشتركين');
+      return { ok: false };
+    }
+    const bizId = targetTenantId || activeBusinessId || user?.uid;
+    if (!bizId) return { ok: false };
+
+    const { includeStaffAndRoles = false, includeBranches = false } = opts;
+
+    try {
+      await saveCloudBackupSnapshot(bizId, 'نسخة تلقائية قبل تصفير بيانات المشترك');
+    } catch {
+      // non-blocking safety backup
+    }
+
+    const colsToWipe = [
+      'products',
+      'contacts',
+      'invoices',
+      'purchases',
+      'expenses',
+      'checks',
+      'installments',
+      ...(includeStaffAndRoles ? ['staff', 'roles'] : []),
+    ];
+    const deletedDocs = await wipeSubcollectionsForBusiness(bizId, colsToWipe, true);
+
+    const isCurrentBiz = bizId === (activeBusinessId || user?.uid);
+    const addonKeysToReset = [
+      ...ALL_OPERATIONAL_ADDON_KEYS,
+      ...(includeBranches ? ['branches', 'branch_staff_map', 'printers', 'pos_terminals'] : []),
+    ];
+    const addonPatch = {};
+    addonKeysToReset.forEach((k) => {
+      addonPatch[k] = [];
+    });
+
+    if (authMode === 'firebase' && db) {
+      const addonRef = doc(db, 'businesses', bizId, 'addons_data', 'state');
+      const existingSnap = await getDoc(addonRef);
+      const existingData = existingSnap.exists() ? existingSnap.data() || {} : {};
+      // Also clear any custom industry-module dynamic arrays stored in addons_data/state
+      Object.keys(existingData).forEach((k) => {
+        if (includeBranches || !['branches', 'printers', 'pos_terminals'].includes(k)) {
+          if (Array.isArray(existingData[k])) addonPatch[k] = [];
+        }
+      });
+      await setDoc(addonRef, addonPatch, { merge: true });
+      const zeroStats = {
+        productsCount: 0,
+        invoicesCount: 0,
+        purchasesCount: 0,
+        expensesCount: 0,
+        contactsCount: 0,
+        staffCount: includeStaffAndRoles ? 0 : undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      Object.keys(zeroStats).forEach((k) => zeroStats[k] === undefined && delete zeroStats[k]);
+      await setDoc(doc(db, 'businesses', bizId), { usageStats: zeroStats }, { merge: true });
+      setAllTenants((prev) =>
+        prev.map((ten) => (ten.id === bizId ? { ...ten, usageStats: { ...(ten.usageStats || {}), ...zeroStats } } : ten))
+      );
+    }
+
+    if (isCurrentBiz) {
+      const mergedAddon = { ...(addonDataRef.current || {}), ...addonPatch };
+      addonDataRef.current = mergedAddon;
+      setAddonData(mergedAddon);
+      if (authMode !== 'firebase') saveLocal('addonData', mergedAddon);
+    }
+
+    showToast(
+      lang === 'ar'
+        ? `تم تصفير بيانات المشترك بنجاح (${deletedDocs} سجل رئيسي + تصفير جميع الحركات)`
+        : `Subscriber data reset (${deletedDocs} records cleared)`
+    );
+    return { ok: true, deletedDocs };
+  };
+
+  const resetCurrentPageData = async (tabId) => {
+    if (!isSuperAdmin) {
+      denyNoPerm('تصفير بيانات الصفحة');
+      return { ok: false };
+    }
+    const bizId = activeBusinessId || user?.uid;
+    if (!bizId) return { ok: false };
+
+    const scope = getPageResetScope(tabId);
+    if (scope.isFullAccountScope) {
+      return resetTenantData(bizId, { includeStaffAndRoles: false, includeBranches: false });
+    }
+
+    try {
+      await saveCloudBackupSnapshot(bizId, `نسخة تلقائية قبل تصفير صفحة (${scope.labelAr})`);
+    } catch {
+      // non-blocking safety backup
+    }
+
+    const deletedDocs = await wipeSubcollectionsForBusiness(bizId, scope.collections || [], true);
+
+    const latest =
+      authMode === 'firebase' && db
+        ? (await getDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'))).data() || {}
+        : addonDataRef.current || {};
+
+    const addonPatch = {};
+    (scope.addonKeys || []).forEach((k) => {
+      addonPatch[k] = [];
+    });
+    if (scope.addonPrefix) {
+      Object.keys(latest).forEach((k) => {
+        if (k.startsWith(scope.addonPrefix) && Array.isArray(latest[k])) {
+          addonPatch[k] = [];
+        }
+      });
+    }
+
+    if (Object.keys(addonPatch).length > 0) {
+      const mergedAddon = { ...latest, ...addonPatch };
+      addonDataRef.current = mergedAddon;
+      setAddonData(mergedAddon);
+      if (authMode === 'firebase' && db) {
+        await setDoc(doc(db, 'businesses', bizId, 'addons_data', 'state'), addonPatch, { merge: true });
+      } else {
+        saveLocal('addonData', mergedAddon);
+      }
+    }
+
+    showToast(
+      lang === 'ar'
+        ? `تم تصفير "${scope.labelAr}" بنجاح (${deletedDocs} سجل + تنظيف الجداول المرتبطة)`
+        : `Cleared "${scope.labelEn}" (${deletedDocs} records)`
+    );
+    return { ok: true, deletedDocs, scope };
   };
 
   const updateAddonData = async (moduleKey, nextValue) => {
@@ -4705,6 +4896,7 @@ const normalizeLoadedPlans = (rawPlans) => {
         hasPermission,
         canExportExcel,
         canImportExcel,
+        canResetTools,
         activeBusinessId,
         accountLockState,
         authMode,
@@ -4769,6 +4961,8 @@ const normalizeLoadedPlans = (rawPlans) => {
         removeAddonRecord,
         resetShiftData,
         resetBranchData,
+        resetTenantData,
+        resetCurrentPageData,
         toggleModule,
         startModuleTrial,
         checkoutMarketplaceCart,

@@ -44,6 +44,7 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
     plans,
     isSuperAdmin,
     isCompanyAdmin,
+    canResetTools,
     hasPermission,
     resetBranchData,
     invoices,
@@ -139,7 +140,7 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
   const [bExtraOpen, setBExtraOpen] = useState(false);
   const [bPayOpen, setBPayOpen] = useState(false);
   const [branchSettingsObj, setBranchSettingsObj] = useState(null);
-  const isManagerResetAllowed = Boolean(isSuperAdmin || isCompanyAdmin);
+  const isManagerResetAllowed = Boolean(canResetTools);
   const [resetBranchTarget, setResetBranchTarget] = useState(null);
   const [branchResetOpts, setBranchResetOpts] = useState({
     wipeInvoices: true,

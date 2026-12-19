@@ -114,6 +114,7 @@ export function BusinessSettingsPage() {
     addonData,
     isSuperAdmin,
     isCompanyAdmin,
+    canResetTools,
     updateSettings,
     resetBranchData,
     resetShiftData,
@@ -139,7 +140,8 @@ export function BusinessSettingsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [openLabelAcc, setOpenLabelAcc] = useState('payments');
   const [openMsgAcc, setOpenMsgAcc] = useState('email');
-  const isManagerResetAllowed = Boolean(isSuperAdmin || isCompanyAdmin);
+  const isManagerBackupAllowed = Boolean(isSuperAdmin || isCompanyAdmin);
+  const isManagerResetAllowed = Boolean(canResetTools);
   const allShifts = addonData?.pos_shifts || [];
   const allResetBranches = Array.from(
     new Set([
@@ -253,9 +255,13 @@ export function BusinessSettingsPage() {
     { id: 'product', label: t('الصنف', 'Product') },
     { id: 'labels', label: t('التسميات المخصصة', 'Custom Labels') },
     { id: 'messages', label: t('إعدادات الرسائل', 'Email / SMS') },
-    ...(isManagerResetAllowed
+    ...(isManagerBackupAllowed
       ? [
           { id: 'backup_restore', label: t('النسخ الاحتياطي والاسترجاع الكامل', 'Full Backup & Restore') },
+        ]
+      : []),
+    ...(isManagerResetAllowed
+      ? [
           { id: 'reset_data', label: t('تصفير فرع / شيفت (حذف التجريبي)', 'Reset Branch / Shift') },
         ]
       : []),
@@ -828,7 +834,7 @@ export function BusinessSettingsPage() {
         )}
 
         {/* TAB: النسخ الاحتياطي الكامل والاسترجاع (صلاحية المدير) */}
-        {activeTab === 'backup_restore' && isManagerResetAllowed && (
+        {activeTab === 'backup_restore' && isManagerBackupAllowed && (
           <div className="space-y-5 text-xs">
             <div className="grid md:grid-cols-2 gap-4">
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 space-y-3">

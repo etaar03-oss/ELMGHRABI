@@ -53,6 +53,7 @@ import {
   ArrowLeft,
   Building2,
   Sun,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -60,6 +61,7 @@ import { HowToStartWidget } from './HowToStartWidget';
 import { playNotifySound, playSaveSound, isSoundEnabled, setSoundEnabled } from '../utils/soundEffects';
 import { getPlanAccessContext, REALESTATE_SUBPAGES, SOLAR_SUBPAGES } from '../utils/planAccess';
 import { safeEvaluateArithmetic } from '../utils/safeHtml';
+import { getPageResetScope } from '../utils/resetTools';
 
 export function AppShell({
   activeTab,
@@ -97,6 +99,9 @@ export function AppShell({
     logout,
     impersonatedTenant,
     exitSubscriberAccount,
+    activeBusinessId,
+    resetCurrentPageData,
+    resetTenantData,
     toast,
   } = useApp();
 
@@ -121,6 +126,8 @@ export function AppShell({
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const prevBellCountRef = useRef(null);
   const [showProfitModal, setShowProfitModal] = useState(false);
+  const [showAdminPageResetModal, setShowAdminPageResetModal] = useState(false);
+  const [adminResetBusy, setAdminResetBusy] = useState(false);
 
   // Close all open sidebar menus, accordions, search, popovers, and modals whenever returning to Home ('index')
   useEffect(() => {
@@ -1216,19 +1223,30 @@ export function AppShell({
             )}
 
             {isSuperAdmin && (
-              <button
-                onClick={() => onSelectTab('superadmin')}
-                className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-amber-400 text-slate-900 hover:bg-amber-300 text-xs font-black shadow-xs cursor-pointer shrink-0"
-                title={t('لوحة المدير العام', 'Super Admin')}
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span className="hidden sm:inline">{t('لوحة المدير العام', 'Super Admin')}</span>
-                {pendingReqCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
-                    {pendingReqCount}
-                  </span>
-                )}
-              </button>
+              <>
+                <button
+                  onClick={() => onSelectTab('superadmin')}
+                  className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-amber-400 text-slate-900 hover:bg-amber-300 text-xs font-black shadow-xs cursor-pointer shrink-0"
+                  title={t('لوحة المدير العام', 'Super Admin')}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span className="hidden sm:inline">{t('لوحة المدير العام', 'Super Admin')}</span>
+                  {pendingReqCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
+                      {pendingReqCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPageResetModal(true)}
+                  className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 text-xs font-black shadow-xs cursor-pointer shrink-0"
+                  title={t('تصفير بيانات هذه الصفحة أو المشترك (للمدير فقط)', 'Reset Page / Account Data (Admin Only)')}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{t('تصفير', 'Reset')}</span>
+                </button>
+              </>
             )}
           </div>
 
@@ -1796,23 +1814,35 @@ export function AppShell({
                   <span>{t('رجوع إلى:', 'Back to:')}</span>
                   <span className="text-blue-700">{prevLabel}</span>
                 </button>
-                <div className="hidden sm:flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
-                  {recentTrail.map((tid, idx) => {
-                    const realIdx = trailStart + idx;
-                    return (
-                      <React.Fragment key={`${tid}-${realIdx}`}>
-                        <button
-                          type="button"
-                          onClick={() => onJumpHistory?.(realIdx)}
-                          className="hover:text-blue-700 hover:underline cursor-pointer truncate max-w-[140px]"
-                        >
-                          {getTabLabel(tid)}
-                        </button>
-                        <ChevronLeft className="w-3 h-3 text-slate-300 shrink-0" />
-                      </React.Fragment>
-                    );
-                  })}
-                  <span className="font-black text-slate-900">{getTabLabel(activeTab)}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="hidden sm:flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
+                    {recentTrail.map((tid, idx) => {
+                      const realIdx = trailStart + idx;
+                      return (
+                        <React.Fragment key={`${tid}-${realIdx}`}>
+                          <button
+                            type="button"
+                            onClick={() => onJumpHistory?.(realIdx)}
+                            className="hover:text-blue-700 hover:underline cursor-pointer truncate max-w-[140px]"
+                          >
+                            {getTabLabel(tid)}
+                          </button>
+                          <ChevronLeft className="w-3 h-3 text-slate-300 shrink-0" />
+                        </React.Fragment>
+                      );
+                    })}
+                    <span className="font-black text-slate-900">{getTabLabel(activeTab)}</span>
+                  </div>
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminPageResetModal(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-black cursor-pointer shrink-0"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {t('تصفير الصفحة', 'Reset Page')}
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -1876,6 +1906,128 @@ export function AppShell({
           );
         })}
       </nav>
+
+      {/* Super Admin ONLY Page & Account Reset Modal */}
+      {isSuperAdmin && showAdminPageResetModal && (() => {
+        const pageScope = getPageResetScope(activeTab);
+        const targetLabel = impersonatedTenant?.businessName || settings.businessName || 'حساب المدير';
+        const pageTitle = pageTitles[activeTab]?.[lang === 'ar' ? 0 : 1] || activeTab;
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+            <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-t-4 border-t-rose-600 space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-rose-600" />
+                  {t('تصفير البيانات (صلاحية المدير فقط)', 'Manager Data Reset')}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPageResetModal(false)}
+                  className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">{t('الحساب النشط:', 'Active Account:')}</span>
+                  <span className="font-black text-slate-900">{targetLabel}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">{t('الصفحة الحالية:', 'Current Page:')}</span>
+                  <span className="font-black text-blue-700">{pageTitle}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">{t('نطاق التصفير:', 'Scope:')}</span>
+                  <span className="font-extrabold text-rose-700">
+                    {lang === 'ar' ? pageScope.labelAr : pageScope.labelEn}
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 font-bold">
+                {t(
+                  'يتم حفظ نسخة احتياطية سحابية تلقائية قبل أي عملية تصفير بحيث يمكنك الاسترجاع عند الحاجة.',
+                  'An automatic cloud backup snapshot is saved right before resetting.'
+                )}
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  disabled={adminResetBusy}
+                  onClick={async () => {
+                    if (
+                      !window.confirm(
+                        t(
+                          `هل أنت متأكد من تصفير "${pageScope.labelAr}" في حساب "${targetLabel}"؟`,
+                          `Confirm resetting "${pageScope.labelEn}" for "${targetLabel}"?`
+                        )
+                      )
+                    ) {
+                      return;
+                    }
+                    setAdminResetBusy(true);
+                    try {
+                      await resetCurrentPageData(activeTab);
+                      setShowAdminPageResetModal(false);
+                    } finally {
+                      setAdminResetBusy(false);
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {adminResetBusy
+                    ? t('جاري التصفير...', 'Resetting...')
+                    : t(`تصفير "${pageScope.labelAr}" الآن`, `Reset "${pageScope.labelEn}"`)}
+                </button>
+
+                {!pageScope.isFullAccountScope && (
+                  <button
+                    type="button"
+                    disabled={adminResetBusy}
+                    onClick={async () => {
+                      if (
+                        !window.confirm(
+                          t(
+                            `تحذير نهائي: هل تريد تصفير جميع البيانات التشغيلية لحساب "${targetLabel}" بالكامل؟`,
+                            `Permanently reset ALL operational data for "${targetLabel}"?`
+                          )
+                        )
+                      ) {
+                        return;
+                      }
+                      setAdminResetBusy(true);
+                      try {
+                        await resetTenantData(activeBusinessId, {
+                          includeStaffAndRoles: false,
+                          includeBranches: false,
+                        });
+                        setShowAdminPageResetModal(false);
+                      } finally {
+                        setAdminResetBusy(false);
+                      }
+                    }}
+                    className="w-full py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold cursor-pointer disabled:opacity-60"
+                  >
+                    {t('تصفير جميع بيانات هذا الحساب بالكامل', 'Reset All Operational Data for This Account')}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPageResetModal(false)}
+                  className="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  {t('إلغاء', 'Cancel')}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Today's Profit Modal */}
       {showClockModal && (
