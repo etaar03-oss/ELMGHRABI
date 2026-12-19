@@ -20,6 +20,7 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { escapeHtml } from '../utils/safeHtml';
 import { getPlanAccessContext } from '../utils/planAccess';
+import { getBranchScope, sameBranchName as sameBrHelper } from '../utils/branchAccess';
 
 const DEFAULT_VAULT = {
   id: 'vault-main',
@@ -111,17 +112,18 @@ export function TreasuryPage({ initialView = 'vault' }) {
     return Boolean(baseA && baseB && baseA === baseB);
   };
 
-  // Vaults list (default + custom vaults)
+  // Vaults list (default + custom vaults — isolated strictly to branch for non-managers)
   const vaults = useMemo(() => {
     const saved = Array.isArray(addonData?.treasuries) ? addonData.treasuries : [];
     const hasMain = saved.some((v) => v.id === 'vault-main');
     const base = hasMain
       ? saved
       : [{ ...DEFAULT_VAULT, branch: settings?.branchName || 'الفرع الرئيسي' }, ...saved];
-    return base;
-  }, [addonData?.treasuries, settings?.branchName]);
+    if (canViewAllBranches && effectiveBranchFilter === 'all') return base;
+    return base.filter((v) => sameBrHelper(v.branch, effectiveBranchFilter, settings?.branchName || 'الفرع الرئيسي'));
+  }, [addonData?.treasuries, settings?.branchName, canViewAllBranches, effectiveBranchFilter]);
 
-  const branchesList = useMemo(() => {
+  const allBranchesRaw = useMemo(() => {
     const s = new Set([settings?.branchName || 'الفرع الرئيسي']);
     (addonData?.branches || []).forEach((b) => b?.name && s.add(b.name));
     (staffMembers || []).forEach((st) => {
@@ -134,6 +136,21 @@ export function TreasuryPage({ initialView = 'vault' }) {
     });
     return Array.from(s);
   }, [settings?.branchName, addonData?.branches, staffMembers, invoices]);
+
+  const {
+    canViewAllBranches,
+    scopedBranchesList: branchesList,
+    effectiveBranchFilter,
+  } = getBranchScope({
+    user,
+    settings,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
+    allBranches: allBranchesRaw,
+    requestedBranch: branchFilter,
+  });
+  const canViewAllStaff = Boolean(isManagerView || canViewAllBranches);
 
   const returnedInvoiceNumbers = useMemo(() => {
     const s = new Set();
@@ -443,7 +460,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
           }
           if (dateFrom && (inv.date || '') < dateFrom) return false;
           if (dateTo && (inv.date || '') > dateTo) return false;
-          if (branchFilter !== 'all' && !sameBranchName(inv.branch || inv.branchName, branchFilter)) return false;
+          if (effectiveBranchFilter !== 'all' && !sameBranchName(inv.branch || inv.branchName, effectiveBranchFilter)) return false;
           return matchesStaffRecord(st, inv.cashierUid, inv.cashierName);
         });
 
@@ -475,7 +492,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
               if (dateFrom && pDate < dateFrom) return;
               if (dateTo && pDate > dateTo) return;
               const pBranch = pe.branch || inv.branch || inv.branchName;
-              if (branchFilter !== 'all' && !sameBranchName(pBranch, branchFilter)) return;
+              if (effectiveBranchFilter !== 'all' && !sameBranchName(pBranch, effectiveBranchFilter)) return;
               const cUid = pe.collectorUid || inv.cashierUid;
               const cName = pe.collectorName || inv.cashierName;
               if (!matchesStaffRecord(st, cUid, cName)) return;
@@ -491,7 +508,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
               unloggedRem > 0.01 &&
               (!dateFrom || (inv.date || '') >= dateFrom) &&
               (!dateTo || (inv.date || '') <= dateTo) &&
-              (branchFilter === 'all' || sameBranchName(inv.branch || inv.branchName, branchFilter)) &&
+              (effectiveBranchFilter === 'all' || sameBranchName(inv.branch || inv.branchName, effectiveBranchFilter)) &&
               matchesStaffRecord(st, inv.cashierUid, inv.cashierName)
             ) {
               const effMethod = inv.downPaymentMethod || inv.paymentMethod || 'نقدي';
@@ -501,7 +518,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
           } else {
             if (dateFrom && (inv.date || '') < dateFrom) return;
             if (dateTo && (inv.date || '') > dateTo) return;
-            if (branchFilter !== 'all' && !sameBranchName(inv.branch || inv.branchName, branchFilter)) return;
+            if (effectiveBranchFilter !== 'all' && !sameBranchName(inv.branch || inv.branchName, effectiveBranchFilter)) return;
             if (!matchesStaffRecord(st, inv.cashierUid, inv.cashierName)) return;
 
             const effMethod = inv.downPaymentMethod || inv.paymentMethod || 'نقدي';
@@ -521,7 +538,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
           debtSettlements.forEach((dv) => {
             if (dateFrom && (dv.paidDate || '') < dateFrom) return;
             if (dateTo && (dv.paidDate || '') > dateTo) return;
-            if (branchFilter !== 'all' && !sameBranchName(dv.branch, branchFilter)) return;
+            if (effectiveBranchFilter !== 'all' && !sameBranchName(dv.branch, effectiveBranchFilter)) return;
             if (!matchesStaffRecord(st, dv.collectorUid, dv.collectorName)) return;
 
             const amt = Number(dv.amountPaid || 0);
@@ -555,7 +572,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
               if (
                 (!dateFrom || dpDate >= dateFrom) &&
                 (!dateTo || dpDate <= dateTo) &&
-                (branchFilter === 'all' || sameBranchName(pl.branch, branchFilter)) &&
+                (effectiveBranchFilter === 'all' || sameBranchName(pl.branch, effectiveBranchFilter)) &&
                 matchesStaffRecord(st, pl.downPaymentCollectorUid, pl.downPaymentCollectorName)
               ) {
                 const dpAmt = Number(pl.downPayment || 0);
@@ -572,7 +589,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
               if (paidAmt <= 0 || !r.collectorName) return;
               if (dateFrom && (r.paidDate || '') < dateFrom) return;
               if (dateTo && (r.paidDate || '') > dateTo) return;
-              if (branchFilter !== 'all' && !sameBranchName(r.branch, branchFilter)) return;
+              if (effectiveBranchFilter !== 'all' && !sameBranchName(r.branch, effectiveBranchFilter)) return;
               if (!matchesStaffRecord(st, r.collectorUid, r.collectorName)) return;
 
               installmentCollectionsCount += 1;
@@ -595,7 +612,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
             if (amt <= 0 || !rc.collectorName) return;
             if (dateFrom && (rc.date || '') < dateFrom) return;
             if (dateTo && (rc.date || '') > dateTo) return;
-            if (branchFilter !== 'all' && !sameBranchName(rc.branch, branchFilter)) return;
+            if (effectiveBranchFilter !== 'all' && !sameBranchName(rc.branch, effectiveBranchFilter)) return;
             if (!matchesStaffRecord(st, rc.collectorUid, rc.collectorName)) return;
 
             realEstateCollectionsCount += 1;
@@ -614,7 +631,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
             if (amt <= 0 || !sc.collectorName) return;
             if (dateFrom && (sc.date || '') < dateFrom) return;
             if (dateTo && (sc.date || '') > dateTo) return;
-            if (branchFilter !== 'all' && !sameBranchName(sc.branch, branchFilter)) return;
+            if (effectiveBranchFilter !== 'all' && !sameBranchName(sc.branch, effectiveBranchFilter)) return;
             if (!matchesStaffRecord(st, sc.collectorUid, sc.collectorName)) return;
 
             solarCollectionsCount += 1;
@@ -640,7 +657,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
         const stExpenses = expenses.filter((ex) => {
           if (dateFrom && (ex.date || '') < dateFrom) return false;
           if (dateTo && (ex.date || '') > dateTo) return false;
-          if (branchFilter !== 'all' && !sameBranchName(ex.branch, branchFilter)) return false;
+          if (effectiveBranchFilter !== 'all' && !sameBranchName(ex.branch, effectiveBranchFilter)) return false;
           if (ex.paymentMethod && ex.paymentMethod !== 'نقدي') return false;
           return matchesStaffRecord(st, ex.cashierUid, ex.cashierName || ex.staffName);
         });
@@ -668,7 +685,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
           if (r.type !== 'remittance' && r.type !== 'settlement') return false;
           if (dateFrom && (r.date || '') < dateFrom) return false;
           if (dateTo && (r.date || '') > dateTo) return false;
-          if (branchFilter !== 'all' && !sameBranchName(r.branch, branchFilter)) return false;
+          if (effectiveBranchFilter !== 'all' && !sameBranchName(r.branch, effectiveBranchFilter)) return false;
           return matchesStaffRecord(st, r.staffUid, r.staffName);
         });
         const alreadyRemitted = stRemittances.reduce((s, r) => s + Number(r.amount || 0), 0);
@@ -716,16 +733,28 @@ export function TreasuryPage({ initialView = 'vault' }) {
       })
       .filter(
         (row) =>
-          branchFilter === 'all' ||
-          sameBranchName(row.branch, branchFilter) ||
+          effectiveBranchFilter === 'all' ||
+          sameBranchName(row.branch, effectiveBranchFilter) ||
           row._hasBranchActivity
       );
-  }, [staffDirectory, invoices, livePlanMap, debtSettlements, addonData?.realestate_collections, addonData?.solar_collections, isInstallmentsPlanAllowed, isRealEstatePlanAllowed, isSolarPlanAllowed, expenses, remittances, shifts, branchFilter, dateFrom, dateTo]);
+  }, [staffDirectory, invoices, livePlanMap, debtSettlements, addonData?.realestate_collections, addonData?.solar_collections, isInstallmentsPlanAllowed, isRealEstatePlanAllowed, isSolarPlanAllowed, expenses, remittances, shifts, effectiveBranchFilter, dateFrom, dateTo]);
+
+  const selfStaffEntry = useMemo(() => {
+    const myName = user?.displayName || user?.name || user?.username || '';
+    return staffDirectory.find((st) => matchesStaffRecord(st, user?.uid, myName)) || null;
+  }, [staffDirectory, user?.uid, user?.displayName, user?.name, user?.username]);
+
+  const effectiveStaffKey = canViewAllStaff
+    ? selectedStaffKey
+    : selfStaffEntry?.key || '__self_only__';
 
   const visibleStaffReportRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return staffBalances.filter((row) => {
-      if (selectedStaffKey !== 'all' && row.key !== selectedStaffKey) return false;
+      if (!canViewAllStaff && !matchesStaffRecord(row, user?.uid, user?.displayName || user?.name || user?.username)) {
+        return false;
+      }
+      if (canViewAllStaff && effectiveStaffKey !== 'all' && row.key !== effectiveStaffKey) return false;
       if (q) {
         const hitName = row.name.toLowerCase().includes(q);
         const hitBranch = String(row.branch || '').toLowerCase().includes(q);
@@ -733,11 +762,11 @@ export function TreasuryPage({ initialView = 'vault' }) {
       }
       return true;
     });
-  }, [staffBalances, selectedStaffKey, search]);
+  }, [staffBalances, effectiveStaffKey, canViewAllStaff, user?.uid, user?.displayName, user?.name, user?.username, search]);
 
   const selectedStaffObj = useMemo(
-    () => (selectedStaffKey !== 'all' ? staffBalances.find((s) => s.key === selectedStaffKey) || null : null),
-    [staffBalances, selectedStaffKey]
+    () => (effectiveStaffKey !== 'all' ? staffBalances.find((s) => s.key === effectiveStaffKey) || null : null),
+    [staffBalances, effectiveStaffKey]
   );
 
   // Filtered Treasury Remittance/Deposit/Withdrawal ledger
@@ -746,9 +775,12 @@ export function TreasuryPage({ initialView = 'vault' }) {
     return remittances.filter((r) => {
       if (vaultFilter !== 'all' && r.vaultId !== vaultFilter) return false;
       if (typeFilter !== 'all' && r.type !== typeFilter) return false;
-      if (branchFilter !== 'all' && !sameBranchName(r.branch, branchFilter)) return false;
-      if (selectedStaffKey !== 'all') {
-        const stObj = staffBalances.find((s) => s.key === selectedStaffKey);
+      if (effectiveBranchFilter !== 'all' && !sameBranchName(r.branch, effectiveBranchFilter)) return false;
+      if (!canViewAllStaff && !matchesStaffRecord({ uid: user?.uid || '', aliases: new Set([String(user?.displayName || user?.name || user?.username || '').trim().toLowerCase()]) }, r.staffUid, r.staffName)) {
+        return false;
+      }
+      if (canViewAllStaff && effectiveStaffKey !== 'all') {
+        const stObj = staffBalances.find((s) => s.key === effectiveStaffKey);
         if (stObj && !matchesStaffRecord(stObj, r.staffUid, r.staffName)) return false;
       }
       if (dateFrom && (r.date || '') < dateFrom) return false;
@@ -759,22 +791,25 @@ export function TreasuryPage({ initialView = 'vault' }) {
       }
       return true;
     });
-  }, [remittances, vaultFilter, typeFilter, branchFilter, selectedStaffKey, staffBalances, dateFrom, dateTo, search]);
+  }, [remittances, vaultFilter, typeFilter, effectiveBranchFilter, effectiveStaffKey, canViewAllStaff, user?.uid, user?.displayName, user?.name, user?.username, staffBalances, dateFrom, dateTo, search]);
 
   // Vault Balances & Global KPIs (synchronized with active branch/date/staff/vault filters and Staff Report)
   const vaultSummary = useMemo(() => {
     const openingTotal = vaults
-      .filter((v) => (vaultFilter === 'all' || v.id === vaultFilter) && (branchFilter === 'all' || sameBranchName(v.branch, branchFilter)))
+      .filter((v) => (vaultFilter === 'all' || v.id === vaultFilter) && (effectiveBranchFilter === 'all' || sameBranchName(v.branch, effectiveBranchFilter)))
       .reduce((s, v) => s + Number(v.openingBalance || 0), 0);
 
     const selectedStaffObjForSummary =
-      selectedStaffKey !== 'all' ? staffBalances.find((s) => s.key === selectedStaffKey) || null : null;
+      effectiveStaffKey !== 'all' ? staffBalances.find((s) => s.key === effectiveStaffKey) || null : null;
 
     const activeTxs = remittances.filter((r) => {
       if (vaultFilter !== 'all' && r.vaultId !== vaultFilter) return false;
-      if (branchFilter !== 'all' && !sameBranchName(r.branch, branchFilter)) return false;
+      if (effectiveBranchFilter !== 'all' && !sameBranchName(r.branch, effectiveBranchFilter)) return false;
       if (dateFrom && (r.date || '') < dateFrom) return false;
       if (dateTo && (r.date || '') > dateTo) return false;
+      if (!canViewAllStaff && !matchesStaffRecord({ uid: user?.uid || '', aliases: new Set([String(user?.displayName || user?.name || user?.username || '').trim().toLowerCase()]) }, r.staffUid, r.staffName)) {
+        return false;
+      }
       if (selectedStaffObjForSummary && !matchesStaffRecord(selectedStaffObjForSummary, r.staffUid, r.staffName)) {
         return false;
       }
@@ -817,7 +852,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
       totalNetObligation,
       totalStaffRemitted,
     };
-  }, [vaults, vaultFilter, branchFilter, dateFrom, dateTo, selectedStaffKey, remittances, staffBalances, visibleStaffReportRows]);
+  }, [vaults, vaultFilter, effectiveBranchFilter, dateFrom, dateTo, effectiveStaffKey, canViewAllStaff, user?.uid, user?.displayName, user?.name, user?.username, remittances, staffBalances, visibleStaffReportRows]);
 
   const getVaultBalance = (v) => {
     const vTxs = remittances.filter((r) => r.vaultId === v.id);
@@ -996,9 +1031,9 @@ export function TreasuryPage({ initialView = 'vault' }) {
                   • {t('الموظف المختار:', 'Selected Employee:')} {selectedStaffObj.name}
                 </span>
               )}
-              {branchFilter !== 'all' && (
+              {effectiveBranchFilter !== 'all' && (
                 <span>
-                  • {t('الفرع:', 'Branch:')} {branchFilter}
+                  • {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
                 </span>
               )}
               {vaultFilter !== 'all' && (
@@ -1151,23 +1186,25 @@ export function TreasuryPage({ initialView = 'vault' }) {
           />
         </div>
         <select
-          value={selectedStaffKey}
+          value={effectiveStaffKey}
           onChange={(e) => setSelectedStaffKey(e.target.value)}
+          disabled={!canViewAllStaff}
           className="px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50/40 font-black text-emerald-900 outline-none"
         >
-          <option value="all">{t('الموظف المختار: الكل', 'Employee: All')}</option>
-          {staffDirectory.map((st) => (
+          {canViewAllStaff && <option value="all">{t('الموظف المختار: الكل', 'Employee: All')}</option>}
+          {(canViewAllStaff ? staffDirectory : selfStaffEntry ? [selfStaffEntry] : []).map((st) => (
             <option key={st.key} value={st.key}>
               {st.name} ({st.branch})
             </option>
           ))}
         </select>
         <select
-          value={branchFilter}
+          value={effectiveBranchFilter}
           onChange={(e) => setBranchFilter(e.target.value)}
+          disabled={!canViewAllBranches && branchesList.length <= 1}
           className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold outline-none"
         >
-          <option value="all">{t('الفرع: الكل', 'Branch: All')}</option>
+          {canViewAllBranches && <option value="all">{t('الفرع: الكل', 'Branch: All')}</option>}
           {branchesList.map((b) => (
             <option key={b} value={b}>{b}</option>
           ))}

@@ -1,21 +1,47 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { Download, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { getBranchScope } from '../utils/branchAccess';
 
 export function ReportsPage() {
-  const { invoices, purchases, expenses, products, addonData, settings, formatMoney, t } = useApp();
+  const { invoices, purchases, expenses, products, addonData, settings, user, isSuperAdmin, isCompanyAdmin, hasPermission, formatMoney, t } = useApp();
+
+  const [branchFilter, setBranchFilter] = useState('all');
+  const allBranches = useMemo(() => {
+    const s = new Set([settings?.branchName || 'الفرع الرئيسي']);
+    (addonData?.branches || []).forEach((b) => b?.name && s.add(b.name));
+    invoices.forEach((i) => (i.branch || i.branchName) && s.add(i.branch || i.branchName));
+    return Array.from(s);
+  }, [settings?.branchName, addonData?.branches, invoices]);
+
+  const {
+    canViewAllBranches,
+    scopedBranchesList,
+    effectiveBranchFilter,
+    matchesBranch,
+  } = getBranchScope({
+    user,
+    settings,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
+    allBranches,
+    requestedBranch: branchFilter,
+  });
 
   const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
   const activeInvoices = invoices.filter(
-    (i) => i.status !== 'returned' && i.status !== 'quotation' && i.status !== 'draft' && i.status !== 'proforma'
+    (i) => i.status !== 'returned' && i.status !== 'quotation' && i.status !== 'draft' && i.status !== 'proforma' && matchesBranch(i.branch || i.branchName)
   );
+  const scopedPurchases = purchases.filter((p) => matchesBranch(p.branch));
+  const scopedExpenses = expenses.filter((e) => matchesBranch(e.branch));
   const totalSales = activeInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
   const totalVat = isTaxExempt ? 0 : activeInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
   const totalShipping = activeInvoices.reduce((s, i) => s + Number(i.shipping || 0), 0);
   const totalExtraFees = activeInvoices.reduce((s, i) => s + Number(i.serviceFee || i.extraCharges || i.extraService || 0), 0);
   const netSalesBeforeTax = Math.max(0, totalSales - totalVat - totalShipping - totalExtraFees);
-  const totalPurchases = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
-  const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const totalPurchases = scopedPurchases.reduce((s, p) => s + Number(p.total || 0), 0);
+  const totalExpenses = scopedExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
   const prodCostById = {};
   const prodCostByName = {};
   products.forEach((p) => {
@@ -44,18 +70,18 @@ export function ReportsPage() {
     0
   );
   const reLeaseRev = (addonData?.realestate_collections || [])
-    .filter((c) => c.kind === 'rent' || c.kind === 'reservation_deposit')
+    .filter((c) => matchesBranch(c.branch) && (c.kind === 'rent' || c.kind === 'reservation_deposit'))
     .reduce((s, c) => s + Number(c.amount || 0), 0);
   const reSaleProfit = (addonData?.realestate_contracts || [])
-    .filter((c) => c.contractType === 'sale' && c.status !== 'cancelled')
+    .filter((c) => matchesBranch(c.branch) && c.contractType === 'sale' && c.status !== 'cancelled')
     .reduce((s, c) => s + (Number(c.totalValue || 0) - Number(c.costBasis || 0)), 0);
   const realEstateNetRevenue = Math.round((reLeaseRev + reSaleProfit) * 100) / 100;
 
   const solMaintRev = (addonData?.solar_collections || [])
-    .filter((c) => c.kind === 'maintenance')
+    .filter((c) => matchesBranch(c.branch) && c.kind === 'maintenance')
     .reduce((s, c) => s + Number(c.amount || 0), 0);
   const solInstallProfit = (addonData?.solar_projects || [])
-    .filter((p) => p.status !== 'cancelled')
+    .filter((p) => matchesBranch(p.branch) && p.status !== 'cancelled')
     .reduce((s, p) => s + (Number(p.totalValue || 0) - Number(p.costBasis || 0)), 0);
   const solarNetRevenue = Math.round((solMaintRev + solInstallProfit) * 100) / 100;
 
@@ -89,7 +115,16 @@ export function ReportsPage() {
         <p className="text-xs sm:text-sm text-slate-500 font-semibold">
           {t('تقارير الأرباح والخسائر والضرائب وتقييم المخزون الفورية.', 'Live Profit & Loss, VAT, and Inventory Valuation reports.')}
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={effectiveBranchFilter}
+            onChange={(e) => setBranchFilter(e.target.value)}
+            disabled={!canViewAllBranches && scopedBranchesList.length <= 1}
+            className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold"
+          >
+            {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+            {scopedBranchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
           <button
             onClick={exportCsv}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-slate-700 hover:bg-slate-50 cursor-pointer"

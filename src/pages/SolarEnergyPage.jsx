@@ -28,6 +28,7 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { getPlanAccessContext, SOLAR_SUBPAGES } from '../utils/planAccess';
 import { escapeHtml } from '../utils/safeHtml';
+import { getBranchScope } from '../utils/branchAccess';
 
 const VIEW_FROM_TAB = {
   'solar-dashboard': 'dashboard',
@@ -170,7 +171,7 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
       : [{ id: 'vault-main', name: 'الخزينة الرئيسية', branch: settings?.branchName || 'الفرع الرئيسي', openingBalance: 0 }, ...saved];
   }, [addonData?.treasuries, settings?.branchName]);
 
-  const branchesList = useMemo(() => {
+  const allBranches = useMemo(() => {
     const s = new Set([settings?.branchName || 'الفرع الرئيسي']);
     (addonData?.branches || []).forEach((b) => b?.name && s.add(b.name));
     return Array.from(s);
@@ -198,11 +199,29 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
-  const matchBranch = (b) => {
-    if (branchFilter === 'all') return true;
-    const na = String(b || settings?.branchName || 'الفرع الرئيسي').trim();
-    return na === branchFilter;
-  };
+  const {
+    canViewAllBranches,
+    scopedBranchesList: branchesList,
+    effectiveBranchFilter,
+    matchesBranch: matchBranch,
+  } = getBranchScope({
+    user,
+    settings,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
+    allBranches,
+    requestedBranch: branchFilter,
+  });
+
+  const filteredSitesList = useMemo(
+    () => sites.filter((st) => matchBranch(st.branch)),
+    [sites, effectiveBranchFilter, canViewAllBranches]
+  );
+  const filteredMaintList = useMemo(
+    () => solarMaintenance.filter((m) => matchBranch(m.branch)),
+    [solarMaintenance, effectiveBranchFilter, canViewAllBranches]
+  );
 
   const filteredProjects = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -216,7 +235,7 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
       }
       return true;
     });
-  }, [solarProjects, branchFilter, dateFrom, dateTo, search]);
+  }, [solarProjects, effectiveBranchFilter, canViewAllBranches, dateFrom, dateTo, search]);
 
   const filteredCollections = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -230,7 +249,7 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
       }
       return true;
     });
-  }, [solarCollections, branchFilter, dateFrom, dateTo, search]);
+  }, [solarCollections, effectiveBranchFilter, canViewAllBranches, dateFrom, dateTo, search]);
 
   const metrics = useMemo(() => {
     const activeProjs = filteredProjects.filter((p) => p.status !== 'cancelled');
@@ -916,8 +935,13 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 no-print">
-          <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-            <option value="all">{t('كل الفروع', 'All Branches')}</option>
+          <select
+            value={effectiveBranchFilter}
+            onChange={(e) => setBranchFilter(e.target.value)}
+            disabled={!canViewAllBranches && branchesList.length <= 1}
+            className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+          >
+            {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
             {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
           <button type="button" onClick={() => onSelectTab?.('treasury')} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-black cursor-pointer">
@@ -1202,7 +1226,7 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
       {view === 'sites' && (
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-black text-slate-900">{t('المعاينات الفنية ومواقع التركيب', 'Technical Site Surveys')} ({sites.length})</h2>
+            <h2 className="text-sm font-black text-slate-900">{t('المعاينات الفنية ومواقع التركيب', 'Technical Site Surveys')} ({filteredSitesList.length})</h2>
             {can.sitesManage && (
               <button type="button" onClick={() => { setSiteForm({ id: '', contactId: '', customerName: '', customerPhone: '', address: '', roofType: 'سطح خرساني مسطح', areaSqm: '80', shading: 'بدون ظلال', branch: settings?.branchName || 'الفرع الرئيسي', surveyDate: todayIso, notes: '' }); setSiteModal(true); }} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-black cursor-pointer">
                 <Plus className="w-3.5 h-3.5" /> {t('إضافة معاينة فنية', 'Add Survey')}
@@ -1210,10 +1234,10 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
             )}
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {sites.length === 0 ? (
+            {filteredSitesList.length === 0 ? (
               <div className="col-span-full p-8 text-center text-xs text-slate-400 font-bold">{t('لا توجد معاينات مواقع مسجلة بعد', 'No site surveys yet')}</div>
             ) : (
-              sites.map((st) => (
+              filteredSitesList.map((st) => (
                 <div key={st.id} className="rounded-2xl p-4 border border-slate-200 bg-slate-50/70 space-y-2 text-xs">
                   <div className="flex items-start justify-between">
                     <div>
@@ -1353,10 +1377,10 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {solarMaintenance.length === 0 ? (
+                {filteredMaintList.length === 0 ? (
                   <tr><td colSpan={5} className="p-8 text-center text-slate-400 font-bold">{t('لا توجد زيارات صيانة مسجلة بعد', 'No maintenance visits yet')}</td></tr>
                 ) : (
-                  solarMaintenance.map((m) => (
+                  filteredMaintList.map((m) => (
                     <tr key={m.id}>
                       <td className="p-2.5 font-bold text-slate-600">{m.date}</td>
                       <td className="p-2.5 font-black text-slate-900">{m.projectTitle} — {m.customerName}</td>

@@ -30,6 +30,7 @@ import {
   DEFAULT_ACCOUNTS,
   buildAccountingSnapshot,
 } from '../utils/accountingEngine';
+import { getBranchScope, sameBranchName } from '../utils/branchAccess';
 
 const ACCOUNTING_QUICK_ROUTES = [
   { id: 'accounts-chart', label: 'قائمة الحسابات' },
@@ -58,6 +59,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     checks,
     settings,
     user,
+    isSuperAdmin,
+    isCompanyAdmin,
     hasPermission,
     formatMoney,
     showToast,
@@ -68,7 +71,34 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
   const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const yearStartIso = `${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).getFullYear()}-01-01`;
 
-  // Unified live accounting snapshot
+  // Shared Date/Branch Filter States for Reports
+  const [dateFrom, setDateFrom] = useState(yearStartIso);
+  const [dateTo, setDateTo] = useState(todayIso);
+  const [branchFilter, setBranchFilter] = useState('all');
+  const [showFilters, setShowFilters] = useState(true);
+
+  const allBranchesList = useMemo(() => {
+    const s = new Set([settings.branchName || 'الفرع الرئيسي']);
+    (addonData.branches || []).forEach((b) => b.name && s.add(b.name));
+    invoices.forEach((i) => i.branch && s.add(i.branch));
+    return Array.from(s);
+  }, [settings.branchName, addonData.branches, invoices]);
+
+  const {
+    canViewAllBranches,
+    scopedBranchesList: branchesList,
+    effectiveBranchFilter,
+  } = getBranchScope({
+    user,
+    settings,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
+    allBranches: allBranchesList,
+    requestedBranch: branchFilter,
+  });
+
+  // Unified live accounting snapshot (strictly scoped to effectiveBranchFilter)
   const snapshot = useMemo(
     () =>
       buildAccountingSnapshot({
@@ -80,8 +110,9 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         contacts,
         checks,
         settings,
+        branchFilter: effectiveBranchFilter,
       }),
-    [addonData, invoices, purchases, expenses, products, contacts, checks, settings]
+    [addonData, invoices, purchases, expenses, products, contacts, checks, settings, effectiveBranchFilter]
   );
 
   const { accountTypes, accounts, unifiedTxns, unlinkedCount, metrics } = snapshot;
@@ -173,12 +204,6 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     parentId: '',
   });
 
-  // Shared Date/Branch Filter States for Reports
-  const [dateFrom, setDateFrom] = useState(yearStartIso);
-  const [dateTo, setDateTo] = useState(todayIso);
-  const [branchFilter, setBranchFilter] = useState('all');
-  const [showFilters, setShowFilters] = useState(true);
-
   // P&L states
   const [plTab, setPlTab] = useState('products');
   const [plSearch, setPlSearch] = useState('');
@@ -195,12 +220,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
   const [linkModalTx, setLinkModalTx] = useState(null);
   const [linkAccountId, setLinkAccountId] = useState('');
 
-  const branchesList = useMemo(() => {
-    const s = new Set([settings.branchName || 'الفرع الرئيسي']);
-    (addonData.branches || []).forEach((b) => b.name && s.add(b.name));
-    invoices.forEach((i) => i.branch && s.add(i.branch));
-    return Array.from(s);
-  }, [settings.branchName, addonData.branches, invoices]);
+  // Branch list resolved at component top via getBranchScope
 
   // =========================================================================
   // Handlers for Accounts Chart
@@ -1172,13 +1192,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
   // =========================================================================
   if (mode === 'profit-loss') {
     const matchPlBranch = (b) => {
-      if (branchFilter === 'all') return true;
-      const na = String(b || settings.branchName || 'الفرع الرئيسي').trim();
-      const nb = String(branchFilter).trim();
-      if (na === nb) return true;
-      const baseA = na.replace(/\s*\([^)]*\)\s*$/, '').trim();
-      const baseB = nb.replace(/\s*\([^)]*\)\s*$/, '').trim();
-      return Boolean(baseA && baseB && baseA === baseB);
+      if (canViewAllBranches && effectiveBranchFilter === 'all') return true;
+      return sameBranchName(b, effectiveBranchFilter, settings.branchName || 'الفرع الرئيسي');
     };
 
     const fInvoices = invoices.filter(
@@ -1220,7 +1235,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     );
     const fTransfers = (addonData.stock_transfers || []).filter(
       (tr) =>
-        (branchFilter === 'all' || matchPlBranch(tr.fromBranch) || matchPlBranch(tr.toBranch)) &&
+        ((canViewAllBranches && effectiveBranchFilter === 'all') || matchPlBranch(tr.fromBranch) || matchPlBranch(tr.toBranch)) &&
         (!dateFrom || (tr.date || '') >= dateFrom) &&
         (!dateTo || (tr.date || '') <= dateTo)
     );
@@ -1368,7 +1383,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         const pDate = r.paidDate || pl.startDate || '';
         if (dateFrom && pDate && pDate < dateFrom) return;
         if (dateTo && pDate && pDate > dateTo) return;
-        if (branchFilter !== 'all' && r.branch && !matchPlBranch(r.branch)) return;
+        if (effectiveBranchFilter !== 'all' && r.branch && !matchPlBranch(r.branch)) return;
         const ratio = Math.min(1, paidAmt / totalRow);
         pInstallmentInterest += rowInt * ratio;
       });
@@ -1583,12 +1598,12 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
               {dateFrom || dateTo
                 ? `الفترة: من ${dateFrom || '—'} إلى ${dateTo || todayIso}`
                 : `تاريخ التقرير: ${todayIso}`}
-              {branchFilter !== 'all' ? ` • الفرع: ${branchFilter}` : ''}
+              {effectiveBranchFilter !== 'all' ? ` • الفرع: ${effectiveBranchFilter}` : ''}
             </div>
           </div>
           <div className="flex items-center gap-2 no-print">
-            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
-              <option value="all">{t('كل الفروع', 'All Branches')}</option>
+            <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
               {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
@@ -1856,13 +1871,13 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
       (i) =>
         i.status !== 'returned' &&
         i.status !== 'quotation' &&
-        (branchFilter === 'all' || (i.branch || settings.branchName) === branchFilter) &&
+        ((canViewAllBranches && effectiveBranchFilter === 'all') || sameBranchName(i.branch || i.branchName, effectiveBranchFilter, settings.branchName || 'الفرع الرئيسي')) &&
         (!dateFrom || (i.date || '') >= dateFrom) &&
         (!dateTo || (i.date || '') <= dateTo)
     );
     const fPur = purchases.filter(
       (p) =>
-        (branchFilter === 'all' || (p.branch || settings.branchName) === branchFilter) &&
+        ((canViewAllBranches && effectiveBranchFilter === 'all') || sameBranchName(p.branch, effectiveBranchFilter, settings.branchName || 'الفرع الرئيسي')) &&
         (!dateFrom || (p.date || '') >= dateFrom) &&
         (!dateTo || (p.date || '') <= dateTo)
     );
@@ -1884,8 +1899,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
             <p className="text-xs text-slate-500">{t('تفاصيل المشتريات والمبيعات للفترة المحددة', 'Purchase and sales summary for the selected period')}</p>
           </div>
           <div className="flex items-center gap-2 no-print">
-            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
-              <option value="all">{t('كل الفروع', 'All Branches')}</option>
+            <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
               {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
@@ -1990,8 +2005,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         {/* Collapsible Filter */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center gap-3 no-print">
           <Filter className="w-4 h-4 text-slate-400" />
-          <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold">
-            <option value="all">{t('كل الفروع', 'All Branches')}</option>
+          <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold">
+            {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
             {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
           <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold" />
@@ -2037,7 +2052,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
   if (mode === 'cash-flow') {
     const cfFiltered = unifiedTxns.filter((tx) => {
       if (cfAccountId !== 'all' && tx.accountId !== cfAccountId) return false;
-      if (branchFilter !== 'all' && (tx.branch || settings.branchName) !== branchFilter) return false;
+      if (!(canViewAllBranches && effectiveBranchFilter === 'all') && !sameBranchName(tx.branch, effectiveBranchFilter, settings.branchName || 'الفرع الرئيسي')) return false;
       if (dateFrom && (tx.date || '') < dateFrom) return false;
       if (dateTo && (tx.date || '') > dateTo) return false;
       if (cfTxnType === 'debit' && tx.debit <= 0) return false;
@@ -2113,8 +2128,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
           </div>
           <div>
             <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('الفرع:', 'Branch:')}</label>
-            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-              <option value="all">{t('كل الفروع', 'All Branches')}</option>
+            <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
               {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
           </div>
@@ -2221,8 +2236,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
             {t('المركز المالي', 'Balance Sheet')}
           </h1>
           <div className="flex items-center gap-2 no-print">
-            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
-              <option value="all">{t('كل الفروع', 'All Branches')}</option>
+            <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
               {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
             <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />

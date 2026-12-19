@@ -1,3 +1,5 @@
+import { sameBranchName } from './branchAccess.js';
+
 // Unified Live Accounting Engine for ELMGHRABI Cloud
 // Connects Chart of Accounts, Account Book, Profit & Loss, Trading Report,
 // Trial Balance, Cash Flow, Balance Sheet, Vouchers, Account Movements, Checks & Equity Partners.
@@ -84,7 +86,13 @@ export function buildAccountingSnapshot({
   contacts = [],
   checks = [],
   settings = {},
+  branchFilter = 'all',
 }) {
+  const fallbackBr = settings?.branchName || 'الفرع الرئيسي';
+  const matchBr = (b) => !branchFilter || branchFilter === 'all' || sameBranchName(b, branchFilter, fallbackBr);
+  const fInvoicesIn = (invoices || []).filter((i) => matchBr(i.branch || i.branchName));
+  const fPurchasesIn = (purchases || []).filter((p) => matchBr(p.branch));
+  const fExpensesIn = (expenses || []).filter((e) => matchBr(e.branch));
   const savedTypes = addonData.account_types || [];
   const accountTypes = savedTypes.length > 0 ? savedTypes : DEFAULT_ACCOUNT_TYPES;
 
@@ -211,7 +219,7 @@ export function buildAccountingSnapshot({
   });
 
   // 3. Invoices (Sales collections -> Debit to cash/bank account)
-  invoices.forEach((inv) => {
+  fInvoicesIn.forEach((inv) => {
     const paid = Number(inv.paidAmount || 0);
     if (paid <= 0) return;
     const refKey = `inv-${inv.id}`;
@@ -239,7 +247,7 @@ export function buildAccountingSnapshot({
   });
 
   // 4. Purchases (Supplier payments -> Credit from cash/bank account)
-  purchases.forEach((pur) => {
+  fPurchasesIn.forEach((pur) => {
     const paid = Number(pur.paidAmount ?? pur.total ?? 0);
     if (paid <= 0) return;
     const refKey = `pur-${pur.id}`;
@@ -267,7 +275,7 @@ export function buildAccountingSnapshot({
   });
 
   // 5. Expenses (-> Credit from cash/bank account)
-  expenses.forEach((exp) => {
+  fExpensesIn.forEach((exp) => {
     const amt = Number(exp.amount || 0);
     if (amt <= 0) return;
     const refKey = `exp-${exp.id}`;
@@ -324,7 +332,7 @@ export function buildAccountingSnapshot({
   });
 
   // 6b. Real Estate Collections (Rent, Deposits & Sale Payments -> Debit to cash/bank account)
-  const reCollections = Array.isArray(addonData.realestate_collections) ? addonData.realestate_collections : [];
+  const reCollections = (Array.isArray(addonData.realestate_collections) ? addonData.realestate_collections : []).filter((rc) => matchBr(rc.branch));
   reCollections.forEach((rc) => {
     const amt = Number(rc.amount || 0);
     if (amt <= 0) return;
@@ -353,7 +361,7 @@ export function buildAccountingSnapshot({
   });
 
   // 6c. Solar Energy Collections (Contracts & Periodic Maintenance -> Debit to cash/bank)
-  const solarCollections = Array.isArray(addonData.solar_collections) ? addonData.solar_collections : [];
+  const solarCollections = (Array.isArray(addonData.solar_collections) ? addonData.solar_collections : []).filter((sc) => matchBr(sc.branch));
   solarCollections.forEach((sc) => {
     const amt = Number(sc.amount || 0);
     if (amt <= 0) return;
@@ -414,7 +422,7 @@ export function buildAccountingSnapshot({
 
   // Aggregate core financial metrics (exclude returned, quotation, draft & proforma; respect taxExempt/0% setting)
   const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
-  const activeInvoices = invoices.filter(
+  const activeInvoices = fInvoicesIn.filter(
     (i) => i.status !== 'returned' && i.status !== 'quotation' && i.status !== 'draft' && i.status !== 'proforma'
   );
   const totalSales = activeInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
@@ -429,15 +437,17 @@ export function buildAccountingSnapshot({
   const totalSalesCollected = activeInvoices.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
   const totalCustomerDue = Math.max(0, totalSales - totalSalesCollected);
 
-  const totalPurchases = purchases.reduce((s, p) => s + Number(p.total || 0), 0);
-  const totalPurchasesPaid = purchases.reduce((s, p) => s + Number(p.paidAmount ?? p.total ?? 0), 0);
+  const totalPurchases = fPurchasesIn.reduce((s, p) => s + Number(p.total || 0), 0);
+  const totalPurchasesPaid = fPurchasesIn.reduce((s, p) => s + Number(p.paidAmount ?? p.total ?? 0), 0);
   const totalSupplierDue = Math.max(0, totalPurchases - totalPurchasesPaid);
 
-  const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
-  const stockValue = products.reduce(
-    (s, p) => s + (Number(p.stock || 0) < 9000 ? Number(p.stock || 0) * Number(p.costPrice || 0) : 0),
-    0
-  );
+  const totalExpenses = fExpensesIn.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const stockValue = products
+    .filter((p) => !p.warehouse || branchFilter === 'all' || matchBr(p.warehouse))
+    .reduce(
+      (s, p) => s + (Number(p.stock || 0) < 9000 ? Number(p.stock || 0) * Number(p.costPrice || 0) : 0),
+      0
+    );
 
   // Compute COGS from actual product/purchase costPrice matched by id, sku, or name (never invent 62% fake cost)
   let computedCogs = 0;
@@ -492,7 +502,7 @@ export function buildAccountingSnapshot({
   });
   computedCogs = Math.round(computedCogs * 100) / 100;
 
-  const reContracts = Array.isArray(addonData.realestate_contracts) ? addonData.realestate_contracts : [];
+  const reContracts = (Array.isArray(addonData.realestate_contracts) ? addonData.realestate_contracts : []).filter((c) => matchBr(c.branch));
   const realEstateLeaseRev = reCollections
     .filter((c) => c.kind === 'rent' || c.kind === 'reservation_deposit')
     .reduce((s, c) => s + Number(c.amount || 0), 0);
@@ -501,7 +511,7 @@ export function buildAccountingSnapshot({
     .reduce((s, c) => s + (Number(c.totalValue || 0) - Number(c.costBasis || 0)), 0);
   const realEstateRevenue = Math.round((realEstateLeaseRev + realEstateSaleProfit) * 100) / 100;
 
-  const solarContracts = Array.isArray(addonData.solar_projects) ? addonData.solar_projects : [];
+  const solarContracts = (Array.isArray(addonData.solar_projects) ? addonData.solar_projects : []).filter((p) => matchBr(p.branch));
   const solarMaintRev = solarCollections
     .filter((c) => c.kind === 'maintenance')
     .reduce((s, c) => s + Number(c.amount || 0), 0);

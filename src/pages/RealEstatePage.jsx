@@ -29,6 +29,7 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { getPlanAccessContext, REALESTATE_SUBPAGES } from '../utils/planAccess';
 import { escapeHtml } from '../utils/safeHtml';
+import { getBranchScope } from '../utils/branchAccess';
 
 const VIEW_FROM_TAB = {
   'realestate-dashboard': 'dashboard',
@@ -181,7 +182,7 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
       : [{ id: 'vault-main', name: 'الخزينة الرئيسية', branch: settings?.branchName || 'الفرع الرئيسي', openingBalance: 0 }, ...saved];
   }, [addonData?.treasuries, settings?.branchName]);
 
-  const branchesList = useMemo(() => {
+  const allBranches = useMemo(() => {
     const set = new Set([settings?.branchName || 'الفرع الرئيسي']);
     (addonData?.branches || []).forEach((b) => b?.name && set.add(b.name));
     return Array.from(set);
@@ -211,11 +212,25 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
-  const matchBranch = (b) => {
-    if (branchFilter === 'all') return true;
-    const na = String(b || settings?.branchName || 'الفرع الرئيسي').trim();
-    return na === branchFilter;
-  };
+  const {
+    canViewAllBranches,
+    scopedBranchesList: branchesList,
+    effectiveBranchFilter,
+    matchesBranch: matchBranch,
+  } = getBranchScope({
+    user,
+    settings,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
+    allBranches,
+    requestedBranch: branchFilter,
+  });
+
+  const filteredProjectsList = useMemo(
+    () => projects.filter((p) => matchBranch(p.branch)),
+    [projects, effectiveBranchFilter, canViewAllBranches]
+  );
 
   // Filtered Views
   const filteredUnits = useMemo(() => {
@@ -230,7 +245,7 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
       }
       return true;
     });
-  }, [units, branchFilter, statusFilter, projectFilter, search]);
+  }, [units, effectiveBranchFilter, canViewAllBranches, statusFilter, projectFilter, search]);
 
   const filteredContracts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -244,7 +259,7 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
       }
       return true;
     });
-  }, [contracts, branchFilter, dateFrom, dateTo, search]);
+  }, [contracts, effectiveBranchFilter, canViewAllBranches, dateFrom, dateTo, search]);
 
   const filteredCollections = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -258,7 +273,7 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
       }
       return true;
     });
-  }, [collections, branchFilter, dateFrom, dateTo, search]);
+  }, [collections, effectiveBranchFilter, canViewAllBranches, dateFrom, dateTo, search]);
 
   // Core KPIs & P&L Math
   const metrics = useMemo(() => {
@@ -1073,11 +1088,12 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
 
         <div className="flex flex-wrap items-center gap-2 no-print">
           <select
-            value={branchFilter}
+            value={effectiveBranchFilter}
             onChange={(e) => setBranchFilter(e.target.value)}
+            disabled={!canViewAllBranches && branchesList.length <= 1}
             className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
           >
-            <option value="all">{t('كل الفروع', 'All Branches')}</option>
+            {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
             {branchesList.map((b) => (
               <option key={b} value={b}>{b}</option>
             ))}
@@ -1246,7 +1262,7 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                 <Layers className="w-4 h-4 text-blue-600" />
-                {t('المشاريع والأبراج والكمبوندات العقارية', 'Real Estate Projects & Towers')} ({projects.length})
+                {t('المشاريع والأبراج والكمبوندات العقارية', 'Real Estate Projects & Towers')} ({filteredProjectsList.length})
               </h2>
               {can.unitsManage && (
                 <button
@@ -1262,11 +1278,11 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
                 </button>
               )}
             </div>
-            {projects.length === 0 ? (
+            {filteredProjectsList.length === 0 ? (
               <div className="text-xs text-slate-400 font-bold py-2">{t('لم يتم إضافة مشاريع عقارية بعد — يمكنك إضافة برج/كمبوند أو إضافة وحدات مستقلة مباشرة.', 'No projects yet.')}</div>
             ) : (
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {projects.map((p) => {
+                {filteredProjectsList.map((p) => {
                   const pUnits = units.filter((u) => u.projectId === p.id);
                   return (
                     <div key={p.id} className="rounded-2xl p-3.5 border border-slate-200 bg-slate-50/70 space-y-2">

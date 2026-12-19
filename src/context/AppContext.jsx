@@ -508,6 +508,18 @@ const normalizeLoadedPlans = (rawPlans) => {
     const uid = activeBusinessId;
     const unsubs = [];
 
+    // Clear all subscriber data immediately on tenant/account switch to guarantee zero cross-subscriber leakage
+    setProducts([]);
+    setContacts([]);
+    setInvoices([]);
+    setPurchases([]);
+    setExpenses([]);
+    setChecks([]);
+    setInstallments([]);
+    setStaffMembers([]);
+    setAddonData({});
+    setRoles(SEED_ROLES);
+
     unsubs.push(
       onSnapshot(
         doc(db, 'businesses', uid),
@@ -591,9 +603,7 @@ const normalizeLoadedPlans = (rawPlans) => {
       onSnapshot(
         collection(db, 'businesses', uid, 'roles'),
         (snap) => {
-          if (!snap.empty) {
-            setRoles(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-          }
+          setRoles(snap.empty ? SEED_ROLES : snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         },
         () => {}
       )
