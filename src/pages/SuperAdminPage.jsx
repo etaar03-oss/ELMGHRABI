@@ -208,7 +208,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
     setShowDirectPass(false);
     setPassResetResult('');
     setPassResetErr('');
-    setWorkerUrlDraft(adminAuthApiUrl || '');
+    setWorkerUrlDraft(adminAuthApiUrl || 'https://elmghrabi-admin-auth.etaar03.workers.dev');
   };
   const [scanningWorkMetrics, setScanningWorkMetrics] = useState(false);
   const [resettingTenant, setResettingTenant] = useState(null);

@@ -1,4 +1,5 @@
 name = "elmghrabi-admin-auth"
+account_id = "8051ce5236f0dd98ba220ee7b33f76b1"
 main = "src/index.js"
 compatibility_date = "2024-11-01"
 
