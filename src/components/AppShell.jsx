@@ -54,6 +54,7 @@ import {
   Building2,
   Sun,
   RotateCcw,
+  Lock,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -102,6 +103,7 @@ export function AppShell({
     activeBusinessId,
     resetCurrentPageData,
     resetTenantData,
+    verifyResetPassword,
     toast,
   } = useApp();
 
@@ -128,6 +130,8 @@ export function AppShell({
   const [showProfitModal, setShowProfitModal] = useState(false);
   const [showAdminPageResetModal, setShowAdminPageResetModal] = useState(false);
   const [adminResetBusy, setAdminResetBusy] = useState(false);
+  const [adminResetPwd, setAdminResetPwd] = useState('');
+  const [adminResetErr, setAdminResetErr] = useState('');
 
   // Close all open sidebar menus, accordions, search, popovers, and modals whenever returning to Home ('index')
   useEffect(() => {
@@ -1781,7 +1785,11 @@ export function AppShell({
             <div className="mb-3 flex justify-end no-print">
               <button
                 type="button"
-                onClick={() => setShowAdminPageResetModal(true)}
+                onClick={() => {
+                  setAdminResetPwd('');
+                  setAdminResetErr('');
+                  setShowAdminPageResetModal(true);
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black cursor-pointer shadow-2xs"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -1837,7 +1845,11 @@ export function AppShell({
                   {isSuperAdmin && (
                     <button
                       type="button"
-                      onClick={() => setShowAdminPageResetModal(true)}
+                      onClick={() => {
+                      setAdminResetPwd('');
+                      setAdminResetErr('');
+                      setShowAdminPageResetModal(true);
+                    }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-black cursor-pointer shrink-0"
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -1954,24 +1966,44 @@ export function AppShell({
                 )}
               </div>
 
+              <div className="rounded-2xl bg-rose-50/70 border border-rose-200 p-3 space-y-1.5">
+                <label className="block font-black text-rose-800 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5" />
+                  {t('أدخل كلمة مرور المدير للتأكيد والحماية:', 'Enter Manager Password to Confirm:')}
+                </label>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={adminResetPwd}
+                  onChange={(e) => {
+                    setAdminResetPwd(e.target.value);
+                    if (adminResetErr) setAdminResetErr('');
+                  }}
+                  placeholder={t('كلمة مرور المدير...', 'Manager password...')}
+                  className="w-full px-3 py-2 rounded-xl border border-rose-300 bg-white font-bold outline-none focus:border-rose-500"
+                />
+                {adminResetErr && (
+                  <div className="text-[11px] font-black text-rose-700 bg-white border border-rose-200 rounded-lg px-2.5 py-1.5">
+                    {adminResetErr}
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-2 pt-1">
                 <button
                   type="button"
                   disabled={adminResetBusy}
                   onClick={async () => {
-                    if (
-                      !window.confirm(
-                        t(
-                          `هل أنت متأكد من تصفير "${pageScope.labelAr}" في حساب "${targetLabel}"؟`,
-                          `Confirm resetting "${pageScope.labelEn}" for "${targetLabel}"?`
-                        )
-                      )
-                    ) {
-                      return;
-                    }
+                    setAdminResetErr('');
                     setAdminResetBusy(true);
                     try {
+                      const check = await verifyResetPassword(adminResetPwd);
+                      if (!check.ok) {
+                        setAdminResetErr(check.error);
+                        return;
+                      }
                       await resetCurrentPageData(activeTab);
+                      setAdminResetPwd('');
                       setShowAdminPageResetModal(false);
                     } finally {
                       setAdminResetBusy(false);
@@ -1981,7 +2013,7 @@ export function AppShell({
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   {adminResetBusy
-                    ? t('جاري التصفير...', 'Resetting...')
+                    ? t('جاري التحقق والتصفير...', 'Verifying & Resetting...')
                     : t(`تصفير "${pageScope.labelAr}" الآن`, `Reset "${pageScope.labelEn}"`)}
                 </button>
 
@@ -1990,22 +2022,19 @@ export function AppShell({
                     type="button"
                     disabled={adminResetBusy}
                     onClick={async () => {
-                      if (
-                        !window.confirm(
-                          t(
-                            `تحذير نهائي: هل تريد تصفير جميع البيانات التشغيلية لحساب "${targetLabel}" بالكامل؟`,
-                            `Permanently reset ALL operational data for "${targetLabel}"?`
-                          )
-                        )
-                      ) {
-                        return;
-                      }
+                      setAdminResetErr('');
                       setAdminResetBusy(true);
                       try {
+                        const check = await verifyResetPassword(adminResetPwd);
+                        if (!check.ok) {
+                          setAdminResetErr(check.error);
+                          return;
+                        }
                         await resetTenantData(activeBusinessId, {
                           includeStaffAndRoles: false,
                           includeBranches: false,
                         });
+                        setAdminResetPwd('');
                         setShowAdminPageResetModal(false);
                       } finally {
                         setAdminResetBusy(false);

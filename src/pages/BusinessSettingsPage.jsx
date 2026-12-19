@@ -118,6 +118,7 @@ export function BusinessSettingsPage() {
     updateSettings,
     resetBranchData,
     resetShiftData,
+    verifyResetPassword,
     exportAccountBackup,
     importAccountBackup,
     saveCloudBackupSnapshot,
@@ -1049,9 +1050,15 @@ export function BusinessSettingsPage() {
                 type="button"
                 disabled={resetBusy}
                 onClick={async () => {
-                  if (!window.confirm(t(`تحذير نهائي: هل تريد تصفير بيانات الفرع "${selBranchReset}" وحذف عملياته التجريبية؟`, `Confirm resetting branch "${selBranchReset}"?`))) return;
+                  const typed = window.prompt(t(`أدخل كلمة مرور الحساب لتأكيد تصفير الفرع "${selBranchReset}":`, `Enter password to reset branch "${selBranchReset}":`));
+                  if (typed === null) return;
                   setResetBusy(true);
                   try {
+                    const check = await verifyResetPassword(typed);
+                    if (!check.ok) {
+                      showToast(check.error, 'error');
+                      return;
+                    }
                     await resetBranchData(selBranchReset, branchResetOpts);
                   } finally {
                     setResetBusy(false);
@@ -1092,9 +1099,15 @@ export function BusinessSettingsPage() {
                 type="button"
                 disabled={!selShiftResetId || resetBusy}
                 onClick={async () => {
-                  if (!window.confirm(t('هل أنت متأكد من تصفير هذا الشيفت وحذف عملياته التجريبية نهائياً؟', 'Permanently reset this shift?'))) return;
+                  const typed = window.prompt(t('أدخل كلمة مرور الحساب لتأكيد تصفير الشيفت:', 'Enter password to confirm shift reset:'));
+                  if (typed === null) return;
                   setResetBusy(true);
                   try {
+                    const check = await verifyResetPassword(typed);
+                    if (!check.ok) {
+                      showToast(check.error, 'error');
+                      return;
+                    }
                     await resetShiftData(selShiftResetId, shiftResetOpts);
                     setSelShiftResetId('');
                   } finally {

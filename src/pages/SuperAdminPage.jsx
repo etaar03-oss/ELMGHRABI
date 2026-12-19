@@ -39,6 +39,7 @@ import {
   KeyRound,
   Gauge,
   MapPin,
+  Lock,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -79,6 +80,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
     adminResetTenantPassword,
     fetchTenantWorkMetrics,
     resetTenantData,
+    verifyResetPassword,
     showToast,
     t,
   } = useApp();
@@ -192,6 +194,8 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
   const [resettingTenant, setResettingTenant] = useState(null);
   const [tenantResetOpts, setTenantResetOpts] = useState({ includeStaffAndRoles: false, includeBranches: false });
   const [tenantResetBusy, setTenantResetBusy] = useState(false);
+  const [tenantResetPwd, setTenantResetPwd] = useState('');
+  const [tenantResetErr, setTenantResetErr] = useState('');
 
   const calcTenantWorkScore = useCallback(
     (ten) => {
@@ -1068,6 +1072,8 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                           <button
                             onClick={() => {
                               setTenantResetOpts({ includeStaffAndRoles: false, includeBranches: false });
+                              setTenantResetPwd('');
+                              setTenantResetErr('');
                               setResettingTenant(ten);
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 font-extrabold cursor-pointer border border-rose-200"
@@ -3247,6 +3253,29 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
               {t('يتم حفظ نقطة استعادة سحابية تلقائية قبل تنفيذ التصفير.', 'Automatic cloud backup point is saved before resetting.')}
             </div>
 
+            <div className="rounded-2xl bg-rose-50/70 border border-rose-200 p-3 space-y-1.5">
+              <label className="block font-black text-rose-800 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                {t('أدخل كلمة مرور المدير للتأكيد والحماية:', 'Enter Manager Password to Confirm:')}
+              </label>
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={tenantResetPwd}
+                onChange={(e) => {
+                  setTenantResetPwd(e.target.value);
+                  if (tenantResetErr) setTenantResetErr('');
+                }}
+                placeholder={t('كلمة مرور المدير...', 'Manager password...')}
+                className="w-full px-3 py-2 rounded-xl border border-rose-300 bg-white font-bold outline-none focus:border-rose-500"
+              />
+              {tenantResetErr && (
+                <div className="text-[11px] font-black text-rose-700 bg-white border border-rose-200 rounded-lg px-2.5 py-1.5">
+                  {tenantResetErr}
+                </div>
+              )}
+            </div>
+
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -3259,19 +3288,16 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                 type="button"
                 disabled={tenantResetBusy}
                 onClick={async () => {
-                  if (
-                    !window.confirm(
-                      t(
-                        `تحذير نهائي: هل أنت متأكد من تصفير بيانات "${resettingTenant.businessName}" الآن؟`,
-                        `Confirm resetting data for "${resettingTenant.businessName}"?`
-                      )
-                    )
-                  ) {
-                    return;
-                  }
+                  setTenantResetErr('');
                   setTenantResetBusy(true);
                   try {
+                    const check = await verifyResetPassword(tenantResetPwd);
+                    if (!check.ok) {
+                      setTenantResetErr(check.error);
+                      return;
+                    }
                     await resetTenantData(resettingTenant.id, tenantResetOpts);
+                    setTenantResetPwd('');
                     setResettingTenant(null);
                   } finally {
                     setTenantResetBusy(false);
@@ -3279,7 +3305,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                 }}
                 className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer disabled:opacity-60"
               >
-                {tenantResetBusy ? t('جاري التصفير...', 'Resetting...') : t('تأكيد تصفير بيانات المشترك', 'Confirm Subscriber Reset')}
+                {tenantResetBusy ? t('جاري التحقق والتصفير...', 'Verifying & Resetting...') : t('تأكيد تصفير بيانات المشترك', 'Confirm Subscriber Reset')}
               </button>
             </div>
           </div>

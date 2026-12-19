@@ -47,6 +47,7 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
     canResetTools,
     hasPermission,
     resetBranchData,
+    verifyResetPassword,
     invoices,
     purchases,
     expenses,
@@ -152,6 +153,8 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
     stockAction: 'restore',
   });
   const [branchResetting, setBranchResetting] = useState(false);
+  const [branchResetPwd, setBranchResetPwd] = useState('');
+  const [branchResetErr, setBranchResetErr] = useState('');
 
   const EMPTY_BRANCH = {
     name: '',
@@ -1119,16 +1122,33 @@ export function BranchesAndPrintersPage({ mode, onSelectTab }) {
                   <option value="keep">{t('ترك الكميات الحالية كما هي', 'Keep stock unchanged')}</option>
                 </select>
               </div>
+              <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 space-y-1">
+                <label className="block font-bold text-rose-800">{t('أدخل كلمة مرور المدير للتأكيد:', 'Enter Manager Password:')}</label>
+                <input
+                  type="password"
+                  value={branchResetPwd}
+                  onChange={(e) => { setBranchResetPwd(e.target.value); setBranchResetErr(''); }}
+                  placeholder={t('كلمة المرور...', 'Password...')}
+                  className="w-full px-3 py-1.5 rounded-lg border border-rose-300 bg-white font-bold"
+                />
+                {branchResetErr && <div className="text-[11px] font-black text-rose-700">{branchResetErr}</div>}
+              </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setResetBranchTarget(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
                 <button
                   type="button"
                   disabled={branchResetting}
                   onClick={async () => {
-                    if (!window.confirm(t(`هل أنت متأكد تماماً من تصفير بيانات الفرع "${resetBranchTarget.name}"؟ لا يمكن التراجع بعد الحذف!`, `Confirm resetting branch "${resetBranchTarget.name}"?`))) return;
+                    setBranchResetErr('');
                     setBranchResetting(true);
                     try {
+                      const check = await verifyResetPassword(branchResetPwd);
+                      if (!check.ok) {
+                        setBranchResetErr(check.error);
+                        return;
+                      }
                       await resetBranchData(resetBranchTarget.name, branchResetOpts);
+                      setBranchResetPwd('');
                       setResetBranchTarget(null);
                     } finally {
                       setBranchResetting(false);

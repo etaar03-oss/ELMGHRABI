@@ -24,6 +24,7 @@ export function ShiftManagementPage() {
     saveAddonRecord,
     resetShiftData,
     resetBranchData,
+    verifyResetPassword,
     invoices,
     expenses,
     staffMembers,
@@ -99,6 +100,8 @@ export function ShiftManagementPage() {
     stockAction: 'restore',
   });
   const [resetting, setResetting] = useState(false);
+  const [resetPwd, setResetPwd] = useState('');
+  const [resetPwdErr, setResetPwdErr] = useState('');
 
   const resetBranchChoices = useMemo(() => {
     const list = [settings?.branchName || 'الفرع الرئيسي (BL0001)'];
@@ -773,8 +776,15 @@ export function ShiftManagementPage() {
                   type="button"
                   disabled={resetting}
                   onClick={async () => {
+                    const typed = window.prompt(t('أدخل كلمة مرور المدير للتأكيد:', 'Enter Manager password to confirm reset:'));
+                    if (typed === null) return;
                     setResetting(true);
                     try {
+                      const check = await verifyResetPassword(typed);
+                      if (!check.ok) {
+                        showToast(check.error, 'error');
+                        return;
+                      }
                       await resetShiftData(resetShiftTarget.id, resetShiftOpts);
                       setResetShiftTarget(null);
                     } finally {
@@ -841,16 +851,33 @@ export function ShiftManagementPage() {
                   <input type="checkbox" checked={resetShiftOpts.deleteShiftRecord} onChange={(e) => setResetShiftOpts((p) => ({ ...p, deleteShiftRecord: e.target.checked }))} className="accent-rose-600" />
                   {t('حذف سجل الشيفت نفسه مع عملياته', 'Delete the shift record along with its transactions')}
                 </label>
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 space-y-1">
+                  <label className="block font-bold text-rose-800">{t('كلمة المرور للتأكيد:', 'Password to Confirm:')}</label>
+                  <input
+                    type="password"
+                    value={resetPwd}
+                    onChange={(e) => { setResetPwd(e.target.value); setResetPwdErr(''); }}
+                    placeholder={t('أدخل كلمة مرور المدير...', 'Enter password...')}
+                    className="w-full px-3 py-1.5 rounded-lg border border-rose-300 bg-white font-bold"
+                  />
+                  {resetPwdErr && <div className="text-[11px] font-black text-rose-700">{resetPwdErr}</div>}
+                </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <button type="button" onClick={() => setShowManagerResetModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
                   <button
                     type="button"
                     disabled={!selShiftId || resetting}
                     onClick={async () => {
-                      if (!window.confirm(t('هل أنت متأكد من تصفير وحذف بيانات هذا الشيفت نهائياً؟', 'Permanently reset this shift?'))) return;
+                      setResetPwdErr('');
                       setResetting(true);
                       try {
+                        const check = await verifyResetPassword(resetPwd);
+                        if (!check.ok) {
+                          setResetPwdErr(check.error);
+                          return;
+                        }
                         await resetShiftData(selShiftId, resetShiftOpts);
+                        setResetPwd('');
                         setShowManagerResetModal(false);
                       } finally {
                         setResetting(false);
@@ -893,16 +920,33 @@ export function ShiftManagementPage() {
                     <option value="keep">{t('الإبقاء على الكميات الحالية كما هي', 'Keep current stock unchanged')}</option>
                   </select>
                 </div>
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 space-y-1">
+                  <label className="block font-bold text-rose-800">{t('كلمة المرور للتأكيد:', 'Password to Confirm:')}</label>
+                  <input
+                    type="password"
+                    value={resetPwd}
+                    onChange={(e) => { setResetPwd(e.target.value); setResetPwdErr(''); }}
+                    placeholder={t('أدخل كلمة مرور المدير...', 'Enter password...')}
+                    className="w-full px-3 py-1.5 rounded-lg border border-rose-300 bg-white font-bold"
+                  />
+                  {resetPwdErr && <div className="text-[11px] font-black text-rose-700">{resetPwdErr}</div>}
+                </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <button type="button" onClick={() => setShowManagerResetModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
                   <button
                     type="button"
                     disabled={!selBranchName || resetting}
                     onClick={async () => {
-                      if (!window.confirm(t(`تحذير: سيتم حذف العمليات التجريبية المحددة للفرع "${selBranchName}" نهائياً! هل تريد المتابعة؟`, `Permanently reset branch "${selBranchName}"?`))) return;
+                      setResetPwdErr('');
                       setResetting(true);
                       try {
+                        const check = await verifyResetPassword(resetPwd);
+                        if (!check.ok) {
+                          setResetPwdErr(check.error);
+                          return;
+                        }
                         await resetBranchData(selBranchName, branchResetOpts);
+                        setResetPwd('');
                         setShowManagerResetModal(false);
                       } finally {
                         setResetting(false);

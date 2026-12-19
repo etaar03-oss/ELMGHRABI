@@ -5,6 +5,8 @@ import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   signOut,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
 } from 'firebase/auth';
 import {
   collection,
@@ -3530,6 +3532,54 @@ const normalizeLoadedPlans = (rawPlans) => {
     return { ok: true, deletedDocs };
   };
 
+  const verifyResetPassword = async (passwordInput) => {
+    const pwd = String(passwordInput || '');
+    if (!pwd.trim()) {
+      return {
+        ok: false,
+        error: lang === 'ar' ? 'يرجى إدخال كلمة مرور المدير للتأكيد' : 'Please enter Manager password to confirm',
+      };
+    }
+    if (authMode === 'firebase' && auth?.currentUser?.email) {
+      try {
+        const cred = EmailAuthProvider.credential(auth.currentUser.email, pwd);
+        await reauthenticateWithCredential(auth.currentUser, cred);
+        return { ok: true };
+      } catch (err) {
+        const code = String(err?.code || '');
+        if (code.includes('too-many-requests')) {
+          return {
+            ok: false,
+            error:
+              lang === 'ar'
+                ? 'تم إيقاف التحقق مؤقتاً لكثرة المحاولات الخاطئة، انتظر قليلاً ثم حاول مجدداً'
+                : 'Too many failed attempts. Please wait and try again.',
+          };
+        }
+        return {
+          ok: false,
+          error: lang === 'ar' ? 'كلمة مرور المدير غير صحيحة — تم إلغاء التصفير حفاظاً على البيانات' : 'Incorrect Manager password',
+        };
+      }
+    }
+    const emailLow = String(user?.email || '').trim().toLowerCase();
+    if (emailLow === 'admin@elmghrabi.com' && pwd === '123450') {
+      return { ok: true };
+    }
+    if (user?.password && pwd === String(user.password)) {
+      return { ok: true };
+    }
+    const localAccs = loadLocal('demo_accounts', []);
+    const matched = Array.isArray(localAccs)
+      ? localAccs.find((a) => String(a?.email || '').toLowerCase() === emailLow && a?.password === pwd)
+      : null;
+    if (matched) return { ok: true };
+    return {
+      ok: false,
+      error: lang === 'ar' ? 'كلمة مرور المدير غير صحيحة — تم إلغاء التصفير حفاظاً على البيانات' : 'Incorrect Manager password',
+    };
+  };
+
   const resetCurrentPageData = async (tabId) => {
     if (!isSuperAdmin) {
       denyNoPerm('تصفير بيانات الصفحة');
@@ -4972,6 +5022,7 @@ const normalizeLoadedPlans = (rawPlans) => {
         resetBranchData,
         resetTenantData,
         resetCurrentPageData,
+        verifyResetPassword,
         toggleModule,
         startModuleTrial,
         checkoutMarketplaceCart,
