@@ -12,6 +12,9 @@
         var loc = window.location;
         var base = loc.pathname.indexOf('/ELMGHRABI') === 0 ? '/ELMGHRABI' : '';
         var rel = loc.pathname.slice(base.length).replace(/^\/+/, '');
+        var rawSearch = loc.search ? loc.search.slice(1) : '';
+        var sep = rawSearch ? '&' : '';
+        var bust = '&_v=' + Date.now().toString(36);
         var target =
           loc.protocol +
           '//' +
@@ -19,11 +22,17 @@
           base +
           '/?__spa=' +
           encodeURIComponent(rel) +
-          (loc.search ? '&' + loc.search.slice(1) : '') +
+          (rawSearch ? sep + rawSearch : '') +
+          bust +
           (loc.hash || '');
         loc.replace(target);
       })();
     </script>
   </head>
-  <body></body>
+  <body style="margin:0;font-family:Tajawal,Tahoma,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;">
+    <div style="text-align:center;padding:24px;">
+      <div style="font-weight:900;font-size:16px;margin-bottom:6px;">المغــــــربي كلاود — ELMGHRABI Cloud</div>
+      <div style="font-size:13px;color:#475569;">جاري توجيهك للصفحة المطلوبة...</div>
+    </div>
+  </body>
 </html>

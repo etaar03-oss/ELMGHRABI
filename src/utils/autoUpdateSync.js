@@ -13,16 +13,59 @@ function getRunningBundleName() {
   return '';
 }
 
+function getAppBasePath() {
+  return window.location.pathname.startsWith('/ELMGHRABI') ? '/ELMGHRABI/' : '/';
+}
+
+function buildCacheBustedCurrentUrl(base, bundleHint = '') {
+  const rawPath = window.location.pathname || '/';
+  const relPath = rawPath.startsWith(base)
+    ? rawPath.slice(base.length).replace(/^\/+|\/+$/g, '')
+    : '';
+  const searchParams = new URLSearchParams(window.location.search || '');
+  searchParams.delete('__spa');
+  searchParams.delete('_v');
+  const bust = String(bundleHint || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '');
+  const params = new URLSearchParams();
+  if (relPath) params.set('__spa', relPath);
+  for (const [k, v] of searchParams.entries()) {
+    params.set(k, v);
+  }
+  params.set('_v', bust);
+  return `${base}?${params.toString()}${window.location.hash || ''}`;
+}
+
 function isUserActivelyEditing() {
   try {
     const el = document.activeElement;
     if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return true;
-    // Also defer reload briefly if a dialog/modal is currently open
+    // Also defer automatic reload while a dialog/modal is currently open
     if (document.querySelector('.fixed.inset-0.z-50')) return true;
   } catch {
     // ignore
   }
   return false;
+}
+
+export async function clearAppCachesAndNavigate(bundleHint = '') {
+  const base = getAppBasePath();
+  if ('caches' in window) {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    } catch {
+      // ignore
+    }
+  }
+  if ('serviceWorker' in navigator) {
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.update().catch(() => {})));
+    } catch {
+      // ignore
+    }
+  }
+  window.location.replace(buildCacheBustedCurrentUrl(base, bundleHint));
 }
 
 export function initAutoUpdateSync() {
@@ -35,21 +78,18 @@ export function initAutoUpdateSync() {
   let pendingUpdateHash = '';
   let reloadScheduled = false;
 
-  const applyUpdateNow = () => {
+  const applyUpdateNow = async () => {
     if (reloadScheduled) return;
     try {
       const lastTs = Number(sessionStorage.getItem('elmghrabi_last_auto_reload_ts') || 0);
-      if (lastTs && Date.now() - lastTs < 45000) return;
+      if (lastTs && Date.now() - lastTs < 35000) return;
       sessionStorage.setItem('elmghrabi_last_auto_reload_ts', String(Date.now()));
       sessionStorage.setItem('elmghrabi_just_updated', pendingUpdateHash || '1');
     } catch {
       // ignore
     }
     reloadScheduled = true;
-    if ('caches' in window) {
-      caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
-    }
-    window.location.reload();
+    await clearAppCachesAndNavigate(pendingUpdateHash || String(Date.now()));
   };
 
   const showFloatingUpdateNotice = () => {
@@ -62,13 +102,28 @@ export function initAutoUpdateSync() {
     pill.innerHTML =
       '<span>🚀 يتوفر تحديث جديد للتطبيق — جاري المزامنة تلقائياً...</span>' +
       '<button type="button" style="background:#fff;color:#0f172a;border:none;border-radius:9999px;padding:4px 10px;font-weight:900;font-size:11px;cursor:pointer;">تحديث الآن</button>';
-    pill.querySelector('button')?.addEventListener('click', applyUpdateNow);
+    pill.querySelector('button')?.addEventListener('click', () => applyUpdateNow());
     document.body.appendChild(pill);
+  };
+
+  const verifyBundleAssetReady = async (base, bundlePath) => {
+    try {
+      const assetRes = await fetch(`${base}${bundlePath}?_chk=${Date.now()}`, {
+        method: 'HEAD',
+        cache: 'no-store',
+      });
+      if (!assetRes.ok) return false;
+      const ctype = String(assetRes.headers.get('content-type') || '').toLowerCase();
+      if (ctype.includes('text/html')) return false;
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const checkForNewBuild = async () => {
     try {
-      const base = window.location.pathname.startsWith('/ELMGHRABI') ? '/ELMGHRABI/' : '/';
+      const base = getAppBasePath();
       const res = await fetch(`${base}index.html?vcheck=${Date.now()}`, {
         cache: 'no-store',
         headers: { 'Cache-Control': 'no-cache' },
@@ -78,10 +133,13 @@ export function initAutoUpdateSync() {
       const match = html.match(BUNDLE_SCRIPT_RE);
       const liveBundle = match ? match[0] : '';
       if (liveBundle && liveBundle !== runningBundle) {
+        // Wait until GitHub Pages CDN actually propagates the new JS asset before reloading
+        const ready = await verifyBundleAssetReady(base, liveBundle);
+        if (!ready) return;
         pendingUpdateHash = liveBundle;
         showFloatingUpdateNotice();
         if (!isUserActivelyEditing()) {
-          setTimeout(applyUpdateNow, 1800);
+          setTimeout(() => applyUpdateNow(), 1500);
         }
       }
     } catch {
@@ -89,7 +147,13 @@ export function initAutoUpdateSync() {
     }
   };
 
-  // Poll every 25s + immediately on tab focus / visibility / Firestore broadcast event
+  // Recover gracefully if Vite chunk/module preload fails mid-session
+  window.addEventListener('vite:preloadError', (e) => {
+    e?.preventDefault?.();
+    applyUpdateNow();
+  });
+
+  // Poll every 25s + on focus / visibility / explicit update trigger
   setInterval(checkForNewBuild, 25000);
   setInterval(() => {
     if (pendingUpdateHash && !isUserActivelyEditing()) {
