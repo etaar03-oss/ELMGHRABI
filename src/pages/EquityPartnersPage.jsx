@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { getBranchScope } from '../utils/branchAccess';
 
 const ACCOUNTS_LIST = [
   'الصندوق الرئيسي',
@@ -45,8 +46,11 @@ export function EquityPartnersPage() {
     purchases,
     expenses,
     settings,
+    plans,
     user,
+    isSuperAdmin,
     isCompanyAdmin,
+    hasPermission,
     formatMoney,
     showToast,
     t,
@@ -121,6 +125,23 @@ export function EquityPartnersPage() {
     return [settings?.branchName || 'الفرع الرئيسي (BL0001)'];
   }, [settings]);
 
+  const {
+    showBranchFilter,
+    canViewAllBranches,
+    scopedBranchesList,
+    effectiveBranchFilter,
+    matchesBranch,
+  } = getBranchScope({
+    user,
+    settings,
+    plans,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
+    allBranches: branches,
+    requestedBranch: branchFilter,
+  });
+
   const inRange = (d) => {
     const dt = String(d || '').slice(0, 10);
     if (!dt) return true;
@@ -146,13 +167,13 @@ export function EquityPartnersPage() {
           i.status !== 'returned' &&
           i.status !== 'quotation' &&
           inRange(i.date) &&
-          (branchFilter === 'all' || (i.branchName || '') === branchFilter)
+          matchesBranch(i.branch || i.branchName)
       )
       .reduce((s, i) => s + Number(i.total || 0), 0);
-    const pur = purchases.filter((p) => inRange(p.date)).reduce((s, p) => s + Number(p.total || 0), 0);
-    const exp = expenses.filter((e) => inRange(e.date)).reduce((s, e) => s + Number(e.amount || 0), 0);
+    const pur = purchases.filter((p) => inRange(p.date) && matchesBranch(p.branch)).reduce((s, p) => s + Number(p.total || 0), 0);
+    const exp = expenses.filter((e) => inRange(e.date) && matchesBranch(e.branch)).reduce((s, e) => s + Number(e.amount || 0), 0);
     return Math.round((sales - pur - exp) * 100) / 100;
-  }, [invoices, purchases, expenses, dateFrom, dateTo, branchFilter]);
+  }, [invoices, purchases, expenses, dateFrom, dateTo, effectiveBranchFilter, canViewAllBranches]);
 
   // --- Enriched Partner Analytical Metrics (Exact Cash Cloud Formulas) ---
   const partnerRows = useMemo(() => {
@@ -658,10 +679,16 @@ export function EquityPartnersPage() {
           <div className="flex flex-wrap gap-2 items-center">
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
             <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono" />
-            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold">
-              <option value="all">كل الفروع</option>
-              {branches.map((b, i) => <option key={i} value={b}>{b}</option>)}
-            </select>
+            {showBranchFilter ? (
+              <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold">
+                {canViewAllBranches && <option value="all">كل الفروع</option>}
+                {scopedBranchesList.map((b, i) => <option key={i} value={b}>{b}</option>)}
+              </select>
+            ) : (
+              <span className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-700">
+                الفرع: {effectiveBranchFilter}
+              </span>
+            )}
           </div>
           <div className="rounded-xl bg-blue-50 border border-blue-200 px-4 py-2.5 font-extrabold text-blue-900">
             صافي نتيجة الفترة: {formatMoney(periodNetProfit)} ({dateFrom} — {dateTo}) · عرض تحليلي فقط — غير مرحّل
@@ -886,10 +913,16 @@ export function EquityPartnersPage() {
             </div>
             <div>
               <label className="block font-bold text-slate-500 mb-1">عنوان المشروع / الفرع</label>
-              <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 font-bold">
-                <option value="all">كل الفروع</option>
-                {branches.map((b, i) => <option key={i} value={b}>{b}</option>)}
-              </select>
+              {showBranchFilter ? (
+                <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 font-bold">
+                  {canViewAllBranches && <option value="all">كل الفروع</option>}
+                  {scopedBranchesList.map((b, i) => <option key={i} value={b}>{b}</option>)}
+                </select>
+              ) : (
+                <div className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-700">
+                  {effectiveBranchFilter}
+                </div>
+              )}
             </div>
           </div>
 

@@ -16,6 +16,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { hasMultiBranchEntitlement } from '../utils/branchAccess';
 
 export function SalesPage({ onSelectTab }) {
   const {
@@ -23,6 +24,7 @@ export function SalesPage({ onSelectTab }) {
     contacts,
     addonData,
     settings,
+    plans,
     user,
     isSuperAdmin,
     isCompanyAdmin,
@@ -49,6 +51,9 @@ export function SalesPage({ onSelectTab }) {
   const [editingInv, setEditingInv] = useState(null);
 
   const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
+  const showBranchFilter = Boolean(
+    hasMultiBranchEntitlement({ settings, plans, isSuperAdmin }) && managerBranches.length > 1
+  );
   const canCrossShiftLookup =
     isManagerView || hasPermission('sell.search_any_shift_return') || hasPermission('sell.returns_all');
   const [crossShiftSearchOnly, setCrossShiftSearchOnly] = useState(false);
@@ -421,16 +426,18 @@ export function SalesPage({ onSelectTab }) {
           </select>
           {isManagerView && (
             <>
-              <select
-                value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none"
-              >
-                <option value="all">{t('الفرع: الكل', 'Branch: All')}</option>
-                {managerBranches.map((b) => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
+              {showBranchFilter && (
+                <select
+                  value={branchFilter}
+                  onChange={(e) => setBranchFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none"
+                >
+                  <option value="all">{t('الفرع: الكل', 'Branch: All')}</option>
+                  {managerBranches.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              )}
               <select
                 value={shiftFilter}
                 onChange={(e) => setShiftFilter(e.target.value)}

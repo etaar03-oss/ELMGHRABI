@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import { getBranchScope } from '../utils/branchAccess';
 
 export function ReportsPage() {
-  const { invoices, purchases, expenses, products, addonData, settings, user, isSuperAdmin, isCompanyAdmin, hasPermission, formatMoney, t } = useApp();
+  const { invoices, purchases, expenses, products, addonData, settings, plans, user, isSuperAdmin, isCompanyAdmin, hasPermission, formatMoney, t } = useApp();
 
   const [branchFilter, setBranchFilter] = useState('all');
   const allBranches = useMemo(() => {
@@ -15,6 +15,7 @@ export function ReportsPage() {
   }, [settings?.branchName, addonData?.branches, invoices]);
 
   const {
+    showBranchFilter,
     canViewAllBranches,
     scopedBranchesList,
     effectiveBranchFilter,
@@ -22,6 +23,7 @@ export function ReportsPage() {
   } = getBranchScope({
     user,
     settings,
+    plans,
     isSuperAdmin,
     isCompanyAdmin,
     hasPermission,
@@ -116,15 +118,20 @@ export function ReportsPage() {
           {t('تقارير الأرباح والخسائر والضرائب وتقييم المخزون الفورية.', 'Live Profit & Loss, VAT, and Inventory Valuation reports.')}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={effectiveBranchFilter}
-            onChange={(e) => setBranchFilter(e.target.value)}
-            disabled={!canViewAllBranches && scopedBranchesList.length <= 1}
-            className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold"
-          >
-            {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
-            {scopedBranchesList.map((b) => <option key={b} value={b}>{b}</option>)}
-          </select>
+          {showBranchFilter ? (
+            <select
+              value={effectiveBranchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold"
+            >
+              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+              {scopedBranchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          ) : (
+            <span className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">
+              {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+            </span>
+          )}
           <button
             onClick={exportCsv}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-slate-700 hover:bg-slate-50 cursor-pointer"

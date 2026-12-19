@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar, downloadExcelCsv } from '../components/ExcelToolbar';
+import { hasMultiBranchEntitlement } from '../utils/branchAccess';
 
 export function HrPayrollPage() {
   const {
@@ -29,7 +30,9 @@ export function HrPayrollPage() {
     removeAddonRecord,
     staffMembers,
     settings,
+    plans,
     user,
+    isSuperAdmin,
     hasPermission,
     saveExpense,
     formatMoney,
@@ -104,7 +107,13 @@ export function HrPayrollPage() {
   const [payslipPreview, setPayslipPreview] = useState(null);
   const [branchFilter, setBranchFilter] = useState('all');
 
+  const hasMultiBranchInPlan = hasMultiBranchEntitlement({ settings, plans, isSuperAdmin });
+
   const branchesList = useMemo(() => {
+    const mainNm = String(settings?.branchName || 'الفرع الرئيسي').trim();
+    if (!hasMultiBranchInPlan) {
+      return [user?.branch || mainNm || 'الفرع الرئيسي'];
+    }
     const list = [];
     const seen = new Set();
     const saved = Array.isArray(addonData?.branches) ? addonData.branches : [];
@@ -117,14 +126,13 @@ export function HrPayrollPage() {
         }
       });
     }
-    if (list.length === 0) {
-      const mainNm = String(settings?.branchName || 'الفرع الرئيسي').trim();
-      if (mainNm) list.push(mainNm);
+    if (list.length === 0 && mainNm) {
+      list.push(mainNm);
     }
     return list;
-  }, [addonData?.branches, settings?.branchName]);
+  }, [hasMultiBranchInPlan, addonData?.branches, settings?.branchName, user?.branch]);
 
-  const hasMultipleBranches = branchesList.length > 1;
+  const hasMultipleBranches = Boolean(hasMultiBranchInPlan && branchesList.length > 1);
 
   // --- Employee CRUD ---
   const openNewEmpModal = () => {

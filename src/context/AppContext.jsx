@@ -657,6 +657,9 @@ const normalizeLoadedPlans = (rawPlans) => {
         )
       );
     } else {
+      setAllTenants([]);
+      setPlatformEvents([]);
+      setSubscriberSessions([]);
       unsubs.push(
         onSnapshot(
           query(collection(db, 'subscriptionRequests'), where('tenantId', '==', uid)),

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { getBranchScope } from '../utils/branchAccess';
 
 const SUB_TABS = [
   { id: 'recipes', labelAr: 'منتج مصنع', labelEn: 'Recipes (BOM)', icon: Layers },
@@ -35,6 +36,8 @@ export function ManufacturingPage() {
     saveProduct,
     invoices,
     settings,
+    plans,
+    user,
     addonData,
     saveAddonRecord,
     removeAddonRecord,
@@ -465,10 +468,27 @@ export function ManufacturingPage() {
     showToast(t(`تم اعتماد الإنتاج النهائي (${ord.refNo}) وتحديث المخزون`, `Production ${ord.refNo} finalized`));
   };
 
+  const {
+    showBranchFilter,
+    canViewAllBranches,
+    scopedBranchesList,
+    effectiveBranchFilter: effectiveProdBranchFilter,
+    matchesBranch: matchProdBranch,
+  } = getBranchScope({
+    user,
+    settings,
+    plans,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
+    allBranches: branchesList,
+    requestedBranch: prodBranchFilter,
+  });
+
   const filteredProductions = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
     return productions.filter((o) => {
-      if (prodBranchFilter !== 'all' && o.branch !== prodBranchFilter) return false;
+      if (!matchProdBranch(o.branch)) return false;
       if (prodStatusFilter !== 'all' && o.status !== prodStatusFilter) return false;
       if (prodDateFrom && (o.date || '') < prodDateFrom) return false;
       if (prodDateTo && (o.date || '') > prodDateTo) return false;
@@ -479,7 +499,7 @@ export function ManufacturingPage() {
         String(o.batchNo || '').toLowerCase().includes(q)
       );
     });
-  }, [productions, prodBranchFilter, prodStatusFilter, prodDateFrom, prodDateTo, prodSearch]);
+  }, [productions, effectiveProdBranchFilter, canViewAllBranches, prodStatusFilter, prodDateFrom, prodDateTo, prodSearch]);
 
   // =========================================================================
   // TAB 3: MANUFACTURING REPORT (/manufacturing/report)
@@ -809,12 +829,18 @@ export function ManufacturingPage() {
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs grid sm:grid-cols-5 gap-3 items-end no-print">
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('الفرع / المصنع:', 'Branch:')}</label>
-              <select value={prodBranchFilter} onChange={(e) => setProdBranchFilter(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-                <option value="all">{t('كل الفروع', 'All')}</option>
-                {branchesList.map((b) => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
+              {showBranchFilter ? (
+                <select value={effectiveProdBranchFilter} onChange={(e) => setProdBranchFilter(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+                  {canViewAllBranches && <option value="all">{t('كل الفروع', 'All')}</option>}
+                  {scopedBranchesList.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              ) : (
+                <div className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700">
+                  {effectiveProdBranchFilter}
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('الحالة:', 'Status:')}</label>

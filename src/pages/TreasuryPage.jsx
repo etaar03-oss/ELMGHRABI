@@ -138,12 +138,14 @@ export function TreasuryPage({ initialView = 'vault' }) {
   }, [settings?.branchName, addonData?.branches, staffMembers, invoices]);
 
   const {
+    showBranchFilter,
     canViewAllBranches,
     scopedBranchesList: branchesList,
     effectiveBranchFilter,
   } = getBranchScope({
     user,
     settings,
+    plans,
     isSuperAdmin,
     isCompanyAdmin,
     hasPermission,
@@ -1198,17 +1200,22 @@ export function TreasuryPage({ initialView = 'vault' }) {
             </option>
           ))}
         </select>
-        <select
-          value={effectiveBranchFilter}
-          onChange={(e) => setBranchFilter(e.target.value)}
-          disabled={!canViewAllBranches && branchesList.length <= 1}
-          className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold outline-none"
-        >
-          {canViewAllBranches && <option value="all">{t('الفرع: الكل', 'Branch: All')}</option>}
-          {branchesList.map((b) => (
-            <option key={b} value={b}>{b}</option>
-          ))}
-        </select>
+        {showBranchFilter ? (
+          <select
+            value={effectiveBranchFilter}
+            onChange={(e) => setBranchFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold outline-none"
+          >
+            {canViewAllBranches && <option value="all">{t('الفرع: الكل', 'Branch: All')}</option>}
+            {branchesList.map((b) => (
+              <option key={b} value={b}>{b}</option>
+            ))}
+          </select>
+        ) : (
+          <span className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-700 inline-flex items-center">
+            {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+          </span>
+        )}
         {view === 'vault' ? (
           <select
             value={typeFilter}

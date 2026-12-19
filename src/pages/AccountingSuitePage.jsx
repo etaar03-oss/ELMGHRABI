@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Wallet,
   Plus,
@@ -58,6 +58,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     contacts,
     checks,
     settings,
+    plans,
+    activeBusinessId,
     user,
     isSuperAdmin,
     isCompanyAdmin,
@@ -85,18 +87,24 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
   }, [settings.branchName, addonData.branches, invoices]);
 
   const {
+    showBranchFilter,
     canViewAllBranches,
     scopedBranchesList: branchesList,
     effectiveBranchFilter,
   } = getBranchScope({
     user,
     settings,
+    plans,
     isSuperAdmin,
     isCompanyAdmin,
     hasPermission,
     allBranches: allBranchesList,
     requestedBranch: branchFilter,
   });
+
+  useEffect(() => {
+    setSelectedLedgerAccId(null);
+  }, [activeBusinessId, effectiveBranchFilter]);
 
   // Unified live accounting snapshot (strictly scoped to effectiveBranchFilter)
   const snapshot = useMemo(
@@ -117,12 +125,22 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
 
   const { accountTypes, accounts, unifiedTxns, unlinkedCount, metrics } = snapshot;
 
-  // Ensure default accounts/types are seeded in Firebase on first write
+  // Ensure default accounts/types can be initialized strictly inside the active subscriber's workspace & branch
   const ensureDefaultAccountsPersisted = async () => {
     if (!(addonData.accounts || []).length) {
+      const targetBranch =
+        effectiveBranchFilter !== 'all'
+          ? effectiveBranchFilter
+          : branchesList[0] || settings.branchName || 'الفرع الرئيسي';
       for (const acc of DEFAULT_ACCOUNTS) {
-        await saveAddonRecord('accounts', acc);
+        await saveAddonRecord('accounts', {
+          ...acc,
+          branch: targetBranch,
+          createdBy: user?.displayName || user?.name || user?.username || 'المدير',
+          createdAt: todayIso,
+        });
       }
+      showToast(t('تم تهيئة الحسابات الافتراضية لهذا الحساب بنجاح', 'Default accounts initialized'));
     }
   };
   const ensureDefaultTypesPersisted = async () => {
@@ -176,6 +194,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     accountNumber: '',
     accountTypeId: 'at-curr-assets',
     openingBalance: '0',
+    branch: '',
     note: '',
   });
 
@@ -229,17 +248,21 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     e.preventDefault();
     if (!canManage) return showToast(t('ليس لديك صلاحية تعديل الحسابات', 'No permission'), 'error');
     if (!accForm.name.trim() || !accForm.accountNumber.trim()) return;
-    await ensureDefaultAccountsPersisted();
     const existing = editingAccId ? accounts.find((a) => a.id === editingAccId) : null;
+    const defaultBranchName =
+      effectiveBranchFilter !== 'all'
+        ? effectiveBranchFilter
+        : branchesList[0] || settings.branchName || 'الفرع الرئيسي';
     const rec = {
       id: editingAccId || `acc-${Date.now()}`,
       name: accForm.name.trim(),
       accountNumber: accForm.accountNumber.trim(),
       accountTypeId: accForm.accountTypeId || 'at-curr-assets',
       openingBalance: Number(accForm.openingBalance || 0),
+      branch: (showBranchFilter ? accForm.branch : defaultBranchName) || existing?.branch || defaultBranchName,
       note: accForm.note.trim(),
       status: existing?.status || 'active',
-      createdBy: existing?.createdBy || user?.name || 'admin',
+      createdBy: existing?.createdBy || user?.displayName || user?.name || 'admin',
       createdAt: existing?.createdAt || todayIso,
     };
     await saveAddonRecord('accounts', rec);
@@ -618,6 +641,22 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
             {/* Toolbar */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-2 no-print">
               <div className="flex flex-wrap items-center gap-2">
+                {showBranchFilter ? (
+                  <select
+                    value={effectiveBranchFilter}
+                    onChange={(e) => setBranchFilter(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-extrabold text-slate-700 bg-slate-50"
+                  >
+                    {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+                    {branchesList.map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="inline-flex items-center px-3 py-2 rounded-xl border border-slate-200 text-xs font-extrabold text-slate-700 bg-slate-50">
+                    {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+                  </span>
+                )}
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
@@ -669,6 +708,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                         accountNumber: String(1001 + accounts.length),
                         accountTypeId: 'at-curr-assets',
                         openingBalance: '0',
+                        branch: effectiveBranchFilter !== 'all' ? effectiveBranchFilter : (branchesList[0] || settings.branchName || 'الفرع الرئيسي'),
                         note: '',
                       });
                       setAccModal(true);
@@ -699,7 +739,52 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredAccounts.map((acc) => (
+                  {filteredAccounts.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="px-4 py-8 text-center">
+                        <div className="text-slate-500 font-bold mb-3">
+                          {t(
+                            'لا توجد حسابات مسجلة لهذا المشترك / الفرع بعد — كل حساب معزول تماماً عن المشتركين الآخرين.',
+                            'No accounts registered for this subscriber/branch yet.'
+                          )}
+                        </div>
+                        {canManage && !accSearch.trim() && (
+                          <div className="flex flex-wrap items-center justify-center gap-2 no-print">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingAccId(null);
+                                setAccForm({
+                                  name: '',
+                                  accountNumber: String(1001 + accounts.length),
+                                  accountTypeId: 'at-curr-assets',
+                                  openingBalance: '0',
+                                  branch: effectiveBranchFilter !== 'all' ? effectiveBranchFilter : (branchesList[0] || settings.branchName || 'الفرع الرئيسي'),
+                                  note: '',
+                                });
+                                setAccModal(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              {t('إضافة حساب جديد', 'Add Account')}
+                            </button>
+                            {(addonData.accounts || []).length === 0 && (
+                              <button
+                                type="button"
+                                onClick={ensureDefaultAccountsPersisted}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-extrabold cursor-pointer"
+                              >
+                                <Wallet className="w-3.5 h-3.5" />
+                                {t('تهيئة الحسابات الافتراضية لفرعي', 'Initialize Default Accounts')}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredAccounts.map((acc) => (
                     <tr key={acc.id} className="hover:bg-slate-50/70">
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-1.5">
@@ -741,6 +826,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                                   accountNumber: acc.accountNumber,
                                   accountTypeId: acc.accountTypeId || 'at-curr-assets',
                                   openingBalance: String(acc.openingBalance || 0),
+                                  branch: acc.branch || (branchesList[0] || settings.branchName || 'الفرع الرئيسي'),
                                   note: acc.note || '',
                                 });
                                 setAccModal(true);
@@ -799,7 +885,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    ))
+                  )}
                 </tbody>
                 <tfoot className="bg-slate-100 font-black border-t border-slate-200">
                   <tr>
@@ -963,6 +1050,20 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
                   />
                 </div>
+                {showBranchFilter && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">{t('الفرع:', 'Branch:')}</label>
+                    <select
+                      value={accForm.branch || branchesList[0] || ''}
+                      onChange={(e) => setAccForm({ ...accForm, branch: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                    >
+                      {branchesList.map((b) => (
+                        <option key={b} value={b}>{b}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">{t('ملاحظة', 'Note')}</label>
                   <textarea
@@ -1602,10 +1703,16 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
             </div>
           </div>
           <div className="flex items-center gap-2 no-print">
-            <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
-              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
-              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
+            {showBranchFilter ? (
+              <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+                {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            ) : (
+              <span className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">
+                {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+              </span>
+            )}
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
             <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
             <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
@@ -1899,10 +2006,16 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
             <p className="text-xs text-slate-500">{t('تفاصيل المشتريات والمبيعات للفترة المحددة', 'Purchase and sales summary for the selected period')}</p>
           </div>
           <div className="flex items-center gap-2 no-print">
-            <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
-              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
-              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
+            {showBranchFilter ? (
+              <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+                {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            ) : (
+              <span className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">
+                {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+              </span>
+            )}
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
             <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
             <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
@@ -2005,10 +2118,16 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         {/* Collapsible Filter */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center gap-3 no-print">
           <Filter className="w-4 h-4 text-slate-400" />
-          <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold">
-            {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
-            {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
-          </select>
+          {showBranchFilter ? (
+            <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold">
+              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          ) : (
+            <span className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700">
+              {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+            </span>
+          )}
           <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold" />
         </div>
 
@@ -2128,10 +2247,16 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
           </div>
           <div>
             <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('الفرع:', 'Branch:')}</label>
-            <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
-              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
+            {showBranchFilter ? (
+              <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+                {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+                {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            ) : (
+              <div className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700">
+                {effectiveBranchFilter}
+              </div>
+            )}
           </div>
           <div>
             <label className="block text-[11px] font-bold text-slate-500 mb-1">{t('من تاريخ:', 'From:')}</label>
@@ -2236,10 +2361,16 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
             {t('المركز المالي', 'Balance Sheet')}
           </h1>
           <div className="flex items-center gap-2 no-print">
-            <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} disabled={!canViewAllBranches && branchesList.length <= 1} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
-              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
-              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
+            {showBranchFilter ? (
+              <select value={effectiveBranchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+                {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            ) : (
+              <span className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">
+                {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+              </span>
+            )}
             <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold" />
             <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
               <Printer className="w-3.5 h-3.5" />

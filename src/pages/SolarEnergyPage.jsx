@@ -200,6 +200,7 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
   const [dateTo, setDateTo] = useState('');
 
   const {
+    showBranchFilter,
     canViewAllBranches,
     scopedBranchesList: branchesList,
     effectiveBranchFilter,
@@ -207,6 +208,7 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
   } = getBranchScope({
     user,
     settings,
+    plans,
     isSuperAdmin,
     isCompanyAdmin,
     hasPermission,
@@ -935,15 +937,20 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 no-print">
-          <select
-            value={effectiveBranchFilter}
-            onChange={(e) => setBranchFilter(e.target.value)}
-            disabled={!canViewAllBranches && branchesList.length <= 1}
-            className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
-          >
-            {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
-            {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
-          </select>
+          {showBranchFilter ? (
+            <select
+              value={effectiveBranchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+            >
+              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+              {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          ) : (
+            <span className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700">
+              {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+            </span>
+          )}
           <button type="button" onClick={() => onSelectTab?.('treasury')} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-black cursor-pointer">
             <Wallet className="w-3.5 h-3.5" /> {t('الخزينة', 'Treasury')}
           </button>

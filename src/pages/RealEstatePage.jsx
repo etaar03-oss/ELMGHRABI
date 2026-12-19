@@ -213,6 +213,7 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
   const [dateTo, setDateTo] = useState('');
 
   const {
+    showBranchFilter,
     canViewAllBranches,
     scopedBranchesList: branchesList,
     effectiveBranchFilter,
@@ -220,6 +221,7 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
   } = getBranchScope({
     user,
     settings,
+    plans,
     isSuperAdmin,
     isCompanyAdmin,
     hasPermission,
@@ -1087,17 +1089,22 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
         </div>
 
         <div className="flex flex-wrap items-center gap-2 no-print">
-          <select
-            value={effectiveBranchFilter}
-            onChange={(e) => setBranchFilter(e.target.value)}
-            disabled={!canViewAllBranches && branchesList.length <= 1}
-            className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
-          >
-            {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
-            {branchesList.map((b) => (
-              <option key={b} value={b}>{b}</option>
-            ))}
-          </select>
+          {showBranchFilter ? (
+            <select
+              value={effectiveBranchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+            >
+              {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+              {branchesList.map((b) => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+            </select>
+          ) : (
+            <span className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700">
+              {t('الفرع:', 'Branch:')} {effectiveBranchFilter}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => onSelectTab?.('treasury')}

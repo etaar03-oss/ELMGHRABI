@@ -28,6 +28,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { getBranchScope } from '../utils/branchAccess';
 
 const BOOKING_STATUSES = [
   { id: 'new', ar: 'جديد', en: 'New', color: 'bg-sky-100 text-sky-700 border-sky-200', dot: '#0ea5e9' },
@@ -69,6 +70,7 @@ export function BookingsPage() {
     products,
     staffMembers,
     settings,
+    plans,
     user,
     isSuperAdmin,
     isCompanyAdmin,
@@ -210,15 +212,35 @@ export function BookingsPage() {
   const [inspectBooking, setInspectBooking] = useState(null);
   const [receiptInvoice, setReceiptInvoice] = useState(null);
 
+  const {
+    showBranchFilter,
+    canViewAllBranches,
+    scopedBranchesList,
+    effectiveBranchFilter,
+    matchesBranch,
+  } = getBranchScope({
+    user,
+    settings,
+    plans,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
+    allBranches: branches,
+    requestedBranch: branchFilter,
+  });
+
   const canViewAllBookings = isSuperAdmin || isCompanyAdmin || hasPermission?.('bookings.view_all') || !hasPermission?.('bookings.view_own');
   const bookings = useMemo(() => {
-    let list = branchFilter === 'all' ? allBookings : allBookings.filter((b) => b.branch === branchFilter);
+    let list =
+      canViewAllBranches && effectiveBranchFilter === 'all'
+        ? allBookings
+        : allBookings.filter((b) => matchesBranch(b.branch));
     if (!canViewAllBookings && user) {
       const myName = String(user.displayName || user.username || user.name || '').trim().toLowerCase();
       list = list.filter((b) => !b.correspondent || String(b.correspondent).trim().toLowerCase() === myName || b.createdByUid === user.uid);
     }
     return list;
-  }, [allBookings, branchFilter, canViewAllBookings, user]);
+  }, [allBookings, effectiveBranchFilter, canViewAllBranches, canViewAllBookings, user]);
 
   const openNewBookingModal = (presetDateStr = null, presetHour = null, presetTableName = '') => {
     setEditingBooking(null);
@@ -658,19 +680,26 @@ export function BookingsPage() {
           </h1>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs shadow-2xs">
-              <MapPin className="w-3.5 h-3.5 text-blue-600" />
-              <select
-                value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
-                className="bg-transparent font-extrabold text-slate-700 outline-none cursor-pointer"
-              >
-                <option value="all">{t('كل الفروع', 'All Branches')}</option>
-                {branches.map((b, i) => (
-                  <option key={i} value={b}>{b}</option>
-                ))}
-              </select>
-            </div>
+            {showBranchFilter ? (
+              <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs shadow-2xs">
+                <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                <select
+                  value={effectiveBranchFilter}
+                  onChange={(e) => setBranchFilter(e.target.value)}
+                  className="bg-transparent font-extrabold text-slate-700 outline-none cursor-pointer"
+                >
+                  {canViewAllBranches && <option value="all">{t('كل الفروع', 'All Branches')}</option>}
+                  {scopedBranchesList.map((b, i) => (
+                    <option key={i} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-extrabold text-slate-700">
+                <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                <span>{effectiveBranchFilter}</span>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => openNewBookingModal()}

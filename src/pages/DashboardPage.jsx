@@ -25,6 +25,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { QuickLinksStrip } from '../components/QuickLinksStrip';
+import { hasMultiBranchEntitlement } from '../utils/branchAccess';
 
 // Lightweight Interactive SVG Line Chart (Highcharts-style with circular point markers, gridlines & tooltips)
 function HighchartsStyleLineChart({ data, yLabel, branchLabel, formatMoney }) {
@@ -184,6 +185,7 @@ export function DashboardPage({ onSelectTab }) {
     isCompanyAdmin,
     hasPermission,
     settings,
+    plans,
     saveInvoice,
     updateInvoiceStatus,
     formatMoney,
@@ -209,21 +211,27 @@ export function DashboardPage({ onSelectTab }) {
     return Array.from(s);
   }, [settings.branchName, addonData.branches]);
 
-  // Staff cannot access "All Branches" unless Admin explicitly granted dashboard.all_branches permission (and accessAllBranches)
+  const hasMultiBranchInPlan = hasMultiBranchEntitlement({ settings, plans, isSuperAdmin });
+
+  // Staff cannot access "All Branches" unless plan allows multi-branch AND Admin explicitly granted dashboard.all_branches permission
   const canViewAllBranches = Boolean(
-    isSuperAdmin ||
-      isCompanyAdmin ||
-      (user?.accessAllBranches !== false && hasPermission('dashboard.all_branches'))
+    hasMultiBranchInPlan &&
+      (isSuperAdmin ||
+        isCompanyAdmin ||
+        (user?.accessAllBranches !== false && hasPermission('dashboard.all_branches')))
   );
 
   const branchesList = useMemo(() => {
+    if (!hasMultiBranchInPlan) {
+      return [user?.branch || settings.branchName || allBranchesList[0] || 'الفرع الرئيسي'];
+    }
     if (canViewAllBranches) return allBranchesList;
     if (user?.accessAllBranches === false && Array.isArray(user?.allowedBranches) && user.allowedBranches.length > 0) {
       return user.allowedBranches;
     }
     if (user?.branch) return [user.branch];
     return [allBranchesList[0] || settings.branchName || 'الفرع الرئيسي'];
-  }, [canViewAllBranches, allBranchesList, user?.accessAllBranches, user?.allowedBranches, user?.branch, settings.branchName]);
+  }, [hasMultiBranchInPlan, canViewAllBranches, allBranchesList, user?.accessAllBranches, user?.allowedBranches, user?.branch, settings.branchName]);
 
   const effectiveBranchFilter = canViewAllBranches
     ? branchFilter
@@ -838,14 +846,16 @@ export function DashboardPage({ onSelectTab }) {
               </span>
             </div>
             <div className="flex items-center gap-1.5 no-print">
-              <select
-                value={effectiveDuesBranchFilter}
-                onChange={(e) => setDuesBranchFilter(e.target.value)}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-bold"
-              >
-                {canViewAllBranches && <option value="all">{t('اختر الموقع (الكل)', 'All Locations')}</option>}
-                {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
-              </select>
+              {hasMultiBranchInPlan && branchesList.length > 1 && (
+                <select
+                  value={effectiveDuesBranchFilter}
+                  onChange={(e) => setDuesBranchFilter(e.target.value)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-bold"
+                >
+                  {canViewAllBranches && <option value="all">{t('اختر الموقع (الكل)', 'All Locations')}</option>}
+                  {branchesList.map((b) => <option key={b} value={b}>{b}</option>)}
+                </select>
+              )}
               <ExcelToolbar
                 fileName="ديون-العملاء"
                 sheetName="ديون العملاء"

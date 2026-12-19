@@ -96,8 +96,10 @@ export function buildAccountingSnapshot({
   const savedTypes = addonData.account_types || [];
   const accountTypes = savedTypes.length > 0 ? savedTypes : DEFAULT_ACCOUNT_TYPES;
 
-  const savedAccounts = addonData.accounts || [];
-  const accounts = savedAccounts.length > 0 ? savedAccounts : DEFAULT_ACCOUNTS;
+  const savedAccounts = (Array.isArray(addonData.accounts) ? addonData.accounts : []).filter(
+    (acc) => !branchFilter || branchFilter === 'all' || !acc.branch || sameBranchName(acc.branch, branchFilter, fallbackBr)
+  );
+  const accounts = savedAccounts;
 
   const manualTxns = addonData.account_txns || [];
   const vouchers = addonData.vouchers || [];
