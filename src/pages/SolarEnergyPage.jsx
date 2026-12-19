@@ -1054,24 +1054,45 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs bg-slate-50 p-3 rounded-2xl border border-slate-200">
-              <input placeholder={t('اسم الجهاز', 'Appliance')} value={newLoad.name} onChange={(e) => setNewLoad((p) => ({ ...p, name: e.target.value }))} className="col-span-2 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-bold" />
-              <input type="number" placeholder={t('القدرة (واط)', 'Watts')} value={newLoad.watts} onChange={(e) => setNewLoad((p) => ({ ...p, watts: e.target.value }))} className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-bold" />
-              <input type="number" placeholder={t('العدد', 'Qty')} value={newLoad.qty} onChange={(e) => setNewLoad((p) => ({ ...p, qty: e.target.value }))} className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-bold" />
-              <input type="number" placeholder={t('ساعات نهار', 'Day h')} value={newLoad.dayHours} onChange={(e) => setNewLoad((p) => ({ ...p, dayHours: e.target.value }))} className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-bold" />
-              <div className="flex gap-1">
-                <input type="number" placeholder={t('ليل', 'Night')} value={newLoad.nightHours} onChange={(e) => setNewLoad((p) => ({ ...p, nightHours: e.target.value }))} className="w-full px-2 py-1.5 rounded-xl border border-slate-200 bg-white font-bold" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!newLoad.name.trim() || Number(newLoad.watts) <= 0) return;
-                    setCalcLoads((p) => [...p, { id: `ld-${Date.now()}`, name: newLoad.name.trim(), watts: Number(newLoad.watts), qty: Math.max(1, Number(newLoad.qty || 1)), dayHours: Number(newLoad.dayHours || 0), nightHours: Number(newLoad.nightHours || 0) }]);
-                    setNewLoad({ name: '', watts: '', qty: '1', dayHours: '5', nightHours: '3' });
-                  }}
-                  className="px-3 rounded-xl bg-amber-600 text-white font-black cursor-pointer"
-                >
-                  +
-                </button>
+            <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2">
+              <div className="text-[11px] font-black text-slate-700">
+                {t('أضف جهازاً أو حملاً كهربائياً لحساب المنظومة المطلوبة:', 'Add an Appliance / Electrical Load:')}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs items-end">
+                <div className="col-span-2">
+                  <label className="block font-bold text-slate-600 mb-1">{t('اسم الجهاز / الحمل *', 'Appliance Name *')}</label>
+                  <input placeholder={t('مثال: مكيف / ثلاجة / إضاءة', 'e.g. AC / Fridge')} value={newLoad.name} onChange={(e) => setNewLoad((p) => ({ ...p, name: e.target.value }))} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('القدرة (واط W) *', 'Power (Watts) *')}</label>
+                  <input type="number" min="1" placeholder={t('مثلاً: 1100', 'e.g. 1100')} value={newLoad.watts} onChange={(e) => setNewLoad((p) => ({ ...p, watts: e.target.value }))} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('العدد (كم جهاز)', 'Quantity')}</label>
+                  <input type="number" min="1" value={newLoad.qty} onChange={(e) => setNewLoad((p) => ({ ...p, qty: e.target.value }))} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold text-center" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('ساعات التشغيل نهاراً', 'Day Hours')}</label>
+                  <input type="number" min="0" max="16" step="0.5" value={newLoad.dayHours} onChange={(e) => setNewLoad((p) => ({ ...p, dayHours: e.target.value }))} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold text-center" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('ساعات التشغيل ليلاً', 'Night Hours')}</label>
+                  <div className="flex gap-1.5">
+                    <input type="number" min="0" max="16" step="0.5" value={newLoad.nightHours} onChange={(e) => setNewLoad((p) => ({ ...p, nightHours: e.target.value }))} className="w-full px-2 py-2 rounded-xl border border-slate-200 bg-white font-bold text-center" />
+                    <button
+                      type="button"
+                      title={t('إضافة الحمل للجدول', 'Add Load')}
+                      onClick={() => {
+                        if (!newLoad.name.trim() || Number(newLoad.watts) <= 0) return;
+                        setCalcLoads((p) => [...p, { id: `ld-${Date.now()}`, name: newLoad.name.trim(), watts: Number(newLoad.watts), qty: Math.max(1, Number(newLoad.qty || 1)), dayHours: Number(newLoad.dayHours || 0), nightHours: Number(newLoad.nightHours || 0) }]);
+                        setNewLoad({ name: '', watts: '', qty: '1', dayHours: '5', nightHours: '3' });
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black cursor-pointer shrink-0"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1138,6 +1159,10 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
               <div>
                 <label className="block font-bold text-slate-600 mb-1">{t('سعر التكلفة التقديري للعقد', 'Quoted Price (ROI)')}</label>
                 <input type="number" placeholder="اختياري لحساب ROI" value={calcParams.estSystemPrice} onChange={(e) => setCalcParams((p) => ({ ...p, estSystemPrice: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">{t('سعر الكيلوواط الكهربائي (لحساب الوفر الشهري)', 'Electricity Tariff / kWh')}</label>
+                <input type="number" step="0.1" min="0" value={calcParams.kwhTariff} onChange={(e) => setCalcParams((p) => ({ ...p, kwhTariff: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
               </div>
             </div>
           </div>
@@ -1493,7 +1518,10 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
             <select value={siteForm.contactId} onChange={(e) => setSiteForm((p) => ({ ...p, contactId: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"><option value="">{t('اختر عميلاً مسجلاً أو أدخل اسماً بالأسفل', 'Select customer...')}</option>{customersList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
             <div className="grid grid-cols-2 gap-2"><input placeholder={t('اسم العميل', 'Customer Name')} value={siteForm.customerName} onChange={(e) => setSiteForm((p) => ({ ...p, customerName: e.target.value }))} className="px-3 py-2 rounded-xl border border-slate-200 font-bold" /><input placeholder={t('الهاتف', 'Phone')} value={siteForm.customerPhone} onChange={(e) => setSiteForm((p) => ({ ...p, customerPhone: e.target.value }))} className="px-3 py-2 rounded-xl border border-slate-200 font-bold" /></div>
             <input placeholder={t('العنوان / الموقع', 'Address')} value={siteForm.address} onChange={(e) => setSiteForm((p) => ({ ...p, address: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
-            <div className="grid grid-cols-2 gap-2"><input placeholder={t('نوع السطح / الأرض', 'Roof Type')} value={siteForm.roofType} onChange={(e) => setSiteForm((p) => ({ ...p, roofType: e.target.value }))} className="px-3 py-2 rounded-xl border border-slate-200 font-bold" /><input type="number" placeholder={t('المساحة م²', 'Area m2')} value={siteForm.areaSqm} onChange={(e) => setSiteForm((p) => ({ ...p, areaSqm: e.target.value }))} className="px-3 py-2 rounded-xl border border-slate-200 font-bold" /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><label className="block font-bold text-slate-500 mb-1">{t('نوع السطح / الأرض', 'Roof Type')}</label><input placeholder={t('نوع السطح / الأرض', 'Roof Type')} value={siteForm.roofType} onChange={(e) => setSiteForm((p) => ({ ...p, roofType: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" /></div>
+              <div><label className="block font-bold text-slate-500 mb-1">{t('المساحة المتاحة (م²)', 'Area (m2)')}</label><input type="number" placeholder={t('المساحة م²', 'Area m2')} value={siteForm.areaSqm} onChange={(e) => setSiteForm((p) => ({ ...p, areaSqm: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" /></div>
+            </div>
             <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-black cursor-pointer">{t('حفظ المعاينة', 'Save Survey')}</button>
           </form>
         </div>
@@ -1519,9 +1547,9 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
               {/* Optional Inventory BOM picker */}
               <div className="sm:col-span-2 bg-slate-50 p-3 rounded-2xl border border-slate-200 space-y-2">
                 <div className="font-black text-slate-800">{t('ربط بمكونات المخزون (ألواح / بطاريات / إنفرترات):', 'Pick Components from Inventory (Optional):')}</div>
-                <div className="flex gap-2">
+                <div className="flex gap-2 items-end">
                   <select value={bomPickId} onChange={(e) => setBomPickId(e.target.value)} className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white font-bold"><option value="">{t('اختر صنفاً من المخزون...', 'Select product...')}</option>{(products || []).map((pr) => <option key={pr.id} value={pr.id}>{pr.name} (متاح: {pr.stock})</option>)}</select>
-                  <input type="number" min="1" value={bomPickQty} onChange={(e) => setBomPickQty(e.target.value)} className="w-16 px-2 py-1.5 rounded-xl border border-slate-200 bg-white text-center font-bold" />
+                  <div><label className="block text-[10px] font-bold text-slate-500 mb-0.5 text-center">{t('الكمية', 'Qty')}</label><input type="number" min="1" value={bomPickQty} onChange={(e) => setBomPickQty(e.target.value)} className="w-16 px-2 py-1.5 rounded-xl border border-slate-200 bg-white text-center font-bold" /></div>
                   <button type="button" onClick={handleAddBomItem} className="px-3 py-1.5 rounded-xl bg-slate-800 text-white font-black cursor-pointer">+</button>
                 </div>
                 {(projForm.bomItems || []).length > 0 && (
@@ -1530,9 +1558,12 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
               </div>
 
               {can.installmentsMod && (
-                <div className="sm:col-span-2 bg-indigo-50 p-2.5 rounded-xl border border-indigo-200 flex items-center justify-between">
+                <div className="sm:col-span-2 bg-indigo-50 p-2.5 rounded-xl border border-indigo-200 flex items-center justify-between gap-2">
                   <label className="flex items-center gap-2 font-black text-indigo-900 cursor-pointer"><input type="checkbox" checked={projForm.scheduleInstallments} onChange={(e) => setProjForm((p) => ({ ...p, scheduleInstallments: e.target.checked }))} /> {t('جدولة المتبقي في الأقساط تلقائياً', 'Auto-schedule remaining in Installments')}</label>
-                  <input type="number" min="1" max="120" value={projForm.installmentMonths} onChange={(e) => setProjForm((p) => ({ ...p, installmentMonths: e.target.value }))} className="w-16 px-2 py-1 rounded-lg border bg-white text-center font-black" />
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-indigo-800">{t('عدد الأشهر:', 'Months:')}</span>
+                    <input type="number" min="1" max="120" value={projForm.installmentMonths} onChange={(e) => setProjForm((p) => ({ ...p, installmentMonths: e.target.value }))} className="w-16 px-2 py-1 rounded-lg border bg-white text-center font-black" />
+                  </div>
                 </div>
               )}
             </div>
@@ -1563,7 +1594,7 @@ export function SolarEnergyPage({ initialView = 'solar-dashboard', onSelectTab }
             <select required value={maintForm.projectId} onChange={(e) => setMaintForm((p) => ({ ...p, projectId: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"><option value="">{t('اختر المحطة / المشروع *', 'Select station...')}</option>{solarProjects.map((pr) => <option key={pr.id} value={pr.id}>{pr.contractNo} — {pr.title}</option>)}</select>
             <input required placeholder={t('نوع الصيانة (غسيل ألواح / فحص إنفرتر...)', 'Service Type')} value={maintForm.serviceType} onChange={(e) => setMaintForm((p) => ({ ...p, serviceType: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
             <input type="number" step="0.01" placeholder={t('رسوم الصيانة المحصّلة', 'Fee')} value={maintForm.feeAmount} onChange={(e) => setMaintForm((p) => ({ ...p, feeAmount: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black" />
-            <input type="date" value={maintForm.nextServiceDate} onChange={(e) => setMaintForm((p) => ({ ...p, nextServiceDate: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+            <div><label className="block font-bold text-slate-500 mb-1">{t('تاريخ الزيارة الدورية القادمة:', 'Next Service Date:')}</label><input type="date" value={maintForm.nextServiceDate} onChange={(e) => setMaintForm((p) => ({ ...p, nextServiceDate: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" /></div>
             <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-black cursor-pointer">{t('حفظ الزيارة', 'Save Visit')}</button>
           </form>
         </div>
