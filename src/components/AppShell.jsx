@@ -1223,30 +1223,19 @@ export function AppShell({
             )}
 
             {isSuperAdmin && (
-              <>
-                <button
-                  onClick={() => onSelectTab('superadmin')}
-                  className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-amber-400 text-slate-900 hover:bg-amber-300 text-xs font-black shadow-xs cursor-pointer shrink-0"
-                  title={t('لوحة المدير العام', 'Super Admin')}
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span className="hidden sm:inline">{t('لوحة المدير العام', 'Super Admin')}</span>
-                  {pendingReqCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
-                      {pendingReqCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAdminPageResetModal(true)}
-                  className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 text-xs font-black shadow-xs cursor-pointer shrink-0"
-                  title={t('تصفير بيانات هذه الصفحة أو المشترك (للمدير فقط)', 'Reset Page / Account Data (Admin Only)')}
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t('تصفير', 'Reset')}</span>
-                </button>
-              </>
+              <button
+                onClick={() => onSelectTab('superadmin')}
+                className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-amber-400 text-slate-900 hover:bg-amber-300 text-xs font-black shadow-xs cursor-pointer shrink-0"
+                title={t('لوحة المدير العام', 'Super Admin')}
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span className="hidden sm:inline">{t('لوحة المدير العام', 'Super Admin')}</span>
+                {pendingReqCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
+                    {pendingReqCount}
+                  </span>
+                )}
+              </button>
             )}
           </div>
 
@@ -1788,6 +1777,18 @@ export function AppShell({
 
         {/* Main Content Area */}
         <main className="flex-1 p-3 sm:p-6 max-w-[1440px] w-full min-w-0 mx-auto overflow-x-clip">
+          {isSuperAdmin && activeTab === 'index' && tabHistory.length === 0 && (
+            <div className="mb-3 flex justify-end no-print">
+              <button
+                type="button"
+                onClick={() => setShowAdminPageResetModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black cursor-pointer shadow-2xs"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {t('تصفير الصفحة / البيانات (للمدير فقط)', 'Reset Page / Data (Manager Only)')}
+              </button>
+            </div>
+          )}
           {/* Smart Sequential Back & Breadcrumb Trail Strip (all pages except fresh index) */}
           {(tabHistory.length > 0 || activeTab !== 'index') && onGoBack && (() => {
             const getTabLabel = (tid) => {
