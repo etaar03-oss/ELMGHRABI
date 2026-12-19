@@ -1781,22 +1781,6 @@ export function AppShell({
 
         {/* Main Content Area */}
         <main className="flex-1 p-3 sm:p-6 max-w-[1440px] w-full min-w-0 mx-auto overflow-x-clip">
-          {isSuperAdmin && activeTab === 'index' && tabHistory.length === 0 && (
-            <div className="mb-3 flex justify-end no-print">
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminResetPwd('');
-                  setAdminResetErr('');
-                  setShowAdminPageResetModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black cursor-pointer shadow-2xs"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                {t('تصفير الصفحة / البيانات (للمدير فقط)', 'Reset Page / Data (Manager Only)')}
-              </button>
-            </div>
-          )}
           {/* Smart Sequential Back & Breadcrumb Trail Strip (all pages except fresh index) */}
           {(tabHistory.length > 0 || activeTab !== 'index') && onGoBack && (() => {
             const getTabLabel = (tid) => {
@@ -1842,7 +1826,7 @@ export function AppShell({
                     })}
                     <span className="font-black text-slate-900">{getTabLabel(activeTab)}</span>
                   </div>
-                  {isSuperAdmin && (
+                  {isSuperAdmin && activeTab !== 'index' && (
                     <button
                       type="button"
                       onClick={() => {
