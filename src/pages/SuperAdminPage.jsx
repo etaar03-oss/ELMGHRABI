@@ -43,6 +43,7 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
+import { REALESTATE_SUBPAGES } from '../utils/planAccess';
 import { buildCleanPromoUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
 import { DEFAULT_QUICK_LINKS, sanitizeQuickLinks } from '../components/QuickLinksStrip';
@@ -2952,6 +2953,46 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                   })}
                 </div>
               </div>
+              {currAllowed.includes('realestate') && (
+                <div className="bg-amber-50/70 rounded-2xl p-3.5 border border-amber-200/80 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-amber-900">
+                      {t('الصفحات المفعّلة في قسم العقارات لهذا الحساب:', 'Enabled Real Estate Sub-Pages:')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => adminUpdateTenantSubscription(liveTenant.id, { realestatePages: null })}
+                      className="text-[11px] font-bold text-amber-800 hover:underline cursor-pointer"
+                    >
+                      {t('تشغيل كل الصفحات', 'Enable All Pages')}
+                    </button>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-1.5">
+                    {REALESTATE_SUBPAGES.map((sp) => {
+                      const activeList = Array.isArray(liveTenant.subscription?.realestatePages)
+                        ? liveTenant.subscription.realestatePages
+                        : REALESTATE_SUBPAGES.map((x) => x.id);
+                      const checked = activeList.includes(sp.id);
+                      return (
+                        <label key={sp.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-[11px] font-bold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const nextPages = checked
+                                ? activeList.filter((x) => x !== sp.id)
+                                : [...activeList, sp.id];
+                              adminUpdateTenantSubscription(liveTenant.id, { realestatePages: nextPages });
+                            }}
+                            className="rounded text-amber-600"
+                          />
+                          <span className="truncate">{sp.labelAr}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="flex justify-between items-center pt-2 border-t border-slate-100">
                 <div className="flex gap-2 text-xs">
                   <button

@@ -323,6 +323,35 @@ export function buildAccountingSnapshot({
     });
   });
 
+  // 6b. Real Estate Collections (Rent, Deposits & Sale Payments -> Debit to cash/bank account)
+  const reCollections = Array.isArray(addonData.realestate_collections) ? addonData.realestate_collections : [];
+  reCollections.forEach((rc) => {
+    const amt = Number(rc.amount || 0);
+    if (amt <= 0) return;
+    const refKey = `recol-${rc.id}`;
+    const accountId = overrideMap[refKey] || guessAccountIdFromMethod(rc.paymentMethod, accounts);
+    unifiedTxns.push({
+      id: refKey,
+      refKey,
+      date: rc.date || new Date().toISOString().slice(0, 10),
+      accountId,
+      accountName: getAccName(accountId),
+      sourceType: 'realestate_collection',
+      description: `تحصيل عقاري — ${rc.customerName || 'عميل'} | ${rc.unitTitle || ''}`,
+      paymentMethod: rc.paymentMethod || 'نقدي',
+      paymentDetails: rc.contractNo || 'عقد عقاري',
+      refNo: rc.receiptNo || `RE-${String(rc.id).slice(-4)}`,
+      invoiceRef: rc.contractNo || '—',
+      note: rc.notes || '',
+      createdBy: rc.collectorName || 'الإدارة',
+      debit: amt,
+      credit: 0,
+      amount: amt,
+      branch: rc.branch || settings.branchName || 'الفرع الرئيسي',
+      isManual: false,
+    });
+  });
+
   // Sort chronologically
   unifiedTxns.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
@@ -434,8 +463,17 @@ export function buildAccountingSnapshot({
   });
   computedCogs = Math.round(computedCogs * 100) / 100;
 
+  const reContracts = Array.isArray(addonData.realestate_contracts) ? addonData.realestate_contracts : [];
+  const realEstateLeaseRev = reCollections
+    .filter((c) => c.kind === 'rent' || c.kind === 'reservation_deposit')
+    .reduce((s, c) => s + Number(c.amount || 0), 0);
+  const realEstateSaleProfit = reContracts
+    .filter((c) => c.contractType === 'sale' && c.status !== 'cancelled')
+    .reduce((s, c) => s + (Number(c.totalValue || 0) - Number(c.costBasis || 0)), 0);
+  const realEstateRevenue = Math.round((realEstateLeaseRev + realEstateSaleProfit) * 100) / 100;
+
   const grossProfit = Math.round((netSalesExTaxShip - computedCogs) * 100) / 100;
-  const netProfit = Math.round((grossProfit + totalSalesShipping + totalSalesExtra - totalExpenses) * 100) / 100;
+  const netProfit = Math.round((grossProfit + totalSalesShipping + totalSalesExtra + realEstateRevenue - totalExpenses) * 100) / 100;
 
   const partnersCapital = (addonData.equity_partners || []).reduce((s, p) => s + Number(p.capital || 0), 0);
   const unlinkedCount = unifiedTxns.filter((tx) => !tx.accountId || !accById[tx.accountId]).length;
@@ -462,6 +500,7 @@ export function buildAccountingSnapshot({
       cogs: computedCogs,
       grossProfit,
       netProfit,
+      realEstateRevenue,
       partnersCapital,
     },
   };

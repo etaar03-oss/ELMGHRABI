@@ -3,7 +3,7 @@ import { Download, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export function ReportsPage() {
-  const { invoices, purchases, expenses, products, settings, formatMoney, t } = useApp();
+  const { invoices, purchases, expenses, products, addonData, settings, formatMoney, t } = useApp();
 
   const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
   const activeInvoices = invoices.filter(
@@ -43,8 +43,16 @@ export function ReportsPage() {
     (s, p) => s + (p.stock < 900 ? Number(p.stock) * Number(p.salePrice || 0) : 0),
     0
   );
+  const reLeaseRev = (addonData?.realestate_collections || [])
+    .filter((c) => c.kind === 'rent' || c.kind === 'reservation_deposit')
+    .reduce((s, c) => s + Number(c.amount || 0), 0);
+  const reSaleProfit = (addonData?.realestate_contracts || [])
+    .filter((c) => c.contractType === 'sale' && c.status !== 'cancelled')
+    .reduce((s, c) => s + (Number(c.totalValue || 0) - Number(c.costBasis || 0)), 0);
+  const realEstateNetRevenue = Math.round((reLeaseRev + reSaleProfit) * 100) / 100;
+
   const grossProfit = Math.round((netSalesBeforeTax - totalCogs) * 100) / 100;
-  const estimatedNetProfit = Math.round((grossProfit + totalShipping - totalExpenses) * 100) / 100;
+  const estimatedNetProfit = Math.round((grossProfit + totalShipping + realEstateNetRevenue - totalExpenses) * 100) / 100;
 
   const exportCsv = () => {
     const header = ['Invoice Number', 'Date', 'Customer', 'Subtotal', 'VAT', 'Total', 'Status'];
@@ -117,6 +125,12 @@ export function ReportsPage() {
             <span className="text-slate-600">{t('إجمالي المشتريات المسجلة (مرجعي)', 'Total Purchases (Ref)')}</span>
             <span className="font-bold text-indigo-600">{formatMoney(totalPurchases)}</span>
           </div>
+          {realEstateNetRevenue !== 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">{t('صافي إيرادات وأرباح العقارات', 'Real Estate Net Revenue')}</span>
+              <span className="font-bold text-emerald-700">+ {formatMoney(realEstateNetRevenue)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-sm">
             <span className="text-slate-600">{t('إجمالي المصروفات التشغيلية', 'Operating Expenses')}</span>
             <span className="font-bold text-rose-600">- {formatMoney(totalExpenses)}</span>

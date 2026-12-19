@@ -209,6 +209,16 @@ const MODULE_META = {
       'دعم الطباعة الحرارية السريعة 80mm و 58mm',
     ],
   },
+  realestate: {
+    en: 'Real Estate & Property Investment',
+    gradient: 'from-amber-50 via-orange-50 to-emerald-50',
+    accent: 'text-amber-800 bg-amber-100',
+    bullets: [
+      'إدارة المشاريع والأبراج والوحدات (شقق، فيلات، محلات، أراضي) وحالات الإشغال',
+      'عقود البيع والتمليك والأقساط وعقود الإيجار وتحصيل الدفعات والعربون والوسطاء',
+      'ربط تلقائي بالخزينة وتصفية الموظفين والمصاريف وتقارير الربح والخسارة وتخصيص الصفحات',
+    ],
+  },
 };
 
 function resolveModuleTab(modId) {
@@ -218,6 +228,7 @@ function resolveModuleTab(modId) {
   if (modId === 'hr') return 'hr-payroll';
   if (modId === 'multi_branches') return 'branches';
   if (modId === 'multi_printers') return 'printers';
+  if (modId === 'realestate') return 'realestate-dashboard';
   return `addon-${modId}`;
 }
 

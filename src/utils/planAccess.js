@@ -1,6 +1,17 @@
 import { MARKETPLACE_MODULES } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
 
+export const REALESTATE_SUBPAGES = [
+  { id: 'realestate-dashboard', labelAr: 'لوحة العقارات', labelEn: 'Real Estate Overview' },
+  { id: 'realestate-units', labelAr: 'المشاريع والوحدات العقارية', labelEn: 'Projects & Units' },
+  { id: 'realestate-sales', labelAr: 'عقود البيع والتمليك والحجوزات', labelEn: 'Sales & Reservations' },
+  { id: 'realestate-leases', labelAr: 'عقود الإيجار والتحصيل', labelEn: 'Leases & Rent Collection' },
+  { id: 'realestate-commissions', labelAr: 'الوسطاء والعمولات العقارية', labelEn: 'Brokers & Commissions' },
+  { id: 'realestate-expenses', labelAr: 'مصروفات وصيانة العقارات', labelEn: 'Property Expenses & Maintenance' },
+  { id: 'realestate-reports', labelAr: 'تقارير وأرباح العقارات', labelEn: 'Real Estate P&L Reports' },
+  { id: 'realestate-settings', labelAr: 'إعدادات تشغيل صفحات العقارات', labelEn: 'Real Estate Page Settings' },
+];
+
 // Maps every sidebar / router tab ID to its parent core group and/or required marketplace module
 export const TAB_ACCESS_RULES = {
   // Always accessible core navigation
@@ -119,6 +130,54 @@ export const TAB_ACCESS_RULES = {
   tables: { groupId: 'group-settings', rolePermsAny: ['settings.business', 'pos.view', 'bookings.view_all'], labelAr: 'الطاولات والأجنحة', labelEn: 'Tables & Suites' },
   'service-staff-report': { groupId: 'group-reports', rolePermsAny: ['report.sales_rep', 'sell.view_all', 'pos.view'], labelAr: 'تقرير موظفي الخدمة والطاولات', labelEn: 'Service Staff Report' },
   emenu: { moduleId: 'emenu', rolePermsAny: ['module.emenu', 'product.view'], labelAr: 'المنيو الإلكتروني (QR)', labelEn: 'Digital Menu' },
+  'realestate-dashboard': {
+    moduleId: 'realestate',
+    rolePermsAny: ['realestate.access', 'realestate.units_view', 'realestate.reports', 'module.realestate'],
+    labelAr: 'لوحة العقارات',
+    labelEn: 'Real Estate Overview',
+  },
+  'realestate-units': {
+    moduleId: 'realestate',
+    rolePermsAny: ['realestate.units_view', 'realestate.units_manage', 'realestate.access', 'module.realestate'],
+    labelAr: 'المشاريع والوحدات العقارية',
+    labelEn: 'Projects & Units',
+  },
+  'realestate-sales': {
+    moduleId: 'realestate',
+    rolePermsAny: ['realestate.sales_view', 'realestate.sales_manage', 'realestate.collect', 'realestate.access', 'module.realestate'],
+    labelAr: 'عقود البيع والتمليك والحجوزات',
+    labelEn: 'Sales & Reservations',
+  },
+  'realestate-leases': {
+    moduleId: 'realestate',
+    rolePermsAny: ['realestate.leases_view', 'realestate.leases_manage', 'realestate.collect', 'realestate.access', 'module.realestate'],
+    labelAr: 'عقود الإيجار والتحصيل',
+    labelEn: 'Leases & Rent Collection',
+  },
+  'realestate-commissions': {
+    moduleId: 'realestate',
+    rolePermsAny: ['realestate.commissions', 'realestate.access', 'module.realestate'],
+    labelAr: 'الوسطاء والعمولات العقارية',
+    labelEn: 'Brokers & Commissions',
+  },
+  'realestate-expenses': {
+    moduleId: 'realestate',
+    rolePermsAny: ['realestate.expenses', 'realestate.access', 'module.realestate'],
+    labelAr: 'مصروفات وصيانة العقارات',
+    labelEn: 'Property Expenses & Maintenance',
+  },
+  'realestate-reports': {
+    moduleId: 'realestate',
+    rolePermsAny: ['realestate.reports', 'realestate.access', 'module.realestate'],
+    labelAr: 'تقارير وأرباح العقارات',
+    labelEn: 'Real Estate P&L Reports',
+  },
+  'realestate-settings': {
+    moduleId: 'realestate',
+    rolePermsAny: ['realestate.settings', 'realestate.access', 'module.realestate'],
+    labelAr: 'إعدادات تشغيل صفحات العقارات',
+    labelEn: 'Real Estate Page Settings',
+  },
 };
 
 const MODULE_ROLE_PERMS = {
@@ -165,6 +224,21 @@ const MODULE_ROLE_PERMS = {
   multi_branches: ['branches.view', 'branches.create', 'module.multi_branches'],
   multi_printers: ['printers.view', 'printers.create', 'module.multi_printers'],
   treasury: ['treasury.access', 'treasury.report', 'module.treasury'],
+  realestate: [
+    'realestate.access',
+    'realestate.units_view',
+    'realestate.units_manage',
+    'realestate.sales_view',
+    'realestate.sales_manage',
+    'realestate.leases_view',
+    'realestate.leases_manage',
+    'realestate.collect',
+    'realestate.commissions',
+    'realestate.expenses',
+    'realestate.reports',
+    'realestate.settings',
+    'module.realestate',
+  ],
 };
 
 export function resolveTabAccessRule(tabId) {
@@ -230,6 +304,7 @@ export function getPlanAccessContext({
   const isGroupAllowed = (groupId) => {
     if (!groupId) return true;
     if (groupId === 'group-installments') return isModuleAllowed('installments');
+    if (groupId === 'group-realestate') return isModuleAllowed('realestate');
     if (isSuperAdmin) return true;
     if (effectiveRestrictedGroups.includes(groupId)) return false;
     if (sectorFocus && Array.isArray(sectorFocus.coreGroups)) {
@@ -246,6 +321,19 @@ export function getPlanAccessContext({
     if (Array.isArray(rule.rolePermsAny) && rule.rolePermsAny.length > 0) {
       return rule.rolePermsAny.some((p) => hasPermission(p));
     }
+    return true;
+  };
+
+  const superAdminRealEstatePages = Array.isArray(sub.realestatePages) ? sub.realestatePages : null;
+  const companyRealEstatePages = Array.isArray(settings.realestateConfig?.enabledPages)
+    ? settings.realestateConfig.enabledPages
+    : null;
+  const isRealEstatePageEnabled = (tabId) => {
+    if (!tabId || !tabId.startsWith('realestate-')) return true;
+    if (isSuperAdmin) return true;
+    if (superAdminRealEstatePages && !superAdminRealEstatePages.includes(tabId)) return false;
+    if (tabId === 'realestate-settings') return true;
+    if (companyRealEstatePages && !companyRealEstatePages.includes(tabId)) return false;
     return true;
   };
 
@@ -290,6 +378,15 @@ export function getPlanAccessContext({
       };
     }
 
+    if (tabId.startsWith('realestate-') && !isRealEstatePageEnabled(tabId)) {
+      return {
+        allowed: false,
+        reason: 'page_disabled',
+        moduleId: 'realestate',
+        rule,
+      };
+    }
+
     return { allowed: true, rule };
   };
 
@@ -309,6 +406,7 @@ export function getPlanAccessContext({
     isModuleTrialActive,
     isModuleAllowed,
     isGroupAllowed,
+    isRealEstatePageEnabled,
     checkTabAccess,
   };
 }

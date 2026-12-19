@@ -44,6 +44,7 @@ import { PurchasesExpensesContactsSuitePage } from './pages/PurchasesExpensesCon
 import { BranchesAndPrintersPage } from './pages/BranchesAndPrintersPage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { PosTerminalsPage } from './pages/PosTerminalsPage';
+import { RealEstatePage } from './pages/RealEstatePage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { PublicStorefrontPage } from './pages/PublicStorefrontPage';
 import { parseInitialCleanRoute, syncBrowserPageUrl } from './utils/cleanRoutes';
@@ -279,10 +280,20 @@ const PAGE_TITLES = {
   'addon-whatsapp': ['ربط واتساب التلقائي', 'WhatsApp Automation'],
   'addon-zatca': ['الفاتورة الإلكترونية (ZATCA)', 'E-Invoicing'],
   'addon-woocommerce': ['ربط متجر ووكومرس', 'WooCommerce Sync'],
+  'addon-realestate': ['إدارة العقارات والاستثمار العقاري', 'Real Estate Management'],
+  'realestate-dashboard': ['لوحة العقارات', 'Real Estate Overview'],
+  'realestate-units': ['المشاريع والوحدات العقارية', 'Real Estate Projects & Units'],
+  'realestate-sales': ['عقود البيع والتمليك والحجوزات', 'Real Estate Sales & Reservations'],
+  'realestate-leases': ['عقود الإيجار والتحصيل', 'Real Estate Leases'],
+  'realestate-commissions': ['الوسطاء والعمولات العقارية', 'Real Estate Commissions'],
+  'realestate-expenses': ['مصروفات وصيانة العقارات', 'Real Estate Expenses'],
+  'realestate-reports': ['تقارير وأرباح العقارات', 'Real Estate P&L Reports'],
+  'realestate-settings': ['إعدادات تشغيل صفحات العقارات', 'Real Estate Page Settings'],
 };
 
 function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSubscription, onOpenMarketplace, onGoHome, allowMarketplace, t }) {
   const isRoleBlocked = access?.reason === 'role' || access?.reason === 'admin';
+  const isPageDisabled = access?.reason === 'page_disabled';
   const cur = CURRENCIES.find((c) => c.code === currencyCode) || CURRENCIES[0];
   const reqTitle = access?.moduleInfo?.nameAr || access?.groupLabelAr || access?.rule?.labelAr || t('هذه الصفحة', 'this page');
   const minPlan = access?.minPlan;
@@ -299,11 +310,15 @@ function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSu
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-black">
           403 • {isRoleBlocked
             ? t('غير مسموح حسب صلاحيات دورك الوظيفي', 'Restricted by Your Role Permissions')
+            : isPageDisabled
+            ? t('صفحة معطّلة من إعدادات القسم', 'Page Disabled in Module Settings')
             : t('مقيّد حسب الباقة الحالية', 'Restricted by Current Plan')}
         </span>
         <h2 className="text-xl sm:text-2xl font-black text-slate-900">
           {isRoleBlocked
             ? t(`ليس لديك صلاحية للوصول إلى «${reqTitle}»`, `You do not have permission to access "${reqTitle}"`)
+            : isPageDisabled
+            ? t(`تم إيقاف تشغيل صفحة «${reqTitle}» حالياً`, `Page "${reqTitle}" is currently disabled`)
             : t(`صفحة «${reqTitle}» غير متاحة في باقتك الحالية`, `"${reqTitle}" is not included in your current plan`)}
         </h2>
         <p className="text-xs sm:text-sm text-slate-500 font-semibold leading-relaxed">
@@ -312,6 +327,11 @@ function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSu
                 'تم تقييد هذا القسم من قِبل مدير المنشأة ضمن صلاحيات دورك الوظيفي. تواصل مع المدير إذا كنت بحاجة لفتح هذه الصلاحية.',
                 'This section is restricted for your assigned role. Please contact your business administrator.'
               )
+            : isPageDisabled
+            ? t(
+                'تم إيقاف هذه الصفحة الفرعية من إعدادات تشغيل صفحات العقارات أو بواسطة مدير المنصة.',
+                'This sub-page is disabled from Real Estate page settings or by Super Admin.'
+              )
             : t(
                 `أنت تستخدم حالياً: ${currentPlanLabel}. قم بترقية الاشتراك لفتح هذه الصفحة وجميع صلاحياتها فوراً (مع خصم رصيد الأيام المتبقية).`,
                 `You are currently on ${currentPlanLabel}. Upgrade your subscription to unlock this feature immediately.`
@@ -319,7 +339,7 @@ function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSu
         </p>
       </div>
 
-      {!isRoleBlocked && minPlan && (
+      {!isRoleBlocked && !isPageDisabled && minPlan && (
         <div className="rounded-2xl bg-blue-50/70 border border-blue-200/80 p-4 text-xs flex flex-wrap items-center justify-between gap-3">
           <div className="text-start">
             <div className="text-[11px] font-bold text-blue-700">{t('الباقة الموصى بها لفتح هذا القسم:', 'Recommended Plan:')}</div>
@@ -332,7 +352,7 @@ function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSu
       )}
 
       <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-        {!isRoleBlocked && (
+        {!isRoleBlocked && !isPageDisabled && (
           <button
             type="button"
             onClick={onOpenSubscription}
@@ -576,6 +596,9 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
 
     if (activeTab === 'treasury' || activeTab === 'treasury-report' || activeTab === 'addon-treasury') {
       return <TreasuryPage initialView={activeTab === 'treasury-report' ? 'staff-report' : 'vault'} onSelectTab={guardedSelectTab} />;
+    }
+    if (activeTab.startsWith('realestate-')) {
+      return <RealEstatePage initialView={activeTab} onSelectTab={guardedSelectTab} />;
     }
     if (activeTab.startsWith('addon-')) {
       return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} onSelectTab={guardedSelectTab} />;

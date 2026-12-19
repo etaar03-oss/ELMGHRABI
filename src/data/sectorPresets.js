@@ -104,7 +104,15 @@ export function getSectorEssentials(sectorName = '') {
     };
   }
 
-  if (s.includes('تصنيع') || s.includes('مصنع') || s.includes('ورش') || s.includes('مقاول') || s.includes('أثاث') || s.includes('اثاث')) {
+  if (s.includes('عقار') || s.includes('مقاول') || s.includes('استثمار')) {
+    return {
+      coreGroups: ['group-sales', 'group-purchases', 'group-expenses', 'group-contacts', 'group-users', 'group-accounts', 'group-reports', 'group-settings'],
+      essentialModules: ['realestate', 'projects', 'installments', 'treasury', 'crm', 'assets', 'hr'],
+      summaryAr: 'تم عرض إلزاميات الاستثمار العقاري والمقاولات: نظام العقارات الكامل، المشاريع، التقسيط، الخزينة، العملاء، الأصول، والرواتب.',
+    };
+  }
+
+  if (s.includes('تصنيع') || s.includes('مصنع') || s.includes('ورش') || s.includes('أثاث') || s.includes('اثاث')) {
     return {
       coreGroups: ['group-sales', 'group-purchases', 'group-products', 'group-contacts', 'group-expenses', 'group-accounts', 'group-settings'],
       essentialModules: ['manufacturing', 'assets', 'hr', 'multi_branches'],

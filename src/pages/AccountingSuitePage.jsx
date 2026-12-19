@@ -1375,11 +1375,42 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     });
     pInstallmentInterest = Math.round(pInstallmentInterest * 100) / 100;
 
+    // Real Estate Revenues & Net Sale Profits (Rent/Deposits + Sale Contract Margin)
+    const reCollections = Array.isArray(addonData.realestate_collections) ? addonData.realestate_collections : [];
+    const reContracts = Array.isArray(addonData.realestate_contracts) ? addonData.realestate_contracts : [];
+    const fReCollections = reCollections.filter(
+      (rc) =>
+        matchPlBranch(rc.branch) &&
+        (!dateFrom || (rc.date || '') >= dateFrom) &&
+        (!dateTo || (rc.date || '') <= dateTo)
+    );
+    const fReSaleContracts = reContracts.filter(
+      (c) =>
+        c.contractType === 'sale' &&
+        c.status !== 'cancelled' &&
+        matchPlBranch(c.branch) &&
+        (!dateFrom || (c.startDate || '') >= dateFrom) &&
+        (!dateTo || (c.startDate || '') <= dateTo)
+    );
+    const pRealEstateLeaseRev = Math.round(
+      fReCollections
+        .filter((rc) => rc.kind === 'rent' || rc.kind === 'reservation_deposit')
+        .reduce((s, rc) => s + Number(rc.amount || 0), 0) * 100
+    ) / 100;
+    const pRealEstateSaleVal = Math.round(fReSaleContracts.reduce((s, c) => s + Number(c.totalValue || 0), 0) * 100) / 100;
+    const pRealEstateSaleCost = Math.round(fReSaleContracts.reduce((s, c) => s + Number(c.costBasis || 0), 0) * 100) / 100;
+    const pRealEstateSaleProfit = Math.round((pRealEstateSaleVal - pRealEstateSaleCost) * 100) / 100;
+    const pRealEstateExp = Math.round(
+      fExpenses
+        .filter((e) => e.moduleSource === 'realestate' || String(e.category || '').includes('عقار') || String(e.category || '').includes('عمولات عقارية'))
+        .reduce((s, e) => s + Number(e.amount || 0), 0) * 100
+    ) / 100;
+
     // Exact COGS for active sales + uncosted item count transparency
     let pCogs = 0;
     let uncostedItemsCount = 0;
 
-    // Build 8 exact breakdown dimensions matching pNetSales - pCogs === pGross down to the penny
+    // Build exact breakdown dimensions matching pNetSales - pCogs === pGross down to the penny
     const breakdownTabs = [
       { id: 'products', label: 'الربح حسب الاصناف' },
       { id: 'categories', label: 'الربح حسب المجموعات' },
@@ -1389,6 +1420,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
       { id: 'dates', label: 'الربح حسب التاريخ' },
       { id: 'customers', label: 'الربح حسب العملاء' },
       { id: 'weekdays', label: 'الربح حسب ايام الاسبوع' },
+      { id: 'realestate', label: 'الربح حسب العقارات' },
     ];
 
     const weekdayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -1456,9 +1488,19 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     });
 
     pCogs = Math.round(pCogs * 100) / 100;
+    if (plTab === 'realestate') {
+      fReSaleContracts.forEach((c) => {
+        addBreakdown(`[بيع] ${c.unitTitle || c.contractNo}`, Number(c.totalValue || 0), Number(c.costBasis || 0));
+      });
+      fReCollections
+        .filter((rc) => rc.kind === 'rent' || rc.kind === 'reservation_deposit')
+        .forEach((rc) => {
+          addBreakdown(`[إيجار/حجز] ${rc.unitTitle || rc.contractNo}`, Number(rc.amount || 0), 0);
+        });
+    }
     const pGross = Math.round((pNetSales - pCogs) * 100) / 100;
     const pOtherRevenues = Math.round(
-      (pSalesShip + pSalesExtraFees + pInstallmentInterest + pPurchaseDiscounts + pRoundOff) * 100
+      (pSalesShip + pSalesExtraFees + pInstallmentInterest + pPurchaseDiscounts + pRoundOff + pRealEstateLeaseRev + pRealEstateSaleProfit) * 100
     ) / 100;
     const pOperatingCosts = Math.round(
       (pExp + pPurchShip + pPurchExtra + pTransferCosts + Math.max(0, pStockAdjNetLoss)) * 100
@@ -1578,6 +1620,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                 ['رسوم شحن وتوصيل المبيعات:', pSalesShip, true],
                 ['رسوم بيعية وإدارية مضافة:', pSalesExtraFees, true],
                 ['فوائد التقسيط المحققة (المحصلة فعلياً):', pInstallmentInterest, true],
+                ['إيرادات الإيجارات والحجوزات العقارية:', pRealEstateLeaseRev, true],
+                ['صافي أرباح مبيعات العقارات (بعد تكلفة الوحدة):', pRealEstateSaleProfit, true],
                 ['خصومات مشتريات مكتسبة:', pPurchaseDiscounts, true],
                 ['فروقات تقريب السعر:', pRoundOff, true],
                 ['إجمالي المخزون المسترد من المرتجعات (بالتكلفة):', pReturnedCogs, false],
@@ -1604,6 +1648,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
               {[
                 ['تكلفة البضاعة المباعة (COGS — الفواتير النشطة):', pCogs, true],
                 ['مجموع المصاريف التشغيلية:', pExp, true],
+                ...(pRealEstateExp > 0 ? [['منها مصروفات وعمولات عقارية (مشمولة أعلاه):', pRealEstateExp, false]] : []),
                 ['رسوم شحن وتوصيل المشتريات:', pPurchShip, true],
                 ['نفقات إضافية للمشتريات:', pPurchExtra, true],
                 ['تكاليف النقل المخزني:', pTransferCosts, true],

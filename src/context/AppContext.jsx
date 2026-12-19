@@ -2429,7 +2429,7 @@ const normalizeLoadedPlans = (rawPlans) => {
       denyNoPerm('تعديل المصاريف');
       return null;
     }
-    if (!isEdit && !hasPermission('expense.create')) {
+    if (!isEdit && !hasPermission('expense.create') && !(expense.moduleSource === 'realestate' && hasPermission('realestate.expenses'))) {
       denyNoPerm('إضافة مصروف');
       return null;
     }
@@ -3408,7 +3408,13 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const removeAddonRecord = async (moduleKey, recordId) => {
-    if (!isCompanyAdmin && !hasPermission('sell.delete') && !hasPermission('user.delete')) {
+    const isRePerm =
+      String(moduleKey || '').startsWith('realestate_') &&
+      (hasPermission('realestate.units_manage') ||
+        hasPermission('realestate.sales_manage') ||
+        hasPermission('realestate.leases_manage') ||
+        hasPermission('realestate.commissions'));
+    if (!isCompanyAdmin && !isRePerm && !hasPermission('sell.delete') && !hasPermission('user.delete')) {
       return denyNoPerm('الحذف');
     }
     const latest = addonDataRef.current || {};

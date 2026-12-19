@@ -10,6 +10,7 @@ import { RepairMaintenancePage } from './RepairMaintenancePage';
 import { StoreDashboardPage } from './StoreDashboardPage';
 import { ManufacturingPage } from './ManufacturingPage';
 import { GymPage } from './GymPage';
+import { RealEstatePage } from './RealEstatePage';
 import { AssetsManagementModule } from '../components/AssetsManagementModule';
 
 const COMMERCE_HR_CRM = new Set(['multi-currency', 'crm']);
@@ -25,6 +26,7 @@ export function AddonModulesPage({ moduleId, onSelectTab }) {
   if (moduleId === 'maintenance') return <RepairMaintenancePage onSelectTab={onSelectTab} />;
   if (moduleId === 'manufacturing') return <ManufacturingPage />;
   if (moduleId === 'gym') return <GymPage />;
+  if (moduleId === 'realestate') return <RealEstatePage initialView="realestate-dashboard" onSelectTab={onSelectTab} />;
   if (moduleId === 'assets') return <AssetsManagementModule />;
   if (COMMERCE_HR_CRM.has(moduleId)) {
     return <AddonsCommerceHrCrmPage moduleId={moduleId} />;

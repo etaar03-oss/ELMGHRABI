@@ -51,12 +51,13 @@ import {
   Phone,
   ArrowRight,
   ArrowLeft,
+  Building2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
 import { HowToStartWidget } from './HowToStartWidget';
 import { playNotifySound, playSaveSound, isSoundEnabled, setSoundEnabled } from '../utils/soundEffects';
-import { getPlanAccessContext } from '../utils/planAccess';
+import { getPlanAccessContext, REALESTATE_SUBPAGES } from '../utils/planAccess';
 import { safeEvaluateArithmetic } from '../utils/safeHtml';
 
 export function AppShell({
@@ -558,7 +559,8 @@ export function AppShell({
               mod.id === 'installments' ||
               mod.id === 'treasury' ||
               mod.id === 'manufacturing' ||
-              mod.id === 'gym'
+              mod.id === 'gym' ||
+              mod.id === 'realestate'
             ) {
               return false;
             }
@@ -593,6 +595,19 @@ export function AppShell({
             : []),
           ...(isModuleAllowed('gym')
             ? [{ id: 'addon-gym', icon: Dumbbell, label: t('إدارة الجيم والاشتراكات', 'Gym Management') }]
+            : []),
+          ...(isModuleAllowed('realestate')
+            ? [
+                {
+                  id: 'group-realestate',
+                  icon: Building2,
+                  label: t('إدارة العقارات', 'Real Estate'),
+                  children: REALESTATE_SUBPAGES.map((sp) => ({
+                    id: sp.id,
+                    label: t(sp.labelAr, sp.labelEn),
+                  })),
+                },
+              ]
             : []),
           ...(isModuleAllowed('emenu')
             ? [{ id: 'emenu', icon: QrCode, label: t('المنيو الإلكتروني', 'Digital Menu') }]
@@ -641,6 +656,8 @@ export function AppShell({
       restrictedGroups,
       settings.subscription?.moduleTrials,
       settings.subscription?.planId,
+      settings.subscription?.realestatePages,
+      settings.realestateConfig,
       settings.activeSector,
       settings.toggles,
       plans,

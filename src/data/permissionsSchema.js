@@ -491,6 +491,25 @@ export const PERMISSION_GROUPS = [
       { id: 'dashboard.all_branches', label: 'الاطلاع على كل الفروع في لوحة المتابعة والتقارير' },
     ],
   },
+  {
+    id: 'realestate',
+    title: 'إدارة العقارات والاستثمار العقاري (Real Estate)',
+    hasSelectAll: true,
+    items: [
+      { id: 'realestate.access', label: 'الدخول لقسم العقارات وعرض لوحة العقارات' },
+      { id: 'realestate.units_view', label: 'عرض المشاريع والأبراج والوحدات العقارية' },
+      { id: 'realestate.units_manage', label: 'إضافة وتعديل وحذف المشاريع والوحدات العقارية' },
+      { id: 'realestate.sales_view', label: 'عرض عقود البيع والتمليك وحجوزات الوحدات' },
+      { id: 'realestate.sales_manage', label: 'إبرام وتعديل وإلغاء عقود البيع والعربون' },
+      { id: 'realestate.leases_view', label: 'عرض عقود الإيجار وتواريخ التجديد' },
+      { id: 'realestate.leases_manage', label: 'إبرام وتعديل وإلغاء عقود الإيجار' },
+      { id: 'realestate.collect', label: 'تحصيل الإيجارات والمقدمات وربطها بالخزينة والأقساط' },
+      { id: 'realestate.commissions', label: 'إدارة الوسطاء العقاريين وصرف العمولات' },
+      { id: 'realestate.expenses', label: 'تسجيل مصروفات وصيانة وتشطيب العقارات' },
+      { id: 'realestate.reports', label: 'عرض تقارير العقارات وتحليل الربح والخسارة العقارية' },
+      { id: 'realestate.settings', label: 'تشغيل وتخصيص الصفحات المفعّلة في قسم العقارات' },
+    ],
+  },
 ];
 
 export const ALL_PERMISSION_IDS = PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => i.id));
