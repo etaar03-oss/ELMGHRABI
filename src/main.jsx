@@ -5,34 +5,65 @@ import './index.css';
 import { initAutoPrintClean } from './utils/autoPrintClean';
 import { initAutoUpdateSync, clearAppCachesAndNavigate } from './utils/autoUpdateSync';
 
+function shouldAttemptAutoRecover() {
+  try {
+    const lastRecover = Number(sessionStorage.getItem('elmghrabi_err_recover_ts') || 0);
+    return !lastRecover || Date.now() - lastRecover > 20000;
+  } catch {
+    return false;
+  }
+}
+
 class AppErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, message: '' };
+    this.state = { hasError: false, autoRecovering: false };
   }
 
-  static getDerivedStateFromError(error) {
-    return { hasError: true, message: String(error?.message || error || '') };
+  static getDerivedStateFromError() {
+    return {
+      hasError: true,
+      autoRecovering: shouldAttemptAutoRecover(),
+    };
   }
 
-  componentDidCatch(error) {
-    // Auto-recover once if error was caused by stale lazy chunk or DOM transition right after deploy
+  componentDidCatch() {
     try {
-      const lastRecover = Number(sessionStorage.getItem('elmghrabi_err_recover_ts') || 0);
-      if (!lastRecover || Date.now() - lastRecover > 30000) {
+      if (shouldAttemptAutoRecover()) {
         sessionStorage.setItem('elmghrabi_err_recover_ts', String(Date.now()));
-        const msg = String(error?.message || '').toLowerCase();
-        if (msg.includes('chunk') || msg.includes('module') || msg.includes('import')) {
-          clearAppCachesAndNavigate('recover');
-        }
+        this.setState({ autoRecovering: true });
+        clearAppCachesAndNavigate('auto-recover');
+        return;
       }
     } catch {
       // ignore
     }
+    this.setState({ autoRecovering: false });
   }
 
   render() {
     if (this.state.hasError) {
+      if (this.state.autoRecovering) {
+        return (
+          <div
+            dir="rtl"
+            style={{
+              minHeight: '100dvh',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: '#f8fafc',
+              padding: '24px',
+              fontFamily: 'Tajawal, Tahoma, sans-serif',
+            }}
+          >
+            <div style={{ textAlign: 'center', color: '#0f172a', fontWeight: 800, fontSize: '14px' }}>
+              جاري التحديث التلقائي لأحدث نسخة...
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div
           dir="rtl"
@@ -62,11 +93,18 @@ class AppErrorBoundary extends React.Component {
               تم تحديث النظام في الخلفية
             </div>
             <p style={{ fontSize: '13px', color: '#475569', marginBottom: '16px', lineHeight: 1.6 }}>
-              لتحميل أحدث إصدار بشكل سليم بدون أي صفحة فارغة، اضغط الزر أدناه لتحديث الجلسة فوراً دون التأثير على بياناتك.
+              اضغط لإعادة تحميل أحدث نسخة الآن.
             </p>
             <button
               type="button"
-              onClick={() => clearAppCachesAndNavigate('manual-recover')}
+              onClick={() => {
+                try {
+                  sessionStorage.removeItem('elmghrabi_err_recover_ts');
+                } catch {
+                  // ignore
+                }
+                clearAppCachesAndNavigate('manual-recover');
+              }}
               style={{
                 background: 'linear-gradient(270deg,#05b874,#1868db)',
                 color: '#fff',
@@ -79,7 +117,7 @@ class AppErrorBoundary extends React.Component {
                 width: '100%',
               }}
             >
-              تحديث الجلسة وتشغيل أحدث نسخة الآن
+              تحديث الآن
             </button>
           </div>
         </div>

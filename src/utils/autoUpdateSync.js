@@ -35,12 +35,10 @@ function buildCacheBustedCurrentUrl(base, bundleHint = '') {
   return `${base}?${params.toString()}${window.location.hash || ''}`;
 }
 
-function isUserActivelyEditing() {
+function isUserActivelyTyping() {
   try {
     const el = document.activeElement;
     if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return true;
-    // Also defer automatic reload while a dialog/modal is currently open
-    if (document.querySelector('.fixed.inset-0.z-50')) return true;
   } catch {
     // ignore
   }
@@ -138,8 +136,8 @@ export function initAutoUpdateSync() {
         if (!ready) return;
         pendingUpdateHash = liveBundle;
         showFloatingUpdateNotice();
-        if (!isUserActivelyEditing()) {
-          setTimeout(() => applyUpdateNow(), 1500);
+        if (!isUserActivelyTyping()) {
+          setTimeout(() => applyUpdateNow(), 600);
         }
       }
     } catch {
@@ -147,19 +145,19 @@ export function initAutoUpdateSync() {
     }
   };
 
-  // Recover gracefully if Vite chunk/module preload fails mid-session
+  // Recover automatically if Vite chunk/module preload fails mid-session
   window.addEventListener('vite:preloadError', (e) => {
     e?.preventDefault?.();
     applyUpdateNow();
   });
 
-  // Poll every 25s + on focus / visibility / explicit update trigger
-  setInterval(checkForNewBuild, 25000);
+  // Poll every 12s + on focus / visibility / explicit update trigger
+  setInterval(checkForNewBuild, 12000);
   setInterval(() => {
-    if (pendingUpdateHash && !isUserActivelyEditing()) {
+    if (pendingUpdateHash && !isUserActivelyTyping()) {
       applyUpdateNow();
     }
-  }, 5000);
+  }, 3000);
 
   window.addEventListener('focus', checkForNewBuild);
   document.addEventListener('visibilitychange', () => {
