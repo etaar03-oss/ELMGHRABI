@@ -129,8 +129,16 @@ export function parseInitialCleanRoute(pageTitles = {}) {
   // Legacy query support (?store=... / ?portal=...)
   const legacyStore = searchParams.get('store');
   const legacyPortal = searchParams.get('portal');
+  const pageQuery = searchParams.get('p');
   const trackParam = searchParams.get('track') || '';
   const contactParam = searchParams.get('contact') === '1';
+
+  if (pageQuery === 'promo') {
+    return { mode: 'promo', initialTab: 'index', initialPublicPage: 'promo' };
+  }
+  if (pageQuery === 'download') {
+    return { mode: 'download', initialTab: 'index', initialPublicPage: 'download' };
+  }
 
   if (legacyStore) {
     return {
