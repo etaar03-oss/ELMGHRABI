@@ -51,9 +51,6 @@ export function SalesPage({ onSelectTab }) {
   const [editingInv, setEditingInv] = useState(null);
 
   const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
-  const showBranchFilter = Boolean(
-    hasMultiBranchEntitlement({ settings, plans, isSuperAdmin }) && managerBranches.length > 1
-  );
   const canCrossShiftLookup =
     isManagerView || hasPermission('sell.search_any_shift_return') || hasPermission('sell.returns_all');
   const [crossShiftSearchOnly, setCrossShiftSearchOnly] = useState(false);
@@ -86,6 +83,10 @@ export function SalesPage({ onSelectTab }) {
     });
     return list;
   }, [settings?.branchName, addonData?.branches, invoices]);
+
+  const showBranchFilter = Boolean(
+    hasMultiBranchEntitlement({ settings, plans, isSuperAdmin }) && managerBranches.length > 1
+  );
 
   const myOpenShift = useMemo(() => {
     if (!user) return null;
