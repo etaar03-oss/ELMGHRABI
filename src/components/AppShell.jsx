@@ -652,7 +652,7 @@ export function AppShell({
     if (key === 'CE') return setCalcExpr((p) => p.slice(0, -1));
     if (key === '=') {
       const res = safeEvaluateArithmetic(calcExpr);
-      setCalcExpr(res === null ? 'Error' : String(res));
+      setCalcExpr(Number.isFinite(res) ? String(Math.round(res * 1000) / 1000) : 'Error');
       return;
     }
     setCalcExpr((p) => (p === 'Error' ? key : p + key));

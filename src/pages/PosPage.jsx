@@ -686,7 +686,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     if (k === 'CE') return setCalcExpr((p) => p.slice(0, -1));
     if (k === '=') {
       const r = safeEvaluateArithmetic(calcExpr);
-      setCalcExpr(r === null ? 'Error' : String(r));
+      setCalcExpr(Number.isFinite(r) ? String(Math.round(r * 1000) / 1000) : 'Error');
       return;
     }
     setCalcExpr((p) => (p === 'Error' ? k : p + k));
