@@ -1,4 +1,4 @@
-const CACHE_NAME = 'elmghrabi-cloud-v3';
+const CACHE_NAME = 'elmghrabi-cloud-v4';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

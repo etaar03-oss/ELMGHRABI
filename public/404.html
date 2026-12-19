@@ -10,6 +10,22 @@
     <script>
       (function () {
         var loc = window.location;
+        if (loc.hostname === 'etaar03-oss.github.io') {
+          var relGh = loc.pathname.replace(/^\/ELMGHRABI(\/|$)/, '/').replace(/^\/+/, '');
+          var paramsGh = new URLSearchParams(loc.search || '');
+          if (paramsGh.has('__spa')) {
+            var spaGh = paramsGh.get('__spa') || '';
+            try {
+              spaGh = decodeURIComponent(spaGh);
+            } catch (e) {}
+            relGh = encodeURI(spaGh.replace(/^\/+/, ''));
+            paramsGh.delete('__spa');
+          }
+          paramsGh.delete('_v');
+          var searchGh = paramsGh.toString() ? '?' + paramsGh.toString() : '';
+          loc.replace('https://elmghrabi-cloud.web.app/' + relGh + searchGh + (loc.hash || ''));
+          return;
+        }
         var base = loc.pathname.indexOf('/ELMGHRABI') === 0 ? '/ELMGHRABI' : '';
         var rel = loc.pathname.slice(base.length).replace(/^\/+/, '');
         var rawSearch = loc.search ? loc.search.slice(1) : '';

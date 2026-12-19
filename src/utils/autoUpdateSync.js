@@ -46,6 +46,8 @@ function isUserActivelyTyping() {
 }
 
 export async function clearAppCachesAndNavigate(bundleHint = '') {
+  const loc = window.location;
+  const isLegacyGithub = loc.hostname === 'etaar03-oss.github.io';
   const base = getAppBasePath();
   if ('caches' in window) {
     try {
@@ -58,10 +60,30 @@ export async function clearAppCachesAndNavigate(bundleHint = '') {
   if ('serviceWorker' in navigator) {
     try {
       const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      await Promise.all(
+        regs.map((r) => (isLegacyGithub ? r.unregister() : r.update()).catch(() => {}))
+      );
     } catch {
       // ignore
     }
+  }
+  if (isLegacyGithub) {
+    let rel = loc.pathname.replace(/^\/ELMGHRABI(\/|$)/, '/').replace(/^\/+/, '');
+    const params = new URLSearchParams(loc.search || '');
+    if (params.has('__spa')) {
+      let spaVal = params.get('__spa') || '';
+      try {
+        spaVal = decodeURIComponent(spaVal);
+      } catch {
+        // ignore
+      }
+      rel = encodeURI(spaVal.replace(/^\/+/, ''));
+      params.delete('__spa');
+    }
+    params.delete('_v');
+    const remSearch = params.toString() ? `?${params.toString()}` : '';
+    loc.replace(`https://elmghrabi-cloud.web.app/${rel}${remSearch}${loc.hash || ''}`);
+    return;
   }
   window.location.replace(buildCacheBustedCurrentUrl(base, bundleHint));
 }

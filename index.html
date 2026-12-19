@@ -8,6 +8,45 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://fonts.googleapis.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://elmghrabi-cloud.web.app https://elmghrabi-fb8fa.web.app https://etaar03-oss.github.io; frame-src 'self' https://*.firebaseapp.com https://www.youtube.com https://player.vimeo.com; media-src 'self' data: blob: https:; object-src 'none'; base-uri 'self'"
     />
+    <script>
+      (function () {
+        var loc = window.location;
+        if (loc.hostname !== 'etaar03-oss.github.io') return;
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker
+            .getRegistrations()
+            .then(function (regs) {
+              for (var i = 0; i < regs.length; i++) {
+                regs[i].unregister().catch(function () {});
+              }
+            })
+            .catch(function () {});
+        }
+        if ('caches' in window) {
+          caches
+            .keys()
+            .then(function (keys) {
+              for (var i = 0; i < keys.length; i++) {
+                caches.delete(keys[i]).catch(function () {});
+              }
+            })
+            .catch(function () {});
+        }
+        var rel = loc.pathname.replace(/^\/ELMGHRABI(\/|$)/, '/').replace(/^\/+/, '');
+        var params = new URLSearchParams(loc.search || '');
+        if (params.has('__spa')) {
+          var spaVal = params.get('__spa') || '';
+          try {
+            spaVal = decodeURIComponent(spaVal);
+          } catch (e) {}
+          rel = encodeURI(spaVal.replace(/^\/+/, ''));
+          params.delete('__spa');
+        }
+        params.delete('_v');
+        var remSearch = params.toString() ? '?' + params.toString() : '';
+        loc.replace('https://elmghrabi-cloud.web.app/' + rel + remSearch + (loc.hash || ''));
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
     <meta name="mobile-web-app-capable" content="yes" />
     <title>المغــــــربي كلاود (ELMGHRABI) — نظام المحاسبة والكاشير والمتجر السحابي</title>
