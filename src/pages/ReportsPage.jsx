@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Download, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getBranchScope } from '../utils/branchAccess';
+import { getProfitLossAccess } from '../utils/planAccess';
 
 export function ReportsPage() {
   const { invoices, purchases, expenses, products, addonData, settings, plans, user, isSuperAdmin, isCompanyAdmin, hasPermission, formatMoney, t } = useApp();
@@ -30,6 +31,19 @@ export function ReportsPage() {
     allBranches,
     requestedBranch: branchFilter,
   });
+
+  const plAccess = useMemo(
+    () =>
+      getProfitLossAccess({
+        settings,
+        plans,
+        isSuperAdmin,
+        isCompanyAdmin,
+        hasPermission,
+        showBranchFilter,
+      }),
+    [settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission, showBranchFilter]
+  );
 
   const isTaxExempt = Boolean(settings?.taxExempt) || Number(settings?.vatRate ?? 0) === 0;
   const activeInvoices = invoices.filter(
@@ -71,20 +85,28 @@ export function ReportsPage() {
     (s, p) => s + (p.stock < 900 ? Number(p.stock) * Number(p.salePrice || 0) : 0),
     0
   );
-  const reLeaseRev = (addonData?.realestate_collections || [])
-    .filter((c) => matchesBranch(c.branch) && (c.kind === 'rent' || c.kind === 'reservation_deposit'))
-    .reduce((s, c) => s + Number(c.amount || 0), 0);
-  const reSaleProfit = (addonData?.realestate_contracts || [])
-    .filter((c) => matchesBranch(c.branch) && c.contractType === 'sale' && c.status !== 'cancelled')
-    .reduce((s, c) => s + (Number(c.totalValue || 0) - Number(c.costBasis || 0)), 0);
+  const reLeaseRev = plAccess.canRealEstate
+    ? (addonData?.realestate_collections || [])
+        .filter((c) => matchesBranch(c.branch) && (c.kind === 'rent' || c.kind === 'reservation_deposit'))
+        .reduce((s, c) => s + Number(c.amount || 0), 0)
+    : 0;
+  const reSaleProfit = plAccess.canRealEstate
+    ? (addonData?.realestate_contracts || [])
+        .filter((c) => matchesBranch(c.branch) && c.contractType === 'sale' && c.status !== 'cancelled')
+        .reduce((s, c) => s + (Number(c.totalValue || 0) - Number(c.costBasis || 0)), 0)
+    : 0;
   const realEstateNetRevenue = Math.round((reLeaseRev + reSaleProfit) * 100) / 100;
 
-  const solMaintRev = (addonData?.solar_collections || [])
-    .filter((c) => matchesBranch(c.branch) && c.kind === 'maintenance')
-    .reduce((s, c) => s + Number(c.amount || 0), 0);
-  const solInstallProfit = (addonData?.solar_projects || [])
-    .filter((p) => matchesBranch(p.branch) && p.status !== 'cancelled')
-    .reduce((s, p) => s + (Number(p.totalValue || 0) - Number(p.costBasis || 0)), 0);
+  const solMaintRev = plAccess.canSolar
+    ? (addonData?.solar_collections || [])
+        .filter((c) => matchesBranch(c.branch) && c.kind === 'maintenance')
+        .reduce((s, c) => s + Number(c.amount || 0), 0)
+    : 0;
+  const solInstallProfit = plAccess.canSolar
+    ? (addonData?.solar_projects || [])
+        .filter((p) => matchesBranch(p.branch) && p.status !== 'cancelled')
+        .reduce((s, p) => s + (Number(p.totalValue || 0) - Number(p.costBasis || 0)), 0)
+    : 0;
   const solarNetRevenue = Math.round((solMaintRev + solInstallProfit) * 100) / 100;
 
   const grossProfit = Math.round((netSalesBeforeTax - totalCogs) * 100) / 100;
@@ -175,13 +197,13 @@ export function ReportsPage() {
             <span className="text-slate-600">{t('إجمالي المشتريات المسجلة (مرجعي)', 'Total Purchases (Ref)')}</span>
             <span className="font-bold text-indigo-600">{formatMoney(totalPurchases)}</span>
           </div>
-          {realEstateNetRevenue !== 0 && (
+          {plAccess.canRealEstate && realEstateNetRevenue !== 0 && (
             <div className="flex justify-between text-sm">
               <span className="text-slate-600">{t('صافي إيرادات وأرباح العقارات', 'Real Estate Net Revenue')}</span>
               <span className="font-bold text-emerald-700">+ {formatMoney(realEstateNetRevenue)}</span>
             </div>
           )}
-          {solarNetRevenue !== 0 && (
+          {plAccess.canSolar && solarNetRevenue !== 0 && (
             <div className="flex justify-between text-sm">
               <span className="text-slate-600">{t('صافي أرباح وإيرادات الطاقة الشمسية', 'Solar Energy Net Revenue')}</span>
               <span className="font-bold text-amber-700">+ {formatMoney(solarNetRevenue)}</span>

@@ -31,6 +31,7 @@ import {
   buildAccountingSnapshot,
 } from '../utils/accountingEngine';
 import { getBranchScope, sameBranchName } from '../utils/branchAccess';
+import { getProfitLossAccess } from '../utils/planAccess';
 
 const ACCOUNTING_QUICK_ROUTES = [
   { id: 'accounts-chart', label: 'قائمة الحسابات' },
@@ -151,29 +152,45 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     }
   };
 
+  const plAccess = useMemo(
+    () =>
+      getProfitLossAccess({
+        settings,
+        plans,
+        isSuperAdmin,
+        isCompanyAdmin,
+        hasPermission,
+        showBranchFilter,
+      }),
+    [settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission, showBranchFilter]
+  );
+
   // =========================================================================
   // Shared Navigation Strip across all 10 Accounting Routes
   // =========================================================================
-  const renderAccountingNavStrip = () => (
-    <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 flex flex-wrap gap-1 no-print overflow-x-auto">
-      {ACCOUNTING_QUICK_ROUTES.map((r) => {
-        const active = mode === r.id;
-        return (
-          <button
-            key={r.id}
-            onClick={() => onSelectTab?.(r.id)}
-            className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap ${
-              active
-                ? 'gradient-brand-rtl text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            {r.label}
-          </button>
-        );
-      })}
-    </div>
-  );
+  const renderAccountingNavStrip = () => {
+    const visibleRoutes = ACCOUNTING_QUICK_ROUTES.filter((r) => r.id === mode || plAccess.canAccessNavTab(r.id));
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-1.5 flex flex-wrap gap-1 no-print overflow-x-auto">
+        {visibleRoutes.map((r) => {
+          const active = mode === r.id;
+          return (
+            <button
+              key={r.id}
+              onClick={() => onSelectTab?.(r.id)}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap ${
+                active
+                  ? 'gradient-brand-rtl text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {r.label}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
 
   // =========================================================================
   // Local States for Accounts Chart & Account Book
@@ -1473,27 +1490,29 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     const pStockAdjRecovered = fAdjustments.reduce((s, a) => s + Number(a.recoveredAmount || 0), 0);
     const pStockAdjNetLoss = Math.round((pStockAdjTotalLoss - pStockAdjRecovered) * 100) / 100;
 
-    // Realized Installment Interest Revenue (pro-rata earned on collected installment amounts)
+    // Realized Installment Interest Revenue (strictly gated by subscriber plan & permissions)
     let pInstallmentInterest = 0;
-    (installments || []).forEach((pl) => {
-      (pl.schedule || []).forEach((r) => {
-        const paidAmt = Number(r.paidAmount || 0);
-        const totalRow = Number(r.totalAmount ?? r.amount ?? 0);
-        const rowInt = Number(r.interest || 0);
-        if (paidAmt <= 0 || totalRow <= 0 || rowInt <= 0) return;
-        const pDate = r.paidDate || pl.startDate || '';
-        if (dateFrom && pDate && pDate < dateFrom) return;
-        if (dateTo && pDate && pDate > dateTo) return;
-        if (effectiveBranchFilter !== 'all' && r.branch && !matchPlBranch(r.branch)) return;
-        const ratio = Math.min(1, paidAmt / totalRow);
-        pInstallmentInterest += rowInt * ratio;
+    if (plAccess.canInstallments) {
+      (installments || []).forEach((pl) => {
+        (pl.schedule || []).forEach((r) => {
+          const paidAmt = Number(r.paidAmount || 0);
+          const totalRow = Number(r.totalAmount ?? r.amount ?? 0);
+          const rowInt = Number(r.interest || 0);
+          if (paidAmt <= 0 || totalRow <= 0 || rowInt <= 0) return;
+          const pDate = r.paidDate || pl.startDate || '';
+          if (dateFrom && pDate && pDate < dateFrom) return;
+          if (dateTo && pDate && pDate > dateTo) return;
+          if (effectiveBranchFilter !== 'all' && r.branch && !matchPlBranch(r.branch)) return;
+          const ratio = Math.min(1, paidAmt / totalRow);
+          pInstallmentInterest += rowInt * ratio;
+        });
       });
-    });
-    pInstallmentInterest = Math.round(pInstallmentInterest * 100) / 100;
+      pInstallmentInterest = Math.round(pInstallmentInterest * 100) / 100;
+    }
 
-    // Real Estate Revenues & Net Sale Profits (Rent/Deposits + Sale Contract Margin)
-    const reCollections = Array.isArray(addonData.realestate_collections) ? addonData.realestate_collections : [];
-    const reContracts = Array.isArray(addonData.realestate_contracts) ? addonData.realestate_contracts : [];
+    // Real Estate Revenues & Net Sale Profits (strictly gated by plan, enabledPages & role permissions)
+    const reCollections = plAccess.canRealEstate && Array.isArray(addonData.realestate_collections) ? addonData.realestate_collections : [];
+    const reContracts = plAccess.canRealEstate && Array.isArray(addonData.realestate_contracts) ? addonData.realestate_contracts : [];
     const fReCollections = reCollections.filter(
       (rc) =>
         matchPlBranch(rc.branch) &&
@@ -1516,15 +1535,17 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     const pRealEstateSaleVal = Math.round(fReSaleContracts.reduce((s, c) => s + Number(c.totalValue || 0), 0) * 100) / 100;
     const pRealEstateSaleCost = Math.round(fReSaleContracts.reduce((s, c) => s + Number(c.costBasis || 0), 0) * 100) / 100;
     const pRealEstateSaleProfit = Math.round((pRealEstateSaleVal - pRealEstateSaleCost) * 100) / 100;
-    const pRealEstateExp = Math.round(
-      fExpenses
-        .filter((e) => e.moduleSource === 'realestate' || String(e.category || '').includes('عقار') || String(e.category || '').includes('عمولات عقارية'))
-        .reduce((s, e) => s + Number(e.amount || 0), 0) * 100
-    ) / 100;
+    const pRealEstateExp = plAccess.canRealEstate
+      ? Math.round(
+          fExpenses
+            .filter((e) => e.moduleSource === 'realestate' || String(e.category || '').includes('عقار') || String(e.category || '').includes('عمولات عقارية'))
+            .reduce((s, e) => s + Number(e.amount || 0), 0) * 100
+        ) / 100
+      : 0;
 
-    // Solar Energy Revenues & Net Contract Profits (Contracts Margin + Maintenance Collections)
-    const solarCols = Array.isArray(addonData.solar_collections) ? addonData.solar_collections : [];
-    const solarProjs = Array.isArray(addonData.solar_projects) ? addonData.solar_projects : [];
+    // Solar Energy Revenues & Net Contract Profits (strictly gated by plan, enabledPages & role permissions)
+    const solarCols = plAccess.canSolar && Array.isArray(addonData.solar_collections) ? addonData.solar_collections : [];
+    const solarProjs = plAccess.canSolar && Array.isArray(addonData.solar_projects) ? addonData.solar_projects : [];
     const fSolarCols = solarCols.filter(
       (sc) =>
         matchPlBranch(sc.branch) &&
@@ -1544,29 +1565,34 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
     const pSolarInstallProfit = Math.round(
       fSolarProjs.reduce((s, sp) => s + (Number(sp.totalValue || 0) - Number(sp.costBasis || 0)), 0) * 100
     ) / 100;
-    const pSolarExp = Math.round(
-      fExpenses
-        .filter((e) => e.moduleSource === 'solar' || String(e.category || '').includes('طاقة شمسية') || String(e.category || '').includes('تركيبات شمسية'))
-        .reduce((s, e) => s + Number(e.amount || 0), 0) * 100
-    ) / 100;
+    const pSolarExp = plAccess.canSolar
+      ? Math.round(
+          fExpenses
+            .filter((e) => e.moduleSource === 'solar' || String(e.category || '').includes('طاقة شمسية') || String(e.category || '').includes('تركيبات شمسية'))
+            .reduce((s, e) => s + Number(e.amount || 0), 0) * 100
+        ) / 100
+      : 0;
 
     // Exact COGS for active sales + uncosted item count transparency
     let pCogs = 0;
     let uncostedItemsCount = 0;
 
-    // Build exact breakdown dimensions matching pNetSales - pCogs === pGross down to the penny
+    // Only expose P&L breakdown pages allowed by subscriber plan, enabled module pages & role permissions
     const breakdownTabs = [
-      { id: 'products', label: 'الربح حسب الاصناف' },
-      { id: 'categories', label: 'الربح حسب المجموعات' },
-      { id: 'brands', label: 'الربح حسب الماركات' },
-      { id: 'branches', label: 'الربح حسب الفروع' },
-      { id: 'invoices', label: 'الربح حسب الفاتورة' },
+      ...(plAccess.canProducts ? [{ id: 'products', label: 'الربح حسب الاصناف' }] : []),
+      ...(plAccess.canCategories ? [{ id: 'categories', label: 'الربح حسب المجموعات' }] : []),
+      ...(plAccess.canBrands ? [{ id: 'brands', label: 'الربح حسب الماركات' }] : []),
+      ...(plAccess.canBranches ? [{ id: 'branches', label: 'الربح حسب الفروع' }] : []),
+      ...(plAccess.canInvoices ? [{ id: 'invoices', label: 'الربح حسب الفاتورة' }] : []),
       { id: 'dates', label: 'الربح حسب التاريخ' },
-      { id: 'customers', label: 'الربح حسب العملاء' },
+      ...(plAccess.canCustomers ? [{ id: 'customers', label: 'الربح حسب العملاء' }] : []),
       { id: 'weekdays', label: 'الربح حسب ايام الاسبوع' },
-      { id: 'realestate', label: 'الربح حسب العقارات' },
-      { id: 'solar', label: 'الربح حسب الطاقة الشمسية' },
+      ...(plAccess.canRealEstate ? [{ id: 'realestate', label: 'الربح حسب العقارات' }] : []),
+      ...(plAccess.canSolar ? [{ id: 'solar', label: 'الربح حسب الطاقة الشمسية' }] : []),
     ];
+    const activePlTab = breakdownTabs.some((tb) => tb.id === plTab)
+      ? plTab
+      : breakdownTabs[0]?.id || 'dates';
 
     const weekdayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
     const breakdownMap = {}; // key -> { sales, cost, profit }
@@ -1600,40 +1626,40 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
 
       pCogs += invCogs;
 
-      if (plTab === 'products') {
+      if (activePlTab === 'products') {
         if (itemEntries.length) {
           itemEntries.forEach(({ it, lineSalesNet, lineCost }) => addBreakdown(it.name || 'صنف', lineSalesNet, lineCost));
         } else {
           addBreakdown(`فاتورة ${inv.invoiceNumber || inv.id}`, invNetSales, 0);
         }
-      } else if (plTab === 'categories') {
+      } else if (activePlTab === 'categories') {
         if (itemEntries.length) {
           itemEntries.forEach(({ prod, lineSalesNet, lineCost }) => addBreakdown(prod?.category || 'عام', lineSalesNet, lineCost));
         } else {
           addBreakdown('عام', invNetSales, 0);
         }
-      } else if (plTab === 'brands') {
+      } else if (activePlTab === 'brands') {
         if (itemEntries.length) {
           itemEntries.forEach(({ prod, lineSalesNet, lineCost }) => addBreakdown(prod?.brand || 'بدون ماركة', lineSalesNet, lineCost));
         } else {
           addBreakdown('بدون ماركة', invNetSales, 0);
         }
-      } else if (plTab === 'branches') {
+      } else if (activePlTab === 'branches') {
         addBreakdown(inv.branch || inv.branchName || settings.branchName || 'الفرع الرئيسي', invNetSales, invCogs);
-      } else if (plTab === 'invoices') {
+      } else if (activePlTab === 'invoices') {
         addBreakdown(`${inv.invoiceNumber || inv.id} — ${inv.customerName || 'عميل نقدي'}`, invNetSales, invCogs);
-      } else if (plTab === 'dates') {
+      } else if (activePlTab === 'dates') {
         addBreakdown(inv.date || todayIso, invNetSales, invCogs);
-      } else if (plTab === 'customers') {
+      } else if (activePlTab === 'customers') {
         addBreakdown(inv.customerName || 'عميل نقدي', invNetSales, invCogs);
-      } else if (plTab === 'weekdays') {
+      } else if (activePlTab === 'weekdays') {
         const d = new Date(inv.date || todayIso);
         addBreakdown(weekdayNames[isNaN(d.getDay()) ? 0 : d.getDay()], invNetSales, invCogs);
       }
     });
 
     pCogs = Math.round(pCogs * 100) / 100;
-    if (plTab === 'realestate') {
+    if (activePlTab === 'realestate' && plAccess.canRealEstate) {
       fReSaleContracts.forEach((c) => {
         addBreakdown(`[بيع] ${c.unitTitle || c.contractNo}`, Number(c.totalValue || 0), Number(c.costBasis || 0));
       });
@@ -1643,7 +1669,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
           addBreakdown(`[إيجار/حجز] ${rc.unitTitle || rc.contractNo}`, Number(rc.amount || 0), 0);
         });
     }
-    if (plTab === 'solar') {
+    if (activePlTab === 'solar' && plAccess.canSolar) {
       fSolarProjs.forEach((sp) => {
         addBreakdown(`[تركيب] ${sp.title || sp.contractNo}`, Number(sp.totalValue || 0), Number(sp.costBasis || 0));
       });
@@ -1778,17 +1804,31 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
               {[
                 ['صافي مبيعات البضاعة والخدمات (بعد الخصم والمرتجع):', pNetSales, true],
                 ['إجمالي الفواتير قبل الخصم (للمعلومية):', pGrossSalesBeforeDisc, false],
-                ['رسوم شحن وتوصيل المبيعات:', pSalesShip, true],
+                ...(plAccess.canShipments ? [['رسوم شحن وتوصيل المبيعات:', pSalesShip, true]] : []),
                 ['رسوم بيعية وإدارية مضافة:', pSalesExtraFees, true],
-                ['فوائد التقسيط المحققة (المحصلة فعلياً):', pInstallmentInterest, true],
-                ['إيرادات الإيجارات والحجوزات العقارية:', pRealEstateLeaseRev, true],
-                ['صافي أرباح مبيعات العقارات (بعد تكلفة الوحدة):', pRealEstateSaleProfit, true],
-                ['إيرادات صيانة الطاقة الشمسية:', pSolarMaintRev, true],
-                ['صافي أرباح عقود الطاقة الشمسية (بعد تكلفة المعدات):', pSolarInstallProfit, true],
-                ['خصومات مشتريات مكتسبة:', pPurchaseDiscounts, true],
+                ...(plAccess.canInstallments ? [['فوائد التقسيط المحققة (المحصلة فعلياً):', pInstallmentInterest, true]] : []),
+                ...(plAccess.canRealEstate
+                  ? [
+                      ['إيرادات الإيجارات والحجوزات العقارية:', pRealEstateLeaseRev, true],
+                      ['صافي أرباح مبيعات العقارات (بعد تكلفة الوحدة):', pRealEstateSaleProfit, true],
+                    ]
+                  : []),
+                ...(plAccess.canSolar
+                  ? [
+                      ['إيرادات صيانة الطاقة الشمسية:', pSolarMaintRev, true],
+                      ['صافي أرباح عقود الطاقة الشمسية (بعد تكلفة المعدات):', pSolarInstallProfit, true],
+                    ]
+                  : []),
+                ...(plAccess.canPurchases
+                  ? [
+                      ['خصومات مشتريات مكتسبة:', pPurchaseDiscounts, true],
+                    ]
+                  : []),
                 ['فروقات تقريب السعر:', pRoundOff, true],
                 ['إجمالي المخزون المسترد من المرتجعات (بالتكلفة):', pReturnedCogs, false],
-                ['إجمالي مرجع المشتريات (مسترد من الموردين):', pPurchaseReturns, false],
+                ...(plAccess.canPurchases
+                  ? [['إجمالي مرجع المشتريات (مسترد من الموردين):', pPurchaseReturns, false]]
+                  : []),
                 isTaxExempt
                   ? ['الوضع الضريبي (معفى ضريبة 0% — لا تُحسب بالربح والخسارة):', 0, false]
                   : ['ضريبة القيمة المضافة المحصلة (مستبعدة من الربح):', pSalesVat, false],
@@ -1811,15 +1851,19 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
               {[
                 ['تكلفة البضاعة المباعة (COGS — الفواتير النشطة):', pCogs, true],
                 ['مجموع المصاريف التشغيلية:', pExp, true],
-                ...(pRealEstateExp > 0 ? [['منها مصروفات وعمولات عقارية (مشمولة أعلاه):', pRealEstateExp, false]] : []),
-                ...(pSolarExp > 0 ? [['منها مصروفات الطاقة الشمسية (مشمولة أعلاه):', pSolarExp, false]] : []),
-                ['رسوم شحن وتوصيل المشتريات:', pPurchShip, true],
-                ['نفقات إضافية للمشتريات:', pPurchExtra, true],
-                ['تكاليف النقل المخزني:', pTransferCosts, true],
+                ...(plAccess.canRealEstate && pRealEstateExp > 0 ? [['منها مصروفات وعمولات عقارية (مشمولة أعلاه):', pRealEstateExp, false]] : []),
+                ...(plAccess.canSolar && pSolarExp > 0 ? [['منها مصروفات الطاقة الشمسية (مشمولة أعلاه):', pSolarExp, false]] : []),
+                ...(plAccess.canPurchases
+                  ? [
+                      ['رسوم شحن وتوصيل المشتريات:', pPurchShip, true],
+                      ['نفقات إضافية للمشتريات:', pPurchExtra, true],
+                    ]
+                  : []),
+                ...(plAccess.canStockTransfers ? [['تكاليف النقل المخزني:', pTransferCosts, true]] : []),
                 ['صافي خسائر / فروقات الجرد والتالف:', Math.max(0, pStockAdjNetLoss), true],
                 ['إجمالي مرجع المبيعات (مخصوم من المبيعات النشطة):', pSalesReturnsVal, false],
                 ['خصومات مبيعات مسموح بها (مخصومة للوصول للصافي):', pSalesDisc, false],
-                ['إجمالي المشتريات للفترة (مرجعي — المخزون غير المباع أصل):', pPurch, false],
+                ...(plAccess.canPurchases ? [['إجمالي المشتريات للفترة (مرجعي — المخزون غير المباع أصل):', pPurch, false]] : []),
                 ['إجمالي المبيعات شامل الضريبة والشحن (مرجعي):', pSalesInclAll, false],
               ].map(([lbl, val, isCounted], idx) => (
                 <div key={idx} className={`px-4 py-2.5 flex items-center justify-between ${isCounted ? '' : 'bg-slate-50/60'}`}>
@@ -1876,7 +1920,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                 key={tb.id}
                 onClick={() => setPlTab(tb.id)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition ${
-                  plTab === tb.id ? 'gradient-brand-rtl text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  activePlTab === tb.id ? 'gradient-brand-rtl text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
                 {tb.label}
@@ -1891,7 +1935,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
               className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-56 outline-none"
             />
             <ExcelToolbar
-              fileName={`تقرير-الربح-${plTab}`}
+              fileName={`تقرير-الربح-${activePlTab}`}
               sheetName="الربح"
               headers={['البند', 'صافي المبيعات', 'التكلفة', 'مجمل الربح', 'هامش %']}
               rows={breakdownRows.map((r) => [r.label, r.sales, r.cost, r.profit, `${r.marginPct}%`])}
@@ -1901,7 +1945,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
             <table className="w-full text-xs">
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
-                  <th className="px-4 py-2.5 text-start">{breakdownTabs.find((b) => b.id === plTab)?.label}</th>
+                  <th className="px-4 py-2.5 text-start">{breakdownTabs.find((b) => b.id === activePlTab)?.label}</th>
                   <th className="px-4 py-2.5 text-end">{t('صافي المبيعات', 'Net Sales')}</th>
                   <th className="px-4 py-2.5 text-end">{t('التكلفة (COGS)', 'Cost')}</th>
                   <th className="px-4 py-2.5 text-end">{t('اجمالي الربح', 'Gross Profit')}</th>

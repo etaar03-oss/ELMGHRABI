@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { downloadExcelCsv } from '../components/ExcelToolbar';
+import { hasMultiBranchEntitlement } from '../utils/branchAccess';
+import { getProfitLossAccess } from '../utils/planAccess';
 
 export function ManagementSuitePage({ mode }) {
   const {
@@ -31,6 +33,10 @@ export function ManagementSuitePage({ mode }) {
     addonData,
     user,
     settings,
+    plans,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
     saveCheck,
     removeCheck,
     createStaffAccount,
@@ -447,16 +453,26 @@ export function ManagementSuitePage({ mode }) {
   // 5. /reports/profit-loss — الدخل (الربح / الخسارة) + 8 Breakdown Tabs
   // =========================================================================
   if (mode === 'profit-loss') {
+    const showBranchFilter = hasMultiBranchEntitlement({ settings, plans, isSuperAdmin });
+    const plAccess = getProfitLossAccess({
+      settings,
+      plans,
+      isSuperAdmin,
+      isCompanyAdmin,
+      hasPermission,
+      showBranchFilter,
+    });
     const breakdownTabs = [
-      { id: 'products', label: t('الربح حسب الأصناف', 'By Products') },
-      { id: 'categories', label: t('الربح حسب المجموعات', 'By Categories') },
-      { id: 'brands', label: t('الربح حسب الماركات', 'By Brands') },
-      { id: 'branches', label: t('الربح حسب الفروع', 'By Branches') },
-      { id: 'invoices', label: t('الربح حسب الفاتورة', 'By Invoice') },
+      ...(plAccess.canProducts ? [{ id: 'products', label: t('الربح حسب الأصناف', 'By Products') }] : []),
+      ...(plAccess.canCategories ? [{ id: 'categories', label: t('الربح حسب المجموعات', 'By Categories') }] : []),
+      ...(plAccess.canBrands ? [{ id: 'brands', label: t('الربح حسب الماركات', 'By Brands') }] : []),
+      ...(plAccess.canBranches ? [{ id: 'branches', label: t('الربح حسب الفروع', 'By Branches') }] : []),
+      ...(plAccess.canInvoices ? [{ id: 'invoices', label: t('الربح حسب الفاتورة', 'By Invoice') }] : []),
       { id: 'dates', label: t('الربح حسب التاريخ', 'By Date') },
-      { id: 'customers', label: t('الربح حسب العملاء', 'By Customers') },
+      ...(plAccess.canCustomers ? [{ id: 'customers', label: t('الربح حسب العملاء', 'By Customers') }] : []),
       { id: 'days', label: t('الربح حسب أيام الأسبوع', 'By Day') },
     ];
+    const activePlTab = breakdownTabs.some((bt) => bt.id === plTab) ? plTab : breakdownTabs[0]?.id || 'dates';
 
     return (
       <div className="space-y-5">
@@ -512,7 +528,7 @@ export function ManagementSuitePage({ mode }) {
                 key={bt.id}
                 onClick={() => setPlTab(bt.id)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer ${
-                  plTab === bt.id ? 'gradient-brand-rtl text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  activePlTab === bt.id ? 'gradient-brand-rtl text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
                 {bt.label}
@@ -527,16 +543,16 @@ export function ManagementSuitePage({ mode }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {plTab === 'customers' || plTab === 'invoices'
+              {activePlTab === 'customers' || activePlTab === 'invoices'
                 ? invoices.map((inv) => (
                     <tr key={inv.id}>
-                      <td className="px-4 py-2.5 font-bold">{plTab === 'customers' ? inv.customerName : inv.invoiceNumber}</td>
+                      <td className="px-4 py-2.5 font-bold">{activePlTab === 'customers' ? inv.customerName : inv.invoiceNumber}</td>
                       <td className="px-4 py-2.5 text-end font-black text-emerald-700">{formatMoney(Math.round(Number(inv.total) * 0.32))}</td>
                     </tr>
                   ))
                 : products.slice(0, 6).map((p) => (
                     <tr key={p.id}>
-                      <td className="px-4 py-2.5 font-bold">{plTab === 'categories' ? p.category : p.name}</td>
+                      <td className="px-4 py-2.5 font-bold">{activePlTab === 'categories' ? p.category : p.name}</td>
                       <td className="px-4 py-2.5 text-end font-black text-emerald-700">{formatMoney(Math.max(0, p.salePrice - p.costPrice))}</td>
                     </tr>
                   ))}

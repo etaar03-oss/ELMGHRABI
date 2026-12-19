@@ -515,3 +515,38 @@ export function getPlanAccessContext({
     checkTabAccess,
   };
 }
+
+export function getProfitLossAccess({
+  settings = {},
+  plans = [],
+  isSuperAdmin = false,
+  isCompanyAdmin = true,
+  hasPermission = null,
+  showBranchFilter = false,
+}) {
+  const planAccess = getPlanAccessContext({
+    settings,
+    plans,
+    isSuperAdmin,
+    isCompanyAdmin,
+    hasPermission,
+  });
+  const can = (tabId) => Boolean(planAccess.checkTabAccess(tabId)?.allowed);
+  const canSales = can('sales') || can('pos');
+  return {
+    planAccess,
+    canAccessNavTab: can,
+    canProducts: can('products') || canSales,
+    canCategories: can('categories'),
+    canBrands: can('brands'),
+    canBranches: Boolean(showBranchFilter && can('branches')),
+    canInvoices: canSales,
+    canCustomers: can('contacts-customers') || can('contacts'),
+    canPurchases: can('purchases'),
+    canShipments: can('shipments'),
+    canStockTransfers: can('stock-transfers'),
+    canInstallments: can('installments'),
+    canRealEstate: can('realestate-reports'),
+    canSolar: can('solar-reports'),
+  };
+}
