@@ -57,6 +57,7 @@ import { MARKETPLACE_MODULES } from '../data/seedData';
 import { HowToStartWidget } from './HowToStartWidget';
 import { playNotifySound, playSaveSound, isSoundEnabled, setSoundEnabled } from '../utils/soundEffects';
 import { getPlanAccessContext } from '../utils/planAccess';
+import { safeEvaluateArithmetic } from '../utils/safeHtml';
 
 export function AppShell({
   activeTab,
@@ -650,14 +651,8 @@ export function AppShell({
     if (key === 'AC') return setCalcExpr('');
     if (key === 'CE') return setCalcExpr((p) => p.slice(0, -1));
     if (key === '=') {
-      try {
-        const sanitized = calcExpr.replace(/[^0-9+\-*/.%()]/g, '');
-        // eslint-disable-next-line no-new-func
-        const res = Function(`"use strict"; return (${sanitized || 0})`)();
-        setCalcExpr(String(Number.isFinite(res) ? Math.round(res * 1000) / 1000 : 'Error'));
-      } catch {
-        setCalcExpr('Error');
-      }
+      const res = safeEvaluateArithmetic(calcExpr);
+      setCalcExpr(res === null ? 'Error' : String(res));
       return;
     }
     setCalcExpr((p) => (p === 'Error' ? key : p + key));

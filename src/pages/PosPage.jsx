@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
+import { safeEvaluateArithmetic } from '../utils/safeHtml';
 import {
   useBarcodeScanner,
   matchProductByBarcode,
@@ -684,14 +685,8 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     if (k === 'AC') return setCalcExpr('');
     if (k === 'CE') return setCalcExpr((p) => p.slice(0, -1));
     if (k === '=') {
-      try {
-        const s = calcExpr.replace(/[^0-9+\-*/.%()]/g, '');
-        // eslint-disable-next-line no-new-func
-        const r = Function(`"use strict"; return (${s || 0})`)();
-        setCalcExpr(String(Number.isFinite(r) ? Math.round(r * 1000) / 1000 : 'Error'));
-      } catch {
-        setCalcExpr('Error');
-      }
+      const r = safeEvaluateArithmetic(calcExpr);
+      setCalcExpr(r === null ? 'Error' : String(r));
       return;
     }
     setCalcExpr((p) => (p === 'Error' ? k : p + k));

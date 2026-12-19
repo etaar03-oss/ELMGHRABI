@@ -33,6 +33,7 @@ import { QrCodeSvg } from '../components/QrCodeSvg';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
 import { DebtSettlementView } from '../components/DebtSettlementView';
 import { getPlanAccessContext } from '../utils/planAccess';
+import { escapeHtml } from '../utils/safeHtml';
 
 const DEFAULT_INSTALLMENT_SYSTEMS = [
   {
@@ -379,7 +380,7 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
     const w = window.open('', '_blank', 'width=820,height=740');
     if (!w) return;
     const isThermal = mode === 'thermal';
-    w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>إيصال تحصيل قسط ${rec.receiptNo}</title>
+    w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>إيصال تحصيل قسط ${escapeHtml(rec.receiptNo)}</title>
     <style>
       @page { size: ${isThermal ? '80mm auto' : 'A4'}; margin: ${isThermal ? '4mm' : '14mm'}; }
       body { font-family: Tahoma, Arial, sans-serif; color: #111; margin: 0 auto; max-width: ${isThermal ? '72mm' : '180mm'}; padding: ${isThermal ? '4mm' : '12px'}; font-size: ${isThermal ? '11px' : '13px'}; }
@@ -392,17 +393,17 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
       .sign { margin-top: 18px; border-top: 1px dashed #94a3b8; padding-top: 8px; display: flex; justify-content: space-between; font-size: 10px; color: #475569; }
     </style></head><body>
       <div class="hdr center">
-        <div class="bold" style="font-size:${isThermal ? '15px' : '20px'}">${settings.businessName || 'المغــــــربي كلاود'}</div>
-        ${settings.phone ? `<div>هاتف: ${settings.phone}</div>` : ''}
+        <div class="bold" style="font-size:${isThermal ? '15px' : '20px'}">${escapeHtml(settings.businessName || 'المغــــــربي كلاود')}</div>
+        ${settings.phone ? `<div>هاتف: ${escapeHtml(settings.phone)}</div>` : ''}
         <div class="bold" style="margin-top:4px;font-size:${isThermal ? '13px' : '16px'};color:#059669">إيصال تحصيل قسط عميل</div>
       </div>
-      <div class="row"><span>رقم الإيصال:</span><span class="bold">${rec.receiptNo}</span></div>
-      <div class="row"><span>تاريخ التحصيل:</span><span class="bold">${rec.paidDate}</span></div>
-      <div class="row"><span>رقم الفاتورة / العقد:</span><span class="bold">${rec.invoiceNumber}</span></div>
-      <div class="row"><span>اسم العميل:</span><span class="bold">${rec.customerName}</span></div>
-      <div class="row"><span>رقم القسط:</span><span class="bold">قسط رقم #${rec.installmentNo} من ${rec.totalInstallments}</span></div>
-      <div class="row"><span>تاريخ الاستحقاق:</span><span>${rec.dueDate}</span></div>
-      <div class="row"><span>طريقة الدفع:</span><span class="bold">${rec.paymentMethod}</span></div>
+      <div class="row"><span>رقم الإيصال:</span><span class="bold">${escapeHtml(rec.receiptNo)}</span></div>
+      <div class="row"><span>تاريخ التحصيل:</span><span class="bold">${escapeHtml(rec.paidDate)}</span></div>
+      <div class="row"><span>رقم الفاتورة / العقد:</span><span class="bold">${escapeHtml(rec.invoiceNumber)}</span></div>
+      <div class="row"><span>اسم العميل:</span><span class="bold">${escapeHtml(rec.customerName)}</span></div>
+      <div class="row"><span>رقم القسط:</span><span class="bold">قسط رقم #${escapeHtml(rec.installmentNo)} من ${escapeHtml(rec.totalInstallments)}</span></div>
+      <div class="row"><span>تاريخ الاستحقاق:</span><span>${escapeHtml(rec.dueDate)}</span></div>
+      <div class="row"><span>طريقة الدفع:</span><span class="bold">${escapeHtml(rec.paymentMethod)}</span></div>
       <div class="box">
         <div class="row"><span>قيمة القسط الإجمالية:</span><span class="bold">${formatMoney(rec.installmentTotal)}</span></div>
         <div class="row"><span>إجمالي المدفوع للقسط:</span><span class="bold">${formatMoney(rec.totalPaidOnRow)}</span></div>
@@ -418,10 +419,10 @@ export function InstallmentsPage({ initialView = 'sheet', onSelectTab }) {
           <span class="bold">${rec.contractRemainingAfter <= 0.01 ? 'خالص بالكامل (0)' : formatMoney(rec.contractRemainingAfter)}</span>
         </div>
       </div>
-      ${rec.notes ? `<div class="row"><span>ملاحظات:</span><span>${rec.notes}</span></div>` : ''}
+      ${rec.notes ? `<div class="row"><span>ملاحظات:</span><span>${escapeHtml(rec.notes)}</span></div>` : ''}
       <div class="sign">
-        <span>المحصل: ${rec.collectorName || 'الإدارة'}</span>
-        <span>القائم بالطباعة: ${user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير'}</span>
+        <span>المحصل: ${escapeHtml(rec.collectorName || 'الإدارة')}</span>
+        <span>القائم بالطباعة: ${escapeHtml(user?.displayName || user?.name || user?.username || settings.ownerName || 'المدير')}</span>
         <span>توقيع المستلم: ................</span>
       </div>
       <div class="center" style="margin-top:10px;font-size:10px;color:#64748b">شكراً لتعاملكم معنا — المغــــــربي كلاود</div>

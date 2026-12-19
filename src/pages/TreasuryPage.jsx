@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { escapeHtml } from '../utils/safeHtml';
 import { getPlanAccessContext } from '../utils/planAccess';
 
 const DEFAULT_VAULT = {
@@ -848,20 +849,20 @@ export function TreasuryPage({ initialView = 'vault' }) {
     const win = window.open('', '_blank', 'width=520,height=680');
     if (!win) return;
     win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8" />
-      <title>${typeLabel} - ${rec.refNo}</title>
+      <title>${escapeHtml(typeLabel)} - ${escapeHtml(rec.refNo)}</title>
       <style>body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#0f172a;font-size:12px}.box{border:2px solid #0f172a;border-radius:14px;padding:20px;max-width:440px;margin:auto}.c{text-align:center}.r{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #cbd5e1}.amt{background:#ecfdf5;border:1px solid #10b981;border-radius:10px;padding:12px;text-align:center;font-size:18px;font-weight:900;color:#047857;margin:12px 0}</style>
       </head><body><div class="box">
-      <div class="c"><h2 style="margin:0">${settings?.businessName || 'المغــــــربي كلاود'}</h2><div style="font-weight:bold;margin-top:4px">${typeLabel}</div><div style="font-family:monospace;margin-top:2px">${rec.refNo}</div></div>
+      <div class="c"><h2 style="margin:0">${escapeHtml(settings?.businessName || 'المغــــــربي كلاود')}</h2><div style="font-weight:bold;margin-top:4px">${escapeHtml(typeLabel)}</div><div style="font-family:monospace;margin-top:2px">${escapeHtml(rec.refNo)}</div></div>
       <div class="amt">${formatMoney(rec.amount)}</div>
-      <div class="r"><span>التاريخ:</span><b>${rec.date}</b></div>
-      <div class="r"><span>الخزينة:</span><b>${rec.treasuryName || 'الخزينة الرئيسية'}</b></div>
-      <div class="r"><span>الموظف:</span><b>${rec.staffName || '—'}</b></div>
-      <div class="r"><span>الفرع:</span><b>${rec.branch || '—'}</b></div>
-      ${rec.shiftNo ? `<div class="r"><span>الشيفت:</span><b>${rec.shiftNo}</b></div>` : ''}
-      <div class="r"><span>طريقة التوريد:</span><b>${rec.paymentMethod || 'نقدي'}</b></div>
-      <div class="r"><span>المستلم / المسجل:</span><b>${rec.recordedBy || 'المدير'}</b></div>
-      <div class="r"><span>القائم بالطباعة:</span><b>${user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير'}</b></div>
-      ${rec.notes ? `<div style="margin-top:10px">ملاحظات: ${rec.notes}</div>` : ''}
+      <div class="r"><span>التاريخ:</span><b>${escapeHtml(rec.date)}</b></div>
+      <div class="r"><span>الخزينة:</span><b>${escapeHtml(rec.treasuryName || 'الخزينة الرئيسية')}</b></div>
+      <div class="r"><span>الموظف:</span><b>${escapeHtml(rec.staffName || '—')}</b></div>
+      <div class="r"><span>الفرع:</span><b>${escapeHtml(rec.branch || '—')}</b></div>
+      ${rec.shiftNo ? `<div class="r"><span>الشيفت:</span><b>${escapeHtml(rec.shiftNo)}</b></div>` : ''}
+      <div class="r"><span>طريقة التوريد:</span><b>${escapeHtml(rec.paymentMethod || 'نقدي')}</b></div>
+      <div class="r"><span>المستلم / المسجل:</span><b>${escapeHtml(rec.recordedBy || 'المدير')}</b></div>
+      <div class="r"><span>القائم بالطباعة:</span><b>${escapeHtml(user?.displayName || user?.name || user?.username || settings?.ownerName || 'المدير')}</b></div>
+      ${rec.notes ? `<div style="margin-top:10px">ملاحظات: ${escapeHtml(rec.notes)}</div>` : ''}
       <div style="display:flex;justify-content:space-between;margin-top:28px;font-weight:bold"><span>توقيع الموظف: ...............</span><span>توقيع أمين الخزينة: ...............</span></div>
       </div><script>window.onload=()=>setTimeout(()=>window.print(),300);</script></body></html>`);
     win.document.close();

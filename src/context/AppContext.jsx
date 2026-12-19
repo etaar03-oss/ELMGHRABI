@@ -1280,17 +1280,8 @@ const normalizeLoadedPlans = (rawPlans) => {
             showToast(lang === 'ar' ? 'تم تفعيل حساب المدير العام (admin) على Firebase بنجاح!' : 'Super Admin initialized on Firebase!');
             return created.user;
           } catch (createErr) {
-            console.warn('Firebase admin auto-provision fallback:', createErr);
-            const fallbackAdmin = {
-              uid: 'admin-elmghrabi',
-              email: 'admin@elmghrabi.com',
-              displayName: 'المدير العام (admin)',
-            };
-            saveLocal('demo_session', fallbackAdmin);
-            setUser(fallbackAdmin);
-            setAuthMode('demo');
-            showToast(lang === 'ar' ? 'أهلاً بك يا مدير المنصة (admin)' : 'Welcome Super Admin');
-            return fallbackAdmin;
+            console.warn('Firebase admin auto-provision blocked:', createErr);
+            throw err;
           }
         }
         throw err;
@@ -1555,7 +1546,15 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const updateSettings = async (nextSettings) => {
-    const merged = { ...settings, ...nextSettings };
+    const safePatch = { ...(nextSettings || {}) };
+    if (!isSuperAdmin) {
+      delete safePatch.isSuperAdmin;
+      delete safePatch.isSuspended;
+      if (!isCompanyAdmin && safePatch.subscription) {
+        delete safePatch.subscription;
+      }
+    }
+    const merged = { ...settings, ...safePatch };
     const bizId = activeBusinessId || user?.uid;
     if (authMode === 'firebase' && db && bizId) {
       await setDoc(doc(db, 'businesses', bizId), merged, { merge: true });
@@ -1939,6 +1938,7 @@ const normalizeLoadedPlans = (rawPlans) => {
         const currObj = CURRENCIES.find((c) => c.code === settings.currency) || CURRENCIES[0];
         const publicPatch = {
           storeId: bizId,
+          businessId: bizId,
           storeSlug: activeSlug,
           storeName: cfg.storeName || settings.businessName || 'متجر المغربي',
           whatsapp: cfg.whatsappNumber || settings.phone || '01124158545',
@@ -3590,6 +3590,7 @@ const normalizeLoadedPlans = (rawPlans) => {
 
   // Super Admin actions
   const adminUpdateTenantSubscription = async (tenantId, subPatch) => {
+    if (!isSuperAdmin) return;
     const target = allTenants.find((x) => x.id === tenantId);
     const wasTrial = target?.subscription?.status === 'trial';
     const nextSub = { ...DEFAULT_SETTINGS.subscription, billingCycle: 'monthly', ...(target?.subscription || {}), ...subPatch };
@@ -3751,6 +3752,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const adminApproveRequest = async (req, overridePlanId = null, overrideDays = null) => {
+    if (!isSuperAdmin) return;
     const fallbackTenant =
       allTenants.find((x) => x.id === req.tenantId) ||
       allTenants.find((x) => req.email && x.email && x.email.toLowerCase() === req.email.toLowerCase()) ||
@@ -3843,6 +3845,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const adminRejectRequest = async (req, rejectReason = '') => {
+    if (!isSuperAdmin) return;
     const reqPatch = {
       status: 'rejected',
       rejectReason: String(rejectReason || '').trim(),
@@ -3859,6 +3862,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const adminDeleteRequest = async (reqId) => {
+    if (!isSuperAdmin) return;
     if (authMode === 'firebase' && db) {
       await deleteDoc(doc(db, 'subscriptionRequests', reqId));
     } else {
@@ -3868,6 +3872,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const adminSavePlans = async (updatedPlans) => {
+    if (!isSuperAdmin) return false;
     const normalized = JSON.parse(
       JSON.stringify(
         (updatedPlans || []).map((p) => ({
@@ -3978,6 +3983,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const adminSaveAnnouncement = async (announcement) => {
+    if (!isSuperAdmin) return;
     if (authMode === 'firebase' && db) {
       await setDoc(doc(db, 'platform', 'config'), { announcement }, { merge: true });
     } else {
@@ -3987,6 +3993,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const adminSaveTutorials = async (nextTutorials) => {
+    if (!isSuperAdmin) return;
     if (authMode === 'firebase' && db) {
       await setDoc(doc(db, 'platform', 'config'), { tutorialVideos: nextTutorials }, { merge: true });
     } else {
@@ -3996,6 +4003,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const adminSaveTrialSettings = async (nextRaw) => {
+    if (!isSuperAdmin) return trialSettings;
     const cleaned = {
       ...DEFAULT_TRIAL_SETTINGS,
       ...nextRaw,
@@ -4057,6 +4065,7 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const adminSaveQuickLinks = async (nextLinks) => {
+    if (!isSuperAdmin) return quickLinksConfig;
     const cleaned = sanitizeQuickLinks(nextLinks);
     setQuickLinksConfig(cleaned);
     saveLocal('quickLinksConfig', cleaned);

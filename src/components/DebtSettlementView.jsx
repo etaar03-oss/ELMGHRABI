@@ -21,6 +21,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from './ExcelToolbar';
 import { getPlanAccessContext } from '../utils/planAccess';
+import { escapeHtml } from '../utils/safeHtml';
 
 export function DebtSettlementView({ onOpenInstallmentSheet }) {
   const {
@@ -389,16 +390,16 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
       .map(
         (al) => `
       <tr>
-        <td style="padding:5px 4px;border-bottom:1px solid #e2e8f0;">${al.invoiceNumber || '—'}</td>
-        <td style="padding:5px 4px;border-bottom:1px solid #e2e8f0;text-align:center;">#${al.installmentNo} / ${al.totalInstallments}</td>
-        <td style="padding:5px 4px;border-bottom:1px solid #e2e8f0;text-align:center;">${al.dueDate || '—'}</td>
+        <td style="padding:5px 4px;border-bottom:1px solid #e2e8f0;">${escapeHtml(al.invoiceNumber || '—')}</td>
+        <td style="padding:5px 4px;border-bottom:1px solid #e2e8f0;text-align:center;">#${escapeHtml(al.installmentNo)} / ${escapeHtml(al.totalInstallments)}</td>
+        <td style="padding:5px 4px;border-bottom:1px solid #e2e8f0;text-align:center;">${escapeHtml(al.dueDate || '—')}</td>
         <td style="padding:5px 4px;border-bottom:1px solid #e2e8f0;text-align:end;font-weight:800;color:#059669;">${formatMoney(al.paidNow)}</td>
         <td style="padding:5px 4px;border-bottom:1px solid #e2e8f0;text-align:end;">${al.remainingOnRowAfter <= 0.01 ? 'مسدد' : formatMoney(al.remainingOnRowAfter)}</td>
       </tr>`
       )
       .join('');
 
-    w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>إيصال سداد مديونية ${voucher.receiptNo}</title>
+    w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>إيصال سداد مديونية ${escapeHtml(voucher.receiptNo)}</title>
     <style>
       @page { size: ${isThermal ? '80mm auto' : 'A4'}; margin: ${isThermal ? '4mm' : '14mm'}; }
       body { font-family: Tahoma, Arial, sans-serif; color: #0f172a; margin: 0 auto; max-width: ${isThermal ? '72mm' : '182mm'}; padding: ${isThermal ? '4mm' : '14px'}; font-size: ${isThermal ? '11px' : '13px'}; line-height: 1.5; }
@@ -413,16 +414,16 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
       .sign { margin-top: 18px; border-top: 1px dashed #94a3b8; padding-top: 8px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: ${isThermal ? '9.5px' : '11px'}; color: #475569; }
     </style></head><body>
       <div class="hdr center">
-        <div class="bold" style="font-size:${isThermal ? '15px' : '21px'}">${settings?.businessName || 'المغــــــربي كلاود'}</div>
-        ${settings?.phone ? `<div>هاتف: ${settings.phone}</div>` : ''}
+        <div class="bold" style="font-size:${isThermal ? '15px' : '21px'}">${escapeHtml(settings?.businessName || 'المغــــــربي كلاود')}</div>
+        ${settings?.phone ? `<div>هاتف: ${escapeHtml(settings.phone)}</div>` : ''}
         <div class="bold" style="margin-top:4px;font-size:${isThermal ? '13px' : '16px'};color:#059669">إيصال سداد مديونية وأقساط</div>
       </div>
 
-      <div class="row"><span>رقم الإيصال:</span><span class="bold">${voucher.receiptNo}</span></div>
-      <div class="row"><span>تاريخ السداد:</span><span class="bold">${voucher.paidDate}</span></div>
-      <div class="row"><span>اسم العميل:</span><span class="bold">${voucher.customerName}</span></div>
-      ${voucher.customerPhone ? `<div class="row"><span>هاتف العميل:</span><span class="bold">${voucher.customerPhone}</span></div>` : ''}
-      <div class="row"><span>طريقة الدفع:</span><span class="bold">${voucher.paymentMethod}</span></div>
+      <div class="row"><span>رقم الإيصال:</span><span class="bold">${escapeHtml(voucher.receiptNo)}</span></div>
+      <div class="row"><span>تاريخ السداد:</span><span class="bold">${escapeHtml(voucher.paidDate)}</span></div>
+      <div class="row"><span>اسم العميل:</span><span class="bold">${escapeHtml(voucher.customerName)}</span></div>
+      ${voucher.customerPhone ? `<div class="row"><span>هاتف العميل:</span><span class="bold">${escapeHtml(voucher.customerPhone)}</span></div>` : ''}
+      <div class="row"><span>طريقة الدفع:</span><span class="bold">${escapeHtml(voucher.paymentMethod)}</span></div>
 
       <div class="box">
         <div class="row"><span>إجمالي المديونية قبل السداد:</span><span class="bold">${formatMoney(voucher.debtBefore)}</span></div>
@@ -436,7 +437,7 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
       ${Array.isArray(voucher.paymentBreakdown) && voucher.paymentBreakdown.length > 1 ? `
         <div class="box">
           <div class="bold" style="margin-bottom:4px;">تفاصيل طرق السداد:</div>
-          ${voucher.paymentBreakdown.map((sp) => `<div class="row"><span>${sp.method}</span><span class="bold">${formatMoney(sp.amount)}</span></div>`).join('')}
+          ${voucher.paymentBreakdown.map((sp) => `<div class="row"><span>${escapeHtml(sp.method)}</span><span class="bold">${formatMoney(sp.amount)}</span></div>`).join('')}
         </div>
       ` : ''}
 
@@ -465,11 +466,11 @@ export function DebtSettlementView({ onOpenInstallmentSheet }) {
         </div>
       ` : ''}
 
-      ${voucher.notes ? `<div class="row" style="margin-top:8px;"><span>ملاحظات:</span><span>${voucher.notes}</span></div>` : ''}
+      ${voucher.notes ? `<div class="row" style="margin-top:8px;"><span>ملاحظات:</span><span>${escapeHtml(voucher.notes)}</span></div>` : ''}
 
       <div class="sign">
-        <span>المحصل: ${voucher.collectorName || 'الإدارة'}</span>
-        <span>القائم بالطباعة: ${currentPrinterName}</span>
+        <span>المحصل: ${escapeHtml(voucher.collectorName || 'الإدارة')}</span>
+        <span>القائم بالطباعة: ${escapeHtml(currentPrinterName)}</span>
         <span>توقيع المستلم: ................</span>
       </div>
       <div class="center" style="margin-top:10px;font-size:10px;color:#64748b">شكراً لتعاملكم معنا — تم التطوير @ ELMGHRABI</div>
