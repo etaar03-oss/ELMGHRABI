@@ -4,6 +4,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
+  updatePassword,
   signOut,
   EmailAuthProvider,
   reauthenticateWithCredential,
@@ -3628,6 +3629,86 @@ const normalizeLoadedPlans = (rawPlans) => {
     };
   };
 
+  const changeOwnPassword = async (currentPassword, newPassword) => {
+    const curr = String(currentPassword || '');
+    const next = String(newPassword || '');
+    if (!curr.trim()) {
+      return {
+        ok: false,
+        error: lang === 'ar' ? 'يرجى إدخال كلمة المرور الحالية أولاً' : 'Current password is required',
+      };
+    }
+    if (next.length < 6) {
+      return {
+        ok: false,
+        error: lang === 'ar' ? 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل' : 'Password must be at least 6 characters',
+      };
+    }
+    if (authMode === 'firebase' && auth?.currentUser?.email) {
+      try {
+        const cred = EmailAuthProvider.credential(auth.currentUser.email, curr);
+        await reauthenticateWithCredential(auth.currentUser, cred);
+        await updatePassword(auth.currentUser, next);
+        showToast(lang === 'ar' ? 'تم تغيير كلمة المرور بنجاح' : 'Password updated successfully');
+        return { ok: true };
+      } catch (err) {
+        const code = String(err?.code || '');
+        const errorMsg =
+          code.includes('wrong-password') || code.includes('invalid-credential')
+            ? lang === 'ar'
+              ? 'كلمة المرور الحالية غير صحيحة'
+              : 'Current password is incorrect'
+            : code.includes('weak-password')
+            ? lang === 'ar'
+              ? 'كلمة المرور الجديدة ضعيفة جداً (6 أحرف على الأقل)'
+              : 'New password is too weak'
+            : code.includes('too-many-requests')
+            ? lang === 'ar'
+              ? 'محاولات كثيرة خاطئة — يرجى الانتظار قليلاً ثم المحاولة'
+              : 'Too many attempts. Please wait and try again.'
+            : code.includes('requires-recent-login')
+            ? lang === 'ar'
+              ? 'يرجى إعادة تسجيل الدخول ثم المحاولة مرة أخرى'
+              : 'Please sign in again and retry'
+            : lang === 'ar'
+            ? 'تعذر تحديث كلمة المرور، يرجى التحقق والمحاولة مرة أخرى'
+            : 'Could not update password';
+        return { ok: false, error: errorMsg };
+      }
+    }
+
+    // Demo / local staff fallback
+    const localAliases = loadLocal('staffLoginAliases', []) || [];
+    const localStaff = loadLocal('staffMembers', []) || [];
+    const myId = user?.uid;
+    const matched =
+      localStaff.find((s) => s.uid === myId || s.id === myId) ||
+      localAliases.find((a) => a.uid === myId);
+    if (matched) {
+      const savedPass = matched.localPassword || matched._localPassword;
+      if (savedPass && savedPass !== curr) {
+        return {
+          ok: false,
+          error: lang === 'ar' ? 'كلمة المرور الحالية غير صحيحة' : 'Current password is incorrect',
+        };
+      }
+      saveLocal(
+        'staffLoginAliases',
+        localAliases.map((a) => (a.uid === myId ? { ...a, localPassword: next } : a))
+      );
+      saveLocal(
+        'staffMembers',
+        localStaff.map((s) => (s.uid === myId || s.id === myId ? { ...s, localPassword: next } : s))
+      );
+      showToast(lang === 'ar' ? 'تم تحديث كلمة المرور المحلية بنجاح' : 'Local password updated');
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      error: lang === 'ar' ? 'تعذر تغيير كلمة المرور في الوضع التجريبي المحلي' : 'Cannot change password in local demo mode',
+    };
+  };
+
   const resetCurrentPageData = async (tabId) => {
     if (!isSuperAdmin) {
       denyNoPerm('تصفير بيانات الصفحة');
@@ -5171,6 +5252,7 @@ const normalizeLoadedPlans = (rawPlans) => {
         resetTenantData,
         resetCurrentPageData,
         verifyResetPassword,
+        changeOwnPassword,
         toggleModule,
         startModuleTrial,
         checkoutMarketplaceCart,

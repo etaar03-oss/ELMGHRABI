@@ -55,6 +55,9 @@ import {
   Sun,
   RotateCcw,
   Lock,
+  KeyRound,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
@@ -104,6 +107,7 @@ export function AppShell({
     resetCurrentPageData,
     resetTenantData,
     verifyResetPassword,
+    changeOwnPassword,
     toast,
   } = useApp();
 
@@ -132,6 +136,11 @@ export function AppShell({
   const [adminResetBusy, setAdminResetBusy] = useState(false);
   const [adminResetPwd, setAdminResetPwd] = useState('');
   const [adminResetErr, setAdminResetErr] = useState('');
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [pwdForm, setPwdForm] = useState({ current: '', next: '', confirm: '' });
+  const [pwdShow, setPwdShow] = useState({ current: false, next: false, confirm: false });
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [pwdErr, setPwdErr] = useState('');
 
   // Close all open sidebar menus, accordions, search, popovers, and modals whenever returning to Home ('index')
   useEffect(() => {
@@ -148,6 +157,7 @@ export function AppShell({
       setShowUserMenu(false);
       setShowBellMenu(false);
       setShowProfitModal(false);
+      setShowPasswordModal(false);
     }
   }, [activeTab]);
 
@@ -1739,6 +1749,20 @@ export function AppShell({
                     {t('الإعدادات والبيانات الشخصية', 'Profile & Settings')}
                   </button>
                   <button
+                    type="button"
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      setPwdForm({ current: '', next: '', confirm: '' });
+                      setPwdShow({ current: false, next: false, confirm: false });
+                      setPwdErr('');
+                      setShowPasswordModal(true);
+                    }}
+                    className="w-full text-start px-3 py-2 rounded-xl font-bold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 flex items-center gap-2 cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4 text-emerald-600" />
+                    {t('إعداد كلمة المرور', 'Password Settings')}
+                  </button>
+                  <button
                     onClick={handleLogout}
                     className="w-full text-start px-3 py-2 rounded-xl font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
                   >
@@ -2111,6 +2135,111 @@ export function AppShell({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {showPasswordModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setPwdErr('');
+              if (pwdForm.next.length < 6) {
+                setPwdErr(t('كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل', 'New password must be at least 6 characters'));
+                return;
+              }
+              if (pwdForm.next !== pwdForm.confirm) {
+                setPwdErr(t('كلمتا المرور الجديدتان غير متطابقتين', 'New passwords do not match'));
+                return;
+              }
+              setPwdBusy(true);
+              try {
+                const res = await changeOwnPassword(pwdForm.current, pwdForm.next);
+                if (!res?.ok) {
+                  setPwdErr(res?.error || t('تعذر تغيير كلمة المرور', 'Failed to update password'));
+                  return;
+                }
+                setPwdForm({ current: '', next: '', confirm: '' });
+                setShowPasswordModal(false);
+              } finally {
+                setPwdBusy(false);
+              }
+            }}
+            className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <KeyRound className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="font-black text-sm text-slate-900">{t('إعداد كلمة المرور', 'Password Settings')}</h3>
+                  <div className="text-[11px] text-slate-500 font-bold truncate max-w-[200px]">
+                    {user?.email || user?.displayName}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPasswordModal(false)}
+                className="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {pwdErr && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold">
+                {pwdErr}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              {[
+                { key: 'current', label: t('كلمة المرور الحالية', 'Current Password') },
+                { key: 'next', label: t('كلمة المرور الجديدة (6 أحرف على الأقل)', 'New Password (min 6 chars)') },
+                { key: 'confirm', label: t('تأكيد كلمة المرور الجديدة', 'Confirm New Password') },
+              ].map((fld) => (
+                <div key={fld.key}>
+                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">{fld.label}</label>
+                  <div className="relative">
+                    <input
+                      type={pwdShow[fld.key] ? 'text' : 'password'}
+                      required
+                      value={pwdForm[fld.key]}
+                      onChange={(e) => setPwdForm((p) => ({ ...p, [fld.key]: e.target.value }))}
+                      placeholder="••••••••"
+                      className="w-full ps-3 pe-9 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-emerald-500 outline-none text-xs font-bold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPwdShow((s) => ({ ...s, [fld.key]: !s[fld.key] }))}
+                      className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {pwdShow[fld.key] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowPasswordModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+              >
+                {t('إلغاء', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={pwdBusy}
+                className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold shadow-sm cursor-pointer disabled:opacity-60"
+              >
+                {pwdBusy ? t('جاري الحفظ...', 'Saving...') : t('حفظ كلمة المرور الجديدة', 'Save New Password')}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
