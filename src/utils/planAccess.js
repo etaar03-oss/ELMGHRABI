@@ -348,22 +348,27 @@ export function getPlanAccessContext({
   hasPermission = null,
 }) {
   const sub = settings.subscription || {};
-  const activePlanObj = plans.find((p) => p.id === sub.planId) || null;
+  const isLifetimeAdmin = Boolean(
+    isSuperAdmin || sub.status === 'lifetime' || sub.isLifetimeAdmin
+  );
+  const activePlanObj = isLifetimeAdmin ? null : plans.find((p) => p.id === sub.planId) || null;
   const planAllowedModules = Array.isArray(activePlanObj?.allowedModules)
     ? activePlanObj.allowedModules
     : null;
   const subAllowedModules = Array.isArray(sub.allowedModules) ? sub.allowedModules : null;
-  const effectiveAllowedModules = subAllowedModules ?? planAllowedModules;
+  const effectiveAllowedModules = isLifetimeAdmin ? null : (subAllowedModules ?? planAllowedModules);
 
   const planRestrictedGroups = Array.isArray(activePlanObj?.restrictedGroups)
     ? activePlanObj.restrictedGroups
     : [];
   const subRestrictedGroups = Array.isArray(sub.restrictedGroups) ? sub.restrictedGroups : [];
-  const effectiveRestrictedGroups = sub.customModulesLocked
+  const effectiveRestrictedGroups = isLifetimeAdmin
+    ? []
+    : sub.customModulesLocked
     ? subRestrictedGroups
     : Array.from(new Set([...planRestrictedGroups, ...subRestrictedGroups]));
 
-  const sectorFocus = !isSuperAdmin && settings.activeSector?.focusMode ? settings.activeSector : null;
+  const sectorFocus = !isLifetimeAdmin && settings.activeSector?.focusMode ? settings.activeSector : null;
 
   const isModuleTrialActive = (modId) => {
     const tInfo = sub.moduleTrials?.[modId];
@@ -373,7 +378,7 @@ export function getPlanAccessContext({
 
   const isModuleAllowed = (modId) => {
     if (!modId) return true;
-    if (isSuperAdmin) return true;
+    if (isLifetimeAdmin) return true;
     if (isModuleTrialActive(modId)) return true;
     if (effectiveAllowedModules && !effectiveAllowedModules.includes(modId)) return false;
     if (sectorFocus && Array.isArray(sectorFocus.essentialModules)) {
@@ -387,7 +392,7 @@ export function getPlanAccessContext({
     if (groupId === 'group-installments') return isModuleAllowed('installments');
     if (groupId === 'group-realestate') return isModuleAllowed('realestate');
     if (groupId === 'group-solar') return isModuleAllowed('solar');
-    if (isSuperAdmin) return true;
+    if (isLifetimeAdmin) return true;
     if (effectiveRestrictedGroups.includes(groupId)) return false;
     if (sectorFocus && Array.isArray(sectorFocus.coreGroups)) {
       return sectorFocus.coreGroups.includes(groupId);
@@ -494,12 +499,13 @@ export function getPlanAccessContext({
     return { allowed: true, rule };
   };
 
-  const maxBranches = Number(sub.maxBranches ?? activePlanObj?.maxBranches ?? 1);
-  const maxUsers = Number(sub.maxUsers ?? activePlanObj?.maxUsers ?? 3);
-  const maxPos = Number(sub.maxPos ?? activePlanObj?.maxPos ?? 1);
+  const maxBranches = isLifetimeAdmin ? 0 : Number(sub.maxBranches ?? activePlanObj?.maxBranches ?? 1);
+  const maxUsers = isLifetimeAdmin ? 0 : Number(sub.maxUsers ?? activePlanObj?.maxUsers ?? 3);
+  const maxPos = isLifetimeAdmin ? 0 : Number(sub.maxPos ?? activePlanObj?.maxPos ?? 1);
 
   return {
     sub,
+    isLifetimeAdmin,
     activePlanObj,
     effectiveAllowedModules,
     effectiveRestrictedGroups,

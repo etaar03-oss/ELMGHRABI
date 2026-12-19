@@ -30,6 +30,7 @@ import {
 } from '../utils/resetTools';
 import {
   SUPER_ADMIN_EMAILS,
+  SUPER_ADMIN_LIFETIME_SUBSCRIPTION,
   CURRENCIES,
   DEFAULT_SETTINGS,
   SEED_PRODUCTS,
@@ -540,10 +541,36 @@ const normalizeLoadedPlans = (rawPlans) => {
           if (snap.exists()) {
             const data = snap.data();
             const rawSub = data.subscription || {};
+            const docEmail = String(data.email || '').trim().toLowerCase();
+            const isLifetimeAdminBiz = Boolean(
+              data.isSuperAdmin ||
+                (docEmail && SUPER_ADMIN_EMAILS.includes(docEmail)) ||
+                (isSuperAdmin && !impersonatedTenant && uid === user?.uid)
+            );
             const regStart =
               rawSub.startDate ||
               String(data.registeredAt || data.createdAt || '').slice(0, 10) ||
               new Date().toISOString().slice(0, 10);
+            if (isLifetimeAdminBiz) {
+              const lifetimeSub = {
+                ...SUPER_ADMIN_LIFETIME_SUBSCRIPTION,
+                startDate: regStart || SUPER_ADMIN_LIFETIME_SUBSCRIPTION.startDate,
+              };
+              if (!data.isSuperAdmin || rawSub.status !== 'lifetime' || !rawSub.isLifetimeAdmin) {
+                setDoc(
+                  doc(db, 'businesses', uid),
+                  { isSuperAdmin: true, subscription: lifetimeSub },
+                  { merge: true }
+                ).catch(() => {});
+              }
+              setSettings({
+                ...DEFAULT_SETTINGS,
+                ...data,
+                isSuperAdmin: true,
+                subscription: lifetimeSub,
+              });
+              return;
+            }
             let effectiveEndDate = rawSub.endDate || DEFAULT_SETTINGS.subscription.endDate;
             if (rawSub.status === 'trial' && !rawSub.endDateManuallySet && regStart) {
               const cfgTrialDays = Math.max(1, Number(trialSettings.trialDays || 30));
@@ -816,8 +843,8 @@ const normalizeLoadedPlans = (rawPlans) => {
       businessName: settings.businessName || 'منشأة جديدة',
       email: user.email || settings.email || '',
       phone: settings.phone || '',
-      planName: settings.subscription?.planName || 'فترة تجريبية',
-      planStatus: settings.subscription?.status || 'trial',
+      planName: isSuperAdmin && !impersonatedTenant ? 'مدى الحياة (بدون خطة)' : settings.subscription?.planName || 'فترة تجريبية',
+      planStatus: isSuperAdmin && !impersonatedTenant ? 'lifetime' : settings.subscription?.status || 'trial',
       isSuperAdminSession: Boolean(isSuperAdmin),
       date: startIso.slice(0, 10),
       loginAt: startIso,
@@ -983,8 +1010,8 @@ const normalizeLoadedPlans = (rawPlans) => {
       id: sess.sid,
       businessName: settings.businessName || 'منشأة جديدة',
       phone: settings.phone || '',
-      planName: settings.subscription?.planName || 'فترة تجريبية',
-      planStatus: settings.subscription?.status || 'trial',
+      planName: isSuperAdmin && !impersonatedTenant ? 'مدى الحياة (بدون خطة)' : settings.subscription?.planName || 'فترة تجريبية',
+      planStatus: isSuperAdmin && !impersonatedTenant ? 'lifetime' : settings.subscription?.status || 'trial',
     };
     setSubscriberSessions((prev) => prev.map((x) => (x.id === sess.sid ? { ...x, ...patch } : x)));
     if (authMode === 'firebase' && db) {
@@ -995,7 +1022,7 @@ const normalizeLoadedPlans = (rawPlans) => {
       ).catch(() => {});
       setDoc(doc(db, 'subscriberSessions', sess.sid), patch, { merge: true }).catch(() => {});
     }
-  }, [settings.businessName, settings.phone, settings.subscription?.planName, settings.subscription?.status, authMode, user?.uid, activeBusinessId]);
+  }, [settings.businessName, settings.phone, settings.subscription?.planName, settings.subscription?.status, authMode, user?.uid, activeBusinessId, isSuperAdmin, impersonatedTenant]);
 
   const trackSubscriberPageVisit = useCallback(
     (pageTitle) => {
@@ -1299,6 +1326,10 @@ const normalizeLoadedPlans = (rawPlans) => {
                 email: 'admin@elmghrabi.com',
                 ownerName: 'المدير العام — المغربي',
                 isSuperAdmin: true,
+                subscription: {
+                  ...SUPER_ADMIN_LIFETIME_SUBSCRIPTION,
+                  startDate: new Date().toISOString().slice(0, 10),
+                },
               });
             } catch (seedErr) {
               console.warn('Initial admin seed skipped:', seedErr);
@@ -1377,6 +1408,7 @@ const normalizeLoadedPlans = (rawPlans) => {
     const startDate = now.toISOString().slice(0, 10);
     const activeTrialDays = Math.max(1, Number(trialSettings.trialDays || 30));
     const trialEnd = new Date(now.getTime() + activeTrialDays * 86400000).toISOString().slice(0, 10);
+    const isSuperAdminReg = SUPER_ADMIN_EMAILS.includes(String(form.email || '').trim().toLowerCase());
     const newSettings = {
       ...DEFAULT_SETTINGS,
       businessName: form.businessName || DEFAULT_SETTINGS.businessName,
@@ -1386,19 +1418,25 @@ const normalizeLoadedPlans = (rawPlans) => {
       country: form.country,
       address: String(form.address || '').trim(),
       currency: form.currency || 'EGP',
-      subscription: {
-        planId: 'basic',
-        planName: trialLabels.planNameAr,
-        status: 'trial',
-        billingCycle: 'monthly',
-        startDate,
-        endDate: trialEnd,
-        maxBranches: 1,
-        maxUsers: 3,
-        maxPos: 1,
-        enabledModules: ['pos', 'inventory', 'e-invoice'],
-      },
-      entryType: 'trial_register',
+      ...(isSuperAdminReg ? { isSuperAdmin: true } : {}),
+      subscription: isSuperAdminReg
+        ? {
+            ...SUPER_ADMIN_LIFETIME_SUBSCRIPTION,
+            startDate,
+          }
+        : {
+            planId: 'basic',
+            planName: trialLabels.planNameAr,
+            status: 'trial',
+            billingCycle: 'monthly',
+            startDate,
+            endDate: trialEnd,
+            maxBranches: 1,
+            maxUsers: 3,
+            maxPos: 1,
+            enabledModules: ['pos', 'inventory', 'e-invoice'],
+          },
+      entryType: isSuperAdminReg ? 'super_admin_lifetime' : 'trial_register',
       registeredAt: new Date().toISOString(),
     };
 
@@ -1410,20 +1448,30 @@ const normalizeLoadedPlans = (rawPlans) => {
         // Brand-new company starts 100% CLEAN & EMPTY — zero fake data!
         await initializeCleanBusinessForUser(cred.user.uid, newSettings);
       }
-      await logPlatformEvent({
-        type: 'trial_register',
-        title: `تسجيل حساب تجريبي جديد: ${newSettings.businessName}`,
-        detail: `${newSettings.ownerName || ''} • ${newSettings.phone || ''} • ${newSettings.country || 'مصر'}${newSettings.address ? ` — ${newSettings.address}` : ''}`,
-        businessName: newSettings.businessName,
-        ownerName: newSettings.ownerName,
-        phone: newSettings.phone,
-        country: newSettings.country || 'مصر',
-        address: newSettings.address || '',
-        email: newSettings.email,
-        tenantId: cred.user.uid,
-        targetTab: 'tenants',
-      });
-      showToast(lang === 'ar' ? 'تم إنشاء حساب منشأتك المستقل وفارغاً وجاهزاً لبياناتك!' : 'Clean isolated business account created!');
+      if (!isSuperAdminReg) {
+        await logPlatformEvent({
+          type: 'trial_register',
+          title: `تسجيل حساب تجريبي جديد: ${newSettings.businessName}`,
+          detail: `${newSettings.ownerName || ''} • ${newSettings.phone || ''} • ${newSettings.country || 'مصر'}${newSettings.address ? ` — ${newSettings.address}` : ''}`,
+          businessName: newSettings.businessName,
+          ownerName: newSettings.ownerName,
+          phone: newSettings.phone,
+          country: newSettings.country || 'مصر',
+          address: newSettings.address || '',
+          email: newSettings.email,
+          tenantId: cred.user.uid,
+          targetTab: 'tenants',
+        });
+      }
+      showToast(
+        isSuperAdminReg
+          ? lang === 'ar'
+            ? 'تم تفعيل حساب المدير العام مفتوحاً مدى الحياة بدون خطة!'
+            : 'Lifetime Super Admin account activated!'
+          : lang === 'ar'
+          ? 'تم إنشاء حساب منشأتك المستقل وفارغاً وجاهزاً لبياناتك!'
+          : 'Clean isolated business account created!'
+      );
       return cred.user;
     }
 
@@ -4817,7 +4865,12 @@ const normalizeLoadedPlans = (rawPlans) => {
 
   // Real-time Account Suspension & Trial/Subscription Expiry Lock State (never locks Super Admin)
   const subInfo = settings?.subscription || {};
-  const isTrial = subInfo.status === 'trial';
+  const isOwnLifetimeAdmin = Boolean(
+    (isSuperAdmin && !impersonatedTenant) ||
+      subInfo.status === 'lifetime' ||
+      subInfo.isLifetimeAdmin
+  );
+  const isTrial = !isOwnLifetimeAdmin && subInfo.status === 'trial';
   const liveTrialEnd =
     isTrial && !subInfo.endDateManuallySet && (subInfo.startDate || settings?.registeredAt)
       ? new Date(
@@ -4828,16 +4881,20 @@ const normalizeLoadedPlans = (rawPlans) => {
         )
           .toISOString()
           .slice(0, 10)
+      : isOwnLifetimeAdmin
+      ? ''
       : subInfo.endDate || '';
-  const isSuspended = !isSuperAdmin && subInfo.status === 'suspended';
+  const isSuspended = !isSuperAdmin && !isOwnLifetimeAdmin && subInfo.status === 'suspended';
   const isDateExpired = Boolean(
-    liveTrialEnd &&
+    !isOwnLifetimeAdmin &&
+      liveTrialEnd &&
       !Number.isNaN(Date.parse(`${liveTrialEnd}T23:59:59`)) &&
       new Date(`${liveTrialEnd}T23:59:59`).getTime() < nowTick
   );
   const isExpired =
-    !isSuperAdmin && !isSuspended && (subInfo.status === 'expired' || isDateExpired);
+    !isSuperAdmin && !isOwnLifetimeAdmin && !isSuspended && (subInfo.status === 'expired' || isDateExpired);
   const accountLockState = {
+    isLifetimeAdmin: isOwnLifetimeAdmin,
     isSuspended,
     isExpired,
     isTrial,
@@ -4850,7 +4907,11 @@ const normalizeLoadedPlans = (rawPlans) => {
         : 'This account has been suspended by the platform administrator.'),
     startDate: subInfo.startDate || '',
     endDate: liveTrialEnd,
-    planName: subInfo.planName || '',
+    planName: isOwnLifetimeAdmin
+      ? lang === 'ar'
+        ? 'مفتوح مدى الحياة (بدون خطة)'
+        : 'Lifetime Unlimited (No Plan)'
+      : subInfo.planName || '',
   };
 
   const mergedSubscriberSessions = useMemo(() => {

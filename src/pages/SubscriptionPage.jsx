@@ -90,23 +90,26 @@ export function SubscriptionPage({ onSelectTab }) {
 
   const planAccess = getPlanAccessContext({ settings, plans, isSuperAdmin });
   const sub = settings.subscription || {};
+  const isLifetimeAdmin = Boolean(planAccess.isLifetimeAdmin);
   const activePlanObj = planAccess.activePlanObj;
-  const currentPlanLabel =
-    sub.status === 'trial'
-      ? trialLabels.planNameAr
-      : activePlanObj
-      ? lang === 'ar'
-        ? activePlanObj.nameAr
-        : activePlanObj.nameEn || activePlanObj.nameAr
-      : sub.planName || 'Basic';
-  const currentCycleLabel =
-    sub.billingCycle === 'annual'
-      ? t('اشتراك سنوي', 'Annual')
-      : sub.billingCycle === 'monthly'
-      ? t('اشتراك شهري', 'Monthly')
-      : sub.status === 'trial'
-      ? t('فترة تجريبية', 'Trial')
-      : t('اشتراك شهري', 'Monthly');
+  const currentPlanLabel = isLifetimeAdmin
+    ? t('حساب المدير العام — مفتوح مدى الحياة (بدون خطة)', 'Super Admin — Lifetime Unlimited (No Plan)')
+    : sub.status === 'trial'
+    ? trialLabels.planNameAr
+    : activePlanObj
+    ? lang === 'ar'
+      ? activePlanObj.nameAr
+      : activePlanObj.nameEn || activePlanObj.nameAr
+    : sub.planName || 'Basic';
+  const currentCycleLabel = isLifetimeAdmin
+    ? t('مفتوح مدى الحياة', 'Lifetime')
+    : sub.billingCycle === 'annual'
+    ? t('اشتراك سنوي', 'Annual')
+    : sub.billingCycle === 'monthly'
+    ? t('اشتراك شهري', 'Monthly')
+    : sub.status === 'trial'
+    ? t('فترة تجريبية', 'Trial')
+    : t('اشتراك شهري', 'Monthly');
   const latestApprovedReq = (subscriptionRequests || []).find((r) => r.status === 'approved');
 
   // Anchor navigation & accordions
@@ -1202,7 +1205,9 @@ export function SubscriptionPage({ onSelectTab }) {
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-black cursor-pointer transition"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              {sub.status === 'trial'
+              {isLifetimeAdmin
+                ? t('حساب المدير العام مفتوح مدى الحياة — بدون خطة أو قيود', 'Super Admin Lifetime Account — Unlimited & Plan-Free')
+                : sub.status === 'trial'
                 ? t(`تجربتك المجانية نشطة (${trialDaysLeft} من ${trialLabels.shortBadgeAr})`, `Free Trial Active (${trialDaysLeft}/${trialLabels.days} days left)`)
                 : t(`ابدأ تجربتك (${trialLabels.shortBadgeAr}) مجانًا`, `Start ${trialLabels.days}-Day Free Trial`)}
             </button>
@@ -1525,7 +1530,55 @@ export function SubscriptionPage({ onSelectTab }) {
           </span>
         </div>
 
-        {sub.status === 'expired' || sub.status === 'suspended' ? (
+        {isLifetimeAdmin ? (
+          <div className="rounded-2xl border border-emerald-300 bg-gradient-to-l from-emerald-50/80 via-white to-amber-50/50 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h3 className="text-lg font-black text-slate-900">{currentPlanLabel}</h3>
+                <span className="px-3 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-black">
+                  {t('مفتوح مدى الحياة • غير محدود', 'Lifetime Unlimited')}
+                </span>
+              </div>
+              <span className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-200 text-xs font-black">
+                {t('حساب المدير العام (بدون باقة)', 'Super Admin (No Plan Required)')}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200/80 font-bold text-slate-700">
+                <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                <strong>{t('تاريخ البدء:', 'Start:')}</strong> {sub.startDate || '2026-01-01'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-emerald-200 font-black text-emerald-800">
+                <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                <strong>{t('تاريخ الانتهاء:', 'End:')}</strong> {t('مدى الحياة (لا ينتهي)', 'Lifetime (Never Expires)')}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 font-black text-emerald-800">
+                <Hourglass className="w-3.5 h-3.5" />
+                <strong>{t('الصلاحية:', 'Validity:')}</strong> ∞ {t('غير محدودة', 'Unlimited')}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-extrabold text-slate-700">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
+                {t('نقاط بيع وكاشير (غير محدود POS)', 'POS & Cashier (Unlimited)')}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
+                {t('الفروع والمخازن (غير محدود)', 'Branches & Warehouses (Unlimited)')}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
+                {t('المستخدمون (غير محدود)', 'Users (Unlimited)')}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
+                {t('جميع الموديولات والأنظمة مفتوحة تلقائياً', 'All Modules & Systems Enabled')}
+              </span>
+            </div>
+          </div>
+        ) : sub.status === 'expired' || sub.status === 'suspended' ? (
           <div className="rounded-2xl bg-rose-50/70 border border-rose-200 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <h3 className="text-base font-black text-rose-900">

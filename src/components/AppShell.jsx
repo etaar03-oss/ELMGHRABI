@@ -1598,11 +1598,16 @@ export function AppShell({
                           className="w-full text-start p-2 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/70 border border-emerald-200 cursor-pointer"
                         >
                           <div className="font-black text-emerald-900">
-                            {activePlanObj?.nameAr || settings.subscription?.planName || 'الخطة الحالية'} (
-                            {settings.subscription?.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')})
+                            {(isSuperAdmin && !impersonatedTenant) || settings.subscription?.status === 'lifetime'
+                              ? t('حساب المدير العام — مفتوح مدى الحياة (بدون خطة)', 'Super Admin — Lifetime Unlimited')
+                              : `${activePlanObj?.nameAr || settings.subscription?.planName || 'الخطة الحالية'} (${
+                                  settings.subscription?.billingCycle === 'annual' ? t('سنوي', 'Annual') : t('شهري', 'Monthly')
+                                })`}
                           </div>
                           <div className="text-[10px] text-emerald-700 font-bold mt-0.5">
-                            {settings.subscription?.status === 'active'
+                            {(isSuperAdmin && !impersonatedTenant) || settings.subscription?.status === 'lifetime'
+                              ? t('جميع الموديولات والفروع والمستخدمين ونقاط البيع مفتوحة بدون خطة', 'Unlimited lifetime access')
+                              : settings.subscription?.status === 'active'
                               ? t('الاشتراك نشط ومفعّل', 'Subscription Active')
                               : t('اضغط لعرض التفاصيل أو الترقية', 'Click to view or upgrade')}
                           </div>

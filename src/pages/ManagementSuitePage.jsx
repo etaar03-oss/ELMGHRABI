@@ -134,6 +134,10 @@ export function ManagementSuitePage({ mode }) {
   // 1. /users — الموظفين (Real Isolated Tenant Employee Accounts on Firebase)
   // =========================================================================
   if (mode === 'users') {
+    const isUnlimitedUsers =
+      isSuperAdmin ||
+      settings.subscription?.status === 'lifetime' ||
+      Number(settings.subscription?.maxUsers) === 0;
     const maxUsers = Number(settings.subscription?.maxUsers || 3);
     const usedUsers = staffMembers.length + 1; // +1 for company owner
     return (
@@ -145,10 +149,15 @@ export function ManagementSuitePage({ mode }) {
               {t('الموظفين (حسابات نشاطك المعزولة)', 'Staff & Employee Accounts')}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              {t(
-                `المستخدمون الحاليون: ${usedUsers} من أصل ${maxUsers} في باقتك — كل موظف يرى بيانات منشأتك فقط ولا يرى أي نشاط آخر.`,
-                `Users: ${usedUsers} / ${maxUsers} in your plan — each employee only sees your company's data.`
-              )}
+              {isUnlimitedUsers
+                ? t(
+                    `المستخدمون الحاليون: ${usedUsers} — حساب مفتوح غير محدود بدون قيود باقة.`,
+                    `Users: ${usedUsers} — Unlimited lifetime account.`
+                  )
+                : t(
+                    `المستخدمون الحاليون: ${usedUsers} من أصل ${maxUsers} في باقتك — كل موظف يرى بيانات منشأتك فقط ولا يرى أي نشاط آخر.`,
+                    `Users: ${usedUsers} / ${maxUsers} in your plan — each employee only sees your company's data.`
+                  )}
             </p>
           </div>
           <button

@@ -5,6 +5,27 @@ export const SUPER_ADMIN_EMAILS = [
   'demo@elmghrabi.com',
 ];
 
+export const SUPER_ADMIN_LIFETIME_SUBSCRIPTION = {
+  planId: 'lifetime-admin',
+  planName: 'حساب المدير العام — مفتوح مدى الحياة (بدون خطة)',
+  planNameEn: 'Super Admin — Lifetime Unlimited (No Plan)',
+  status: 'lifetime',
+  billingCycle: 'lifetime',
+  cycleManuallySet: true,
+  startDate: '2026-01-01',
+  endDate: '',
+  endDateManuallySet: true,
+  maxBranches: 0,
+  maxUsers: 0,
+  maxPos: 0,
+  allowedModules: null,
+  enabledModules: [],
+  restrictedGroups: [],
+  customQuotasLocked: false,
+  customModulesLocked: false,
+  isLifetimeAdmin: true,
+};
+
 export const CURRENCIES = [
   { code: 'EGP', symbol: 'ج.م', nameAr: 'جنيه مصري', nameEn: 'Egyptian Pound', rateFromUsd: 50 },
   { code: 'SAR', symbol: 'ر.س', nameAr: 'ريال سعودي', nameEn: 'Saudi Riyal', rateFromUsd: 3.75 },
