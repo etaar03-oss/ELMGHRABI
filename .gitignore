@@ -3,5 +3,9 @@ dist
 .env
 .env.local
 .firebase
+.wrangler
+.dev.vars
+*firebase-adminsdk*.json
+*.service-account*.json
 firebase-debug.log
 *.log

@@ -14,6 +14,8 @@ import {
   Ban,
   Save,
   Eye,
+  EyeOff,
+  Server,
   X,
   PlayCircle,
   MoreVertical,
@@ -79,6 +81,8 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
     refreshLiveActivity,
     enterSubscriberAccount,
     adminResetTenantPassword,
+    adminAuthApiUrl,
+    adminSaveAdminAuthApiUrl,
     fetchTenantWorkMetrics,
     resetTenantData,
     verifyResetPassword,
@@ -189,8 +193,23 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
   const [quotaDraft, setQuotaDraft] = useState({ maxUsers: 3, maxBranches: 1, maxPos: 1 });
   const [passwordModalTenant, setPasswordModalTenant] = useState(null);
   const [localPassInput, setLocalPassInput] = useState('');
+  const [confirmPassInput, setConfirmPassInput] = useState('');
+  const [showDirectPass, setShowDirectPass] = useState(false);
   const [passResetBusy, setPassResetBusy] = useState(false);
   const [passResetResult, setPassResetResult] = useState('');
+  const [passResetErr, setPassResetErr] = useState('');
+  const [workerUrlDraft, setWorkerUrlDraft] = useState('');
+  const [savingWorkerUrl, setSavingWorkerUrl] = useState(false);
+
+  const openPasswordModal = (ten) => {
+    setPasswordModalTenant(ten);
+    setLocalPassInput('');
+    setConfirmPassInput('');
+    setShowDirectPass(false);
+    setPassResetResult('');
+    setPassResetErr('');
+    setWorkerUrlDraft(adminAuthApiUrl || '');
+  };
   const [scanningWorkMetrics, setScanningWorkMetrics] = useState(false);
   const [resettingTenant, setResettingTenant] = useState(null);
   const [tenantResetOpts, setTenantResetOpts] = useState({ includeStaffAndRoles: false, includeBranches: false });
@@ -1053,11 +1072,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                             {t('دخول للحساب', 'Enter')}
                           </button>
                           <button
-                            onClick={() => {
-                              setPasswordModalTenant(ten);
-                              setLocalPassInput('');
-                              setPassResetResult('');
-                            }}
+                            onClick={() => openPasswordModal(ten)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 hover:bg-amber-200 font-extrabold cursor-pointer"
                             title={t('تغيير / إعادة تعيين كلمة المرور للمشترك', 'Reset Tenant Password')}
                           >
@@ -3737,9 +3752,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                   onClick={() => {
                     const target = liveInspect;
                     setInspectTenant(null);
-                    setPasswordModalTenant(target);
-                    setLocalPassInput('');
-                    setPassResetResult('');
+                    openPasswordModal(target);
                   }}
                   className="px-3.5 py-2 rounded-xl bg-amber-100 text-amber-800 hover:bg-amber-200 font-extrabold inline-flex items-center gap-1 cursor-pointer"
                 >
@@ -4141,9 +4154,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                 <button
                   onClick={() => {
                     setOpenReqMenuId(null);
-                    setPasswordModalTenant(matchedTenForMenu);
-                    setLocalPassInput('');
-                    setPassResetResult('');
+                    openPasswordModal(matchedTenForMenu);
                   }}
                   className="w-full px-3 py-2 hover:bg-amber-50 flex items-center gap-2 text-amber-700 cursor-pointer"
                 >
@@ -4228,36 +4239,155 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
 
       {/* Super Admin: Subscriber Password Reset Modal */}
       {passwordModalTenant && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 text-xs max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
                 <KeyRound className="w-5 h-5 text-amber-600" />
-                {t('تغيير كلمة المرور للمشترك', 'Reset Subscriber Password')}
+                {t('تغيير كلمة المرور للمشترك', 'Change Subscriber Password')}
               </h3>
               <button type="button" onClick={() => setPasswordModalTenant(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+
             <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
               <div className="font-black text-slate-900">{passwordModalTenant.businessName || 'منشأة مسجلة'}</div>
               <div className="text-[11px] font-mono text-blue-700">{passwordModalTenant.email || 'بدون بريد إلكتروني'}</div>
               {passwordModalTenant.phone && <div className="text-[11px] font-mono font-bold text-emerald-700" dir="ltr">{passwordModalTenant.phone}</div>}
             </div>
-            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 font-bold leading-relaxed">
-              {t(
-                'لأمان حسابات Firebase Cloud، يُرسل زر «إرسال رابط تغيير كلمة المرور» رابطاً رسمياً فورياً إلى بريد المشترك لتعيين كلمة مروره الجديدة بنفسه فوراً.',
-                'For Firebase Cloud security, sending the official reset link allows the subscriber to set a new password immediately via their registered email.'
+
+            {/* Direct Password Change Section (Secured via Cloudflare Worker + RS256 ID Token) */}
+            <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-slate-800 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-emerald-600" />
+                  {t('تعيين كلمة مرور جديدة مباشرة', 'Set New Password Directly')}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                    adminAuthApiUrl
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {adminAuthApiUrl ? t('خادم الأمان مربوط ✓', 'Worker Linked ✓') : t('يتطلب ربط الخادم المجاني', 'Needs Worker Link')}
+                </span>
+              </div>
+
+              {!adminAuthApiUrl && passwordModalTenant.email && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2 text-[11px] text-amber-950">
+                  <div className="font-bold leading-relaxed">
+                    {t(
+                      'لحماية حسابات Firebase، لتغيير كلمة مرور المشترك مباشرة من هذه النافذة يجب ربط رابط خادم الأمان المجاني (Cloudflare Worker — مجلد server/admin-auth-worker) لمرة واحدة فقط:',
+                      'Link your free Cloudflare Worker endpoint (server/admin-auth-worker) once to enable direct password updates:'
+                    )}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="url"
+                      dir="ltr"
+                      value={workerUrlDraft}
+                      onChange={(e) => setWorkerUrlDraft(e.target.value)}
+                      placeholder="https://elmghrabi-admin-auth.xxxx.workers.dev"
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white font-mono text-[11px] outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingWorkerUrl}
+                      onClick={async () => {
+                        setPassResetErr('');
+                        setSavingWorkerUrl(true);
+                        try {
+                          const res = await adminSaveAdminAuthApiUrl(workerUrlDraft);
+                          if (!res?.ok) setPassResetErr(res?.error || 'رابط غير صالح');
+                        } finally {
+                          setSavingWorkerUrl(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {savingWorkerUrl ? '...' : t('ربط وحفظ', 'Link')}
+                    </button>
+                  </div>
+                </div>
               )}
-            </div>
-            {!passwordModalTenant.email && (
+
               <div>
-                <label className="block font-bold mb-1">{t('كلمة مرور جديدة (للحسابات المحلية):', 'New Local Password:')}</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {t('كلمة المرور الجديدة (6 أحرف على الأقل):', 'New Password (min 6 chars):')}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showDirectPass ? 'text' : 'password'}
+                    value={localPassInput}
+                    onChange={(e) => setLocalPassInput(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full ps-3 pe-9 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowDirectPass((v) => !v)}
+                    className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    {showDirectPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {t('تأكيد كلمة المرور الجديدة:', 'Confirm New Password:')}
+                </label>
                 <input
-                  type="text"
-                  value={localPassInput}
-                  onChange={(e) => setLocalPassInput(e.target.value)}
-                  placeholder="أدخل كلمة المرور الجديدة..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  type={showDirectPass ? 'text' : 'password'}
+                  value={confirmPassInput}
+                  onChange={(e) => setConfirmPassInput(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none focus:border-emerald-500"
                 />
+              </div>
+
+              <button
+                type="button"
+                disabled={passResetBusy}
+                onClick={async () => {
+                  setPassResetErr('');
+                  setPassResetResult('');
+                  if (localPassInput.length < 6) {
+                    setPassResetErr(t('كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل', 'Password must be at least 6 characters'));
+                    return;
+                  }
+                  if (localPassInput !== confirmPassInput) {
+                    setPassResetErr(t('كلمتا المرور غير متطابقتين', 'Passwords do not match'));
+                    return;
+                  }
+                  setPassResetBusy(true);
+                  try {
+                    const res = await adminResetTenantPassword(passwordModalTenant, localPassInput, { mode: 'direct' });
+                    if (res?.ok) {
+                      setPassResetResult(
+                        res.mode === 'direct_updated'
+                          ? `تم تغيير كلمة المرور مباشرة لحساب ${res.email || passwordModalTenant.businessName} بنجاح!`
+                          : 'تم تحديث كلمة المرور المحلية بنجاح'
+                      );
+                      setLocalPassInput('');
+                      setConfirmPassInput('');
+                    }
+                  } catch (err) {
+                    setPassResetErr(err?.message || 'تعذر تغيير كلمة المرور');
+                  } finally {
+                    setPassResetBusy(false);
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+              >
+                <Server className="w-3.5 h-3.5" />
+                {passResetBusy ? t('جاري تغيير كلمة المرور...', 'Updating Password...') : t('تغيير كلمة المرور الآن', 'Update Password Now')}
+              </button>
+            </div>
+
+            {passResetErr && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-extrabold">
+                ⚠️ {passResetErr}
               </div>
             )}
             {passResetResult && (
@@ -4265,49 +4395,48 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                 ✅ {passResetResult}
               </div>
             )}
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
-              {passwordModalTenant.phone && (
-                <a
-                  href={`https://wa.me/${String(passwordModalTenant.phone).replace(/[^0-9]/g, '').replace(/^0/, '20')}?text=${encodeURIComponent(
-                    `مرحباً، تم إرسال رابط تغيير كلمة المرور لحسابكم في المغربي كلاود على البريد: ${passwordModalTenant.email || ''}`
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" /> واتساب للمشترك
-                </a>
-              )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap gap-2">
+                {passwordModalTenant.email && (
+                  <button
+                    type="button"
+                    disabled={passResetBusy}
+                    onClick={async () => {
+                      setPassResetErr('');
+                      setPassResetResult('');
+                      setPassResetBusy(true);
+                      try {
+                        const res = await adminResetTenantPassword(passwordModalTenant, '', { mode: 'email' });
+                        if (res?.ok) {
+                          setPassResetResult(`تم إرسال رابط تغيير كلمة المرور الرسمي إلى ${res.email}`);
+                        }
+                      } catch (err) {
+                        setPassResetErr(`تعذر الإرسال: ${err?.message || 'تحقق من صحة البريد الإلكتروني'}`);
+                      } finally {
+                        setPassResetBusy(false);
+                      }
+                    }}
+                    className="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    {t('إرسال رابط على البريد', 'Send Reset Email')}
+                  </button>
+                )}
+                {passwordModalTenant.phone && (
+                  <a
+                    href={`https://wa.me/${String(passwordModalTenant.phone).replace(/[^0-9]/g, '').replace(/^0/, '20')}?text=${encodeURIComponent(
+                      `مرحباً، تم تحديث إعدادات كلمة المرور لحسابكم (${passwordModalTenant.businessName || ''}) في المغربي كلاود.`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-2 rounded-xl bg-emerald-600 text-white font-extrabold inline-flex items-center gap-1"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" /> {t('واتساب', 'WhatsApp')}
+                  </a>
+                )}
+              </div>
               <button type="button" onClick={() => setPasswordModalTenant(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold cursor-pointer">
                 {t('إغلاق', 'Close')}
-              </button>
-              <button
-                type="button"
-                disabled={passResetBusy}
-                onClick={async () => {
-                  setPassResetBusy(true);
-                  try {
-                    const res = await adminResetTenantPassword(passwordModalTenant, localPassInput);
-                    if (res?.ok) {
-                      setPassResetResult(
-                        res.mode === 'email_reset'
-                          ? `تم إرسال رابط تغيير كلمة المرور الرسمي إلى ${res.email}`
-                          : 'تم تحديث كلمة المرور المحلية بنجاح'
-                      );
-                    }
-                  } catch (err) {
-                    setPassResetResult(`تعذر الإرسال: ${err?.message || 'تحقق من صحة البريد الإلكتروني'}`);
-                  } finally {
-                    setPassResetBusy(false);
-                  }
-                }}
-                className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold cursor-pointer disabled:opacity-50"
-              >
-                {passResetBusy
-                  ? t('جاري الإرسال...', 'Sending...')
-                  : passwordModalTenant.email
-                  ? t('إرسال رابط تغيير كلمة المرور الفوري', 'Send Password Reset Link')
-                  : t('تعيين كلمة المرور', 'Set Password')}
               </button>
             </div>
           </div>

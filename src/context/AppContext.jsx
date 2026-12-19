@@ -202,6 +202,9 @@ const normalizeLoadedPlans = (rawPlans) => {
   const [quickLinksConfig, setQuickLinksConfig] = useState(() =>
     sanitizeQuickLinks(loadLocal('quickLinksConfig', DEFAULT_QUICK_LINKS))
   );
+  const [adminAuthApiUrl, setAdminAuthApiUrl] = useState(
+    () => String(import.meta.env.VITE_ADMIN_AUTH_API_URL || loadLocal('adminAuthApiUrl', '') || '').trim().replace(/\/+$/, '')
+  );
   const [platformEvents, setPlatformEvents] = useState(() =>
     loadLocal('platformEvents', [])
   );
@@ -408,6 +411,11 @@ const normalizeLoadedPlans = (rawPlans) => {
           setQuickLinksConfig(nextQL);
           saveLocal('quickLinksConfig', nextQL);
         }
+        if (typeof data.adminAuthApiUrl === 'string' && !import.meta.env.VITE_ADMIN_AUTH_API_URL) {
+          const cleanUrl = data.adminAuthApiUrl.trim().replace(/\/+$/, '');
+          setAdminAuthApiUrl(cleanUrl);
+          saveLocal('adminAuthApiUrl', cleanUrl);
+        }
       }
     } catch {
       // ignore offline fallback
@@ -440,6 +448,11 @@ const normalizeLoadedPlans = (rawPlans) => {
             const nextQL = sanitizeQuickLinks(data.quickLinksConfig);
             setQuickLinksConfig(nextQL);
             saveLocal('quickLinksConfig', nextQL);
+          }
+          if (typeof data.adminAuthApiUrl === 'string' && !import.meta.env.VITE_ADMIN_AUTH_API_URL) {
+            const cleanUrl = data.adminAuthApiUrl.trim().replace(/\/+$/, '');
+            setAdminAuthApiUrl(cleanUrl);
+            saveLocal('adminAuthApiUrl', cleanUrl);
           }
           if (
             typeof __APP_BUILD_ID__ !== 'undefined' &&
@@ -4568,6 +4581,37 @@ const normalizeLoadedPlans = (rawPlans) => {
     return cleaned;
   };
 
+  const adminSaveAdminAuthApiUrl = async (rawUrl) => {
+    if (!isSuperAdmin) return { ok: false, error: 'غير مصرح' };
+    const cleaned = String(rawUrl || '').trim().replace(/\/+$/, '');
+    if (cleaned) {
+      let parsed;
+      try {
+        parsed = new URL(cleaned);
+      } catch {
+        return { ok: false, error: lang === 'ar' ? 'رابط غير صالح — يجب أن يبدأ بـ https://' : 'Invalid URL' };
+      }
+      if (parsed.protocol !== 'https:') {
+        return { ok: false, error: lang === 'ar' ? 'يجب أن يكون رابط خادم الأمان HTTPS' : 'HTTPS required' };
+      }
+    }
+    setAdminAuthApiUrl(cleaned);
+    saveLocal('adminAuthApiUrl', cleaned);
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'platform', 'config'), { adminAuthApiUrl: cleaned }, { merge: true }).catch(() => {});
+    }
+    showToast(
+      cleaned
+        ? lang === 'ar'
+          ? 'تم ربط رابط خادم الأمان لتغيير كلمات مرور المشتركين بنجاح!'
+          : 'Secure admin password endpoint linked!'
+        : lang === 'ar'
+        ? 'تم إزالة رابط خادم الأمان'
+        : 'Endpoint cleared'
+    );
+    return { ok: true, url: cleaned };
+  };
+
   const loadSampleData = async () => {
     if (authMode === 'firebase' && db && user?.uid) {
       await seedFirebaseForUser(user.uid, settings);
@@ -5094,9 +5138,61 @@ const normalizeLoadedPlans = (rawPlans) => {
   }, [impersonatedTenant, superAdminHomeBizId, user?.uid, lang]);
 
   const adminResetTenantPassword = useCallback(
-    async (tenant, localNewPassword = '') => {
+    async (tenant, newPassword = '', options = {}) => {
       if (!isSuperAdmin || !tenant) return { ok: false };
       const targetEmail = String(tenant.email || '').trim();
+      const cleanPass = String(newPassword || '');
+      const mode = options?.mode || (cleanPass ? 'direct' : 'email');
+
+      if (mode === 'direct' && authMode === 'firebase' && auth) {
+        if (!cleanPass || cleanPass.length < 6) {
+          throw new Error(
+            lang === 'ar' ? 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل' : 'Password must be at least 6 characters'
+          );
+        }
+        const endpoint = String(adminAuthApiUrl || '').trim().replace(/\/+$/, '');
+        if (!endpoint) {
+          throw new Error(
+            lang === 'ar'
+              ? 'يرجى ربط رابط خادم الأمان المجاني (Cloudflare Worker) أولاً لتفعيل التغيير المباشر.'
+              : 'Admin Auth Worker URL is not configured yet.'
+          );
+        }
+        const idToken = await auth.currentUser?.getIdToken(true);
+        if (!idToken) {
+          throw new Error(lang === 'ar' ? 'تعذر التحقق من جلسة المدير العام — أعد تسجيل الدخول.' : 'Missing admin session token');
+        }
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            targetUid: tenant.id || '',
+            targetEmail,
+            newPassword: cleanPass,
+          }),
+        });
+        const payload = await resp.json().catch(() => ({}));
+        if (!resp.ok || !payload?.ok) {
+          throw new Error(payload?.error || (lang === 'ar' ? 'تعذر تغيير كلمة المرور من خادم الأمان' : 'Server rejected request'));
+        }
+        if (db && tenant.id) {
+          await setDoc(
+            doc(db, 'businesses', tenant.id),
+            { passwordUpdatedByAdminAt: new Date().toISOString() },
+            { merge: true }
+          ).catch(() => {});
+        }
+        showToast(
+          lang === 'ar'
+            ? `تم تعيين كلمة المرور الجديدة لحساب (${tenant.businessName || targetEmail}) بنجاح!`
+            : `Password updated for ${targetEmail || tenant.id}`
+        );
+        return { ok: true, mode: 'direct_updated', email: payload.email || targetEmail };
+      }
+
       if (authMode === 'firebase' && auth && targetEmail) {
         await sendPasswordResetEmail(auth, targetEmail);
         if (db && tenant.id) {
@@ -5113,10 +5209,10 @@ const normalizeLoadedPlans = (rawPlans) => {
         );
         return { ok: true, mode: 'email_reset', email: targetEmail };
       }
-      if (localNewPassword && tenant.id) {
+      if (cleanPass && tenant.id) {
         const aliases = loadLocal('staffLoginAliases', []);
         const nextAliases = aliases.map((al) =>
-          al.businessId === tenant.id || al.email === targetEmail ? { ...al, localPassword: localNewPassword } : al
+          al.businessId === tenant.id || al.email === targetEmail ? { ...al, localPassword: cleanPass } : al
         );
         saveLocal('staffLoginAliases', nextAliases);
         showToast(lang === 'ar' ? 'تم تحديث كلمة المرور للحساب المحلي' : 'Local password updated');
@@ -5124,7 +5220,7 @@ const normalizeLoadedPlans = (rawPlans) => {
       }
       return { ok: false };
     },
-    [isSuperAdmin, authMode, lang]
+    [isSuperAdmin, authMode, lang, adminAuthApiUrl]
   );
 
   const fetchTenantWorkMetrics = useCallback(
@@ -5268,6 +5364,8 @@ const normalizeLoadedPlans = (rawPlans) => {
         adminSaveTutorials,
         adminSaveTrialSettings,
         adminSaveQuickLinks,
+        adminAuthApiUrl,
+        adminSaveAdminAuthApiUrl,
         platformEvents: mergedPlatformEvents,
         logPlatformEvent,
         subscriberSessions: mergedSubscriberSessions,
