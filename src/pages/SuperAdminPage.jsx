@@ -61,6 +61,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
     tutorialVideos,
     trialSettings,
     quickLinksConfig,
+    adminUpdateTenantProfile,
     adminUpdateTenantSubscription,
     adminApproveRequest,
     adminRejectRequest,
@@ -196,6 +197,29 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
   const [tenantResetBusy, setTenantResetBusy] = useState(false);
   const [tenantResetPwd, setTenantResetPwd] = useState('');
   const [tenantResetErr, setTenantResetErr] = useState('');
+  const [editingTenantProfile, setEditingTenantProfile] = useState(null);
+  const [profileDraft, setProfileDraft] = useState({
+    businessName: '',
+    ownerName: '',
+    phone: '',
+    email: '',
+    address: '',
+    country: 'مصر',
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  const openEditTenantProfile = (ten) => {
+    if (!ten) return;
+    setEditingTenantProfile(ten);
+    setProfileDraft({
+      businessName: ten.businessName || '',
+      ownerName: ten.ownerName || '',
+      phone: ten.phone || '',
+      email: ten.email || '',
+      address: ten.address || '',
+      country: ten.country || 'مصر',
+    });
+  };
 
   const calcTenantWorkScore = useCallback(
     (ten) => {
@@ -1047,6 +1071,14 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                           >
                             <Eye className="w-3 h-3" />
                             {t('عرض', 'View')}
+                          </button>
+                          <button
+                            onClick={() => openEditTenantProfile(ten)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-100 text-sky-800 hover:bg-sky-200 font-extrabold cursor-pointer"
+                            title={t('تعديل اسم المشترك والعنوان والموبايل والإيميل', 'Edit Subscriber Name, Address, Phone & Email')}
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            {t('تعديل البيانات', 'Edit Info')}
                           </button>
                           <button
                             onClick={() => setEditingTenantMods(ten)}
@@ -3327,6 +3359,131 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
         </div>
       )}
 
+      {/* Edit Subscriber Name, Address, Phone & Email Modal */}
+      {editingTenantProfile && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!profileDraft.businessName.trim()) {
+                return showToast(t('يرجى إدخال اسم المشترك / المنشأة', 'Business name is required'), 'error');
+              }
+              setSavingProfile(true);
+              try {
+                await adminUpdateTenantProfile(editingTenantProfile.id, profileDraft);
+                setEditingTenantProfile(null);
+              } finally {
+                setSavingProfile(false);
+              }
+            }}
+            className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                <Edit3 className="w-4 h-4 text-sky-600" />
+                {t('تعديل بيانات المشترك:', 'Edit Subscriber Info:')} {editingTenantProfile.businessName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingTenantProfile(null)}
+                className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">
+                  {t('اسم المنشأة / المشترك:*', 'Business / Subscriber Name:*')}
+                </label>
+                <input
+                  required
+                  value={profileDraft.businessName}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, businessName: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">
+                  {t('اسم المالك / المسؤول:', 'Owner / Contact Name:')}
+                </label>
+                <input
+                  value={profileDraft.ownerName}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, ownerName: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">
+                  {t('رقم الموبايل:', 'Mobile Number:')}
+                </label>
+                <input
+                  value={profileDraft.phone}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, phone: e.target.value }))}
+                  dir="ltr"
+                  placeholder="01xxxxxxxxx"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">
+                  {t('البريد الإلكتروني (الإيميل):', 'Email Address:')}
+                </label>
+                <input
+                  type="email"
+                  value={profileDraft.email}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, email: e.target.value }))}
+                  dir="ltr"
+                  placeholder="name@example.com"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">
+                  {t('الدولة:', 'Country:')}
+                </label>
+                <input
+                  value={profileDraft.country}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, country: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold outline-none focus:border-blue-500"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-600 mb-1">
+                  {t('العنوان التفصيلي:', 'Detailed Address:')}
+                </label>
+                <textarea
+                  rows={2}
+                  value={profileDraft.address}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, address: e.target.value }))}
+                  placeholder={t('المحافظة / المدينة / الشارع...', 'City / Street...')}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingTenantProfile(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer"
+              >
+                {t('إلغاء', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="px-5 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingProfile ? t('جاري الحفظ...', 'Saving...') : t('حفظ التعديلات', 'Save Changes')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Receipt Preview Modal */}
       {previewReceipt && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
@@ -3377,40 +3534,52 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                   </div>
                   <div>
                     <h3 className="font-black text-base text-slate-900">
-                      {t('تفاصيل حساب المنشأة —', 'Account Details —')} {inspectTenant.businessName || 'منشأة جديدة'}
+                      {t('تفاصيل حساب المنشأة —', 'Account Details —')} {liveInspect.businessName || 'منشأة جديدة'}
                     </h3>
                     <div className="text-[11px] text-slate-500 font-mono">
-                      ID: {inspectTenant.id} • {sub.status === 'active' ? t('حساب باقة مفعّلة', 'Active Paid Account') : t('حساب تجريبي مسجل', 'Trial Registered Account')}
+                      ID: {liveInspect.id} • {sub.status === 'active' ? t('حساب باقة مفعّلة', 'Active Paid Account') : t('حساب تجريبي مسجل', 'Trial Registered Account')}
                     </div>
                   </div>
                 </div>
-                <button onClick={() => setInspectTenant(null)} className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 cursor-pointer">
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openEditTenantProfile(liveInspect);
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-800 font-extrabold cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    {t('تعديل البيانات', 'Edit Info')}
+                  </button>
+                  <button onClick={() => setInspectTenant(null)} className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               {/* Contact & Business Identity */}
               <div className="grid sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
                 <div>
                   <span className="text-slate-400 block font-bold">{t('اسم المنشأة:', 'Business Name:')}</span>
-                  <span className="font-black text-slate-900 text-sm">{inspectTenant.businessName || '—'}</span>
+                  <span className="font-black text-slate-900 text-sm">{liveInspect.businessName || '—'}</span>
                 </div>
                 <div>
                   <span className="text-slate-400 block font-bold">{t('اسم المالك / المسؤول:', 'Owner Name:')}</span>
-                  <span className="font-extrabold text-slate-800">{inspectTenant.ownerName || '—'}</span>
+                  <span className="font-extrabold text-slate-800">{liveInspect.ownerName || '—'}</span>
                 </div>
                 <div>
                   <span className="text-slate-400 block font-bold">{t('رقم الموبايل القائم بالتسجيل:', 'Registered Mobile:')}</span>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="font-mono font-black text-emerald-700 text-sm" dir="ltr">
-                      {inspectTenant.phone || t('غير مسجل', 'Not provided')}
+                      {liveInspect.phone || t('غير مسجل', 'Not provided')}
                     </span>
-                    {inspectTenant.phone && (
+                    {liveInspect.phone && (
                       <>
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard?.writeText(String(inspectTenant.phone));
+                            navigator.clipboard?.writeText(String(liveInspect.phone));
                             showToast(t('تم نسخ رقم الموبايل', 'Phone copied'));
                           }}
                           className="p-1 rounded bg-white border border-slate-200 text-slate-600 hover:text-slate-900 cursor-pointer"
@@ -3432,13 +3601,13 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                 </div>
                 <div>
                   <span className="text-slate-400 block font-bold">{t('البريد الإلكتروني:', 'Email:')}</span>
-                  <span className="font-mono font-bold text-blue-700">{inspectTenant.email || '—'}</span>
+                  <span className="font-mono font-bold text-blue-700">{liveInspect.email || '—'}</span>
                 </div>
                 <div>
                   <span className="text-slate-400 block font-bold">{t('الدولة والعملة:', 'Country & Currency:')}</span>
                   <span className="font-bold text-slate-800 inline-flex items-center gap-1">
                     <Globe className="w-3.5 h-3.5 text-slate-400" />
-                    {inspectTenant.country || 'مصر'} ({inspectTenant.currency || 'EGP'})
+                    {liveInspect.country || 'مصر'} ({liveInspect.currency || 'EGP'})
                   </span>
                 </div>
                 <div className="sm:col-span-2 bg-white rounded-xl p-2.5 border border-amber-200/80 flex items-center justify-between gap-2">
@@ -3446,14 +3615,14 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                     <span className="text-slate-400 block font-bold text-[11px]">{t('العنوان المسجل بالتفصيل:', 'Registered Address:')}</span>
                     <span className="font-black text-slate-900 inline-flex items-center gap-1.5 text-xs mt-0.5">
                       <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      {inspectTenant.address || t('لم يتم تسجيل عنوان التفصيلي', 'Not provided')}
+                      {liveInspect.address || t('لم يتم تسجيل عنوان التفصيلي', 'Not provided')}
                     </span>
                   </div>
-                  {inspectTenant.address && (
+                  {liveInspect.address && (
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.clipboard?.writeText(String(inspectTenant.address));
+                        navigator.clipboard?.writeText(String(liveInspect.address));
                         showToast(t('تم نسخ العنوان بنجاح', 'Address copied'));
                       }}
                       className="p-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 hover:text-slate-900 cursor-pointer shrink-0"
@@ -3467,7 +3636,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                   <span className="text-slate-400 block font-bold">{t('تاريخ التسجيل والنشاط:', 'Registered & Sector:')}</span>
                   <span className="font-bold text-slate-800 inline-flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="font-mono">{startD}</span> • {inspectTenant.activeSector?.name || t('نشاط تجاري عام', 'General Business')}
+                    <span className="font-mono">{startD}</span> • {liveInspect.activeSector?.name || t('نشاط تجاري عام', 'General Business')}
                   </span>
                 </div>
               </div>

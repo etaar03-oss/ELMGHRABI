@@ -3865,6 +3865,93 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   // Super Admin actions
+  const adminUpdateTenantProfile = async (tenantId, profilePatch = {}) => {
+    if (!isSuperAdmin) {
+      denyNoPerm('تعديل بيانات المشتركين');
+      return { ok: false };
+    }
+    const target = allTenants.find((x) => x.id === tenantId);
+    if (!target) return { ok: false };
+
+    const nextBusinessName = String(profilePatch.businessName ?? target.businessName ?? '').trim();
+    const nextOwnerName = String(profilePatch.ownerName ?? target.ownerName ?? '').trim();
+    const nextPhone = String(profilePatch.phone ?? target.phone ?? '').trim();
+    const nextAddress = String(profilePatch.address ?? target.address ?? '').trim();
+    const nextCountry = String(profilePatch.country ?? target.country ?? '').trim();
+    const prevEmail = String(target.email || '').trim().toLowerCase();
+    const nextEmailRaw = String(profilePatch.email ?? target.email ?? '').trim().toLowerCase();
+    const emailChanged = Boolean(nextEmailRaw && nextEmailRaw !== prevEmail);
+    const preservedAuthEmail = target.authEmail || prevEmail || nextEmailRaw;
+
+    const cleanPatch = {
+      businessName: nextBusinessName || target.businessName || '',
+      ownerName: nextOwnerName,
+      phone: nextPhone,
+      address: nextAddress,
+      ...(nextCountry ? { country: nextCountry } : {}),
+      ...(nextEmailRaw ? { email: nextEmailRaw } : {}),
+      ...(preservedAuthEmail ? { authEmail: preservedAuthEmail } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    setAllTenants((prev) =>
+      prev.map((item) => (item.id === tenantId ? { ...item, ...cleanPatch } : item))
+    );
+    if (tenantId === activeBusinessId || tenantId === user?.uid || tenantId === 'tenant-1') {
+      setSettings((prev) => ({ ...prev, ...cleanPatch }));
+    }
+    if (impersonatedTenant?.id === tenantId) {
+      setImpersonatedTenant((prev) => (prev ? { ...prev, ...cleanPatch } : prev));
+    }
+
+    if (authMode === 'firebase' && db) {
+      await setDoc(doc(db, 'businesses', tenantId), cleanPatch, { merge: true });
+      // Allow login with updated email alias while preserving Firebase Auth credential
+      if (emailChanged && isValidEmailAddress(nextEmailRaw)) {
+        const aliasDocId = toStaffAliasDocId(nextEmailRaw);
+        if (aliasDocId && preservedAuthEmail) {
+          await setDoc(
+            doc(db, 'publicCustomerPortals', aliasDocId),
+            {
+              key: aliasDocId,
+              tenantId,
+              businessId: tenantId,
+              email: nextEmailRaw,
+              authEmail: preservedAuthEmail,
+              displayName: nextOwnerName || nextBusinessName,
+              allowLogin: true,
+              active: true,
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          ).catch(() => {});
+        }
+      }
+      // Keep related subscription requests synchronized
+      const matchedReqs = subscriptionRequests.filter(
+        (r) => r.tenantId === tenantId || (prevEmail && r.email && r.email.toLowerCase() === prevEmail)
+      );
+      for (const r of matchedReqs) {
+        setDoc(
+          doc(db, 'subscriptionRequests', r.id),
+          {
+            businessName: cleanPatch.businessName,
+            phone: cleanPatch.phone,
+            email: cleanPatch.email || r.email,
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+    }
+
+    showToast(
+      lang === 'ar'
+        ? `تم تحديث بيانات حساب "${cleanPatch.businessName}" بنجاح`
+        : `Updated profile for "${cleanPatch.businessName}"`
+    );
+    return { ok: true, updated: cleanPatch };
+  };
+
   const adminUpdateTenantSubscription = async (tenantId, subPatch) => {
     if (!isSuperAdmin) return;
     const target = allTenants.find((x) => x.id === tenantId);
@@ -5027,6 +5114,7 @@ const normalizeLoadedPlans = (rawPlans) => {
         startModuleTrial,
         checkoutMarketplaceCart,
         requestSubscriptionUpgrade,
+        adminUpdateTenantProfile,
         adminUpdateTenantSubscription,
         adminApproveRequest,
         adminRejectRequest,
