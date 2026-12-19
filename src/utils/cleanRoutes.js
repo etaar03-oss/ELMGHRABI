@@ -10,7 +10,7 @@ export const PUBLIC_PAGE_SLUGS = {
 };
 
 export function getAppBasePath() {
-  if (typeof window === 'undefined') return '/ELMGHRABI/';
+  if (typeof window === 'undefined') return '/';
   const p = window.location.pathname || '/';
   if (p === '/ELMGHRABI' || p.startsWith('/ELMGHRABI/')) return '/ELMGHRABI/';
   return '/';
@@ -33,7 +33,7 @@ export function resolveStoreSlug(cfg, settings, fallbackId = 'elmghrabi-store') 
 export function buildCleanStoreUrl(slug, subPath = '') {
   const safeSlug = slugifyTitle(slug, 'elmghrabi-store');
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://etaar03-oss.github.io';
+    typeof window !== 'undefined' ? window.location.origin : 'https://elmghrabi-cloud.web.app';
   const base = getAppBasePath();
   const cleanSub = subPath ? (subPath.startsWith('/') ? subPath : `/${subPath}`) : '';
   return `${origin}${base}store/${safeSlug}${cleanSub}`;
@@ -41,21 +41,21 @@ export function buildCleanStoreUrl(slug, subPath = '') {
 
 export function buildCleanPortalUrl(portalId) {
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://etaar03-oss.github.io';
+    typeof window !== 'undefined' ? window.location.origin : 'https://elmghrabi-cloud.web.app';
   const base = getAppBasePath();
   return `${origin}${base}portal/${encodeURIComponent(portalId)}`;
 }
 
 export function buildCleanPromoUrl() {
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://etaar03-oss.github.io';
+    typeof window !== 'undefined' ? window.location.origin : 'https://elmghrabi-cloud.web.app';
   const base = getAppBasePath();
   return `${origin}${base}promo`;
 }
 
 export function buildCleanDownloadUrl(platform = '') {
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://etaar03-oss.github.io';
+    typeof window !== 'undefined' ? window.location.origin : 'https://elmghrabi-cloud.web.app';
   const base = getAppBasePath();
   return platform
     ? `${origin}${base}download?platform=${encodeURIComponent(platform)}`
@@ -181,4 +181,26 @@ export function parseInitialCleanRoute(pageTitles = {}) {
   }
 
   return { mode: 'app', initialTab: 'index', initialPublicPage: 'login' };
+}
+
+export function downloadDesktopLauncher(platform = 'win', targetUrl = '') {
+  if (typeof document === 'undefined') return;
+  const base = getAppBasePath();
+  const appUrl =
+    targetUrl ||
+    (typeof window !== 'undefined' ? `${window.location.origin}${base}` : 'https://elmghrabi-cloud.web.app/');
+  const isMac = platform === 'mac';
+  const content = isMac
+    ? `#!/bin/bash\nAPP_URL="${appUrl}"\nif [ -d "/Applications/Google Chrome.app" ]; then\n  open -na "Google Chrome" --args --app="$APP_URL"\nelif [ -d "/Applications/Microsoft Edge.app" ]; then\n  open -na "Microsoft Edge" --args --app="$APP_URL"\nelse\n  open "$APP_URL"\nfi\n`
+    : `@echo off\r\ntitle ELMGHRABI Cloud - Desktop App Launcher\r\nset "APP_URL=${appUrl}"\r\nset "SHORTCUT=%USERPROFILE%\\Desktop\\ELMGHRABI-Cloud.url"\r\nif not exist "%SHORTCUT%" (\r\n  echo [InternetShortcut] > "%SHORTCUT%"\r\n  echo URL=%APP_URL% >> "%SHORTCUT%"\r\n  echo IconIndex=0 >> "%SHORTCUT%"\r\n)\r\nwhere msedge >nul 2>nul\r\nif %ERRORLEVEL%==0 ( start "" msedge --app="%APP_URL%" & exit /b )\r\nwhere chrome >nul 2>nul\r\nif %ERRORLEVEL%==0 ( start "" chrome --app="%APP_URL%" & exit /b )\r\nstart "" "%APP_URL%"\r\n`;
+  const filename = isMac ? 'ELMGHRABI-Desktop-Mac.command' : 'ELMGHRABI-Desktop-Windows.bat';
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }

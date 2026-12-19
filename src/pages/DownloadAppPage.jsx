@@ -15,11 +15,11 @@ import {
   Search,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
-import { getAppBasePath, buildCleanPromoUrl, buildCleanDownloadUrl } from '../utils/cleanRoutes';
+import { getAppBasePath, buildCleanPromoUrl, buildCleanDownloadUrl, downloadDesktopLauncher } from '../utils/cleanRoutes';
 
 export function DownloadAppPage({ onBack }) {
   const basePath = getAppBasePath();
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://etaar03-oss.github.io';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://elmghrabi-cloud.web.app';
   const liveWebUrl = `${origin}${basePath}`;
   const promoUrl = buildCleanPromoUrl();
   const downloadHubUrl = buildCleanDownloadUrl();
@@ -118,22 +118,22 @@ export function DownloadAppPage({ onBack }) {
                   ? 'تثبيت التطبيق الفوري على جهازك الآن'
                   : 'فتح وتشغيل التطبيق المباشر'}
               </button>
-              <a
-                href={winFileUrl}
-                download="ELMGHRABI-Desktop-Windows.bat"
-                className="px-5 py-3 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-black text-xs sm:text-sm inline-flex items-center gap-2"
+              <button
+                type="button"
+                onClick={() => downloadDesktopLauncher('win', liveWebUrl)}
+                className="px-5 py-3 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-black text-xs sm:text-sm inline-flex items-center gap-2 cursor-pointer"
               >
                 <Monitor className="w-4 h-4" />
                 تحميل نسخة سطح المكتب (Windows)
-              </a>
-              <a
-                href={macFileUrl}
-                download="ELMGHRABI-Desktop-Mac.command"
-                className="px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm inline-flex items-center gap-2"
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadDesktopLauncher('mac', liveWebUrl)}
+                className="px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm inline-flex items-center gap-2 cursor-pointer"
               >
                 <Laptop className="w-4 h-4" />
                 تحميل نسخة Mac
-              </a>
+              </button>
             </div>
           </div>
 
@@ -166,14 +166,14 @@ export function DownloadAppPage({ onBack }) {
                 {copiedKey === 'win' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
             </div>
-            <a
-              href={winFileUrl}
-              download="ELMGHRABI-Desktop-Windows.bat"
-              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold flex items-center justify-center gap-1.5"
+            <button
+              type="button"
+              onClick={() => downloadDesktopLauncher('win', liveWebUrl)}
+              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               تحميل مباشر (ELMGHRABI-Desktop-Windows.bat)
-            </a>
+            </button>
           </div>
 
           {/* Mac Desktop */}
@@ -193,14 +193,14 @@ export function DownloadAppPage({ onBack }) {
                 {copiedKey === 'mac' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
             </div>
-            <a
-              href={macFileUrl}
-              download="ELMGHRABI-Desktop-Mac.command"
-              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold flex items-center justify-center gap-1.5"
+            <button
+              type="button"
+              onClick={() => downloadDesktopLauncher('mac', liveWebUrl)}
+              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               تحميل مباشر (ELMGHRABI-Desktop-Mac.command)
-            </a>
+            </button>
           </div>
 
           {/* Android / Google Chrome */}

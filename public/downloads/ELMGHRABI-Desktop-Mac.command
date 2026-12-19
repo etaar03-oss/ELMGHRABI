@@ -1,5 +1,5 @@
 #!/bin/bash
-APP_URL="https://etaar03-oss.github.io/ELMGHRABI/"
+APP_URL="https://elmghrabi-cloud.web.app/"
 if [ -d "/Applications/Google Chrome.app" ]; then
   open -na "Google Chrome" --args --app="$APP_URL"
 elif [ -d "/Applications/Microsoft Edge.app" ]; then

@@ -1,6 +1,6 @@
 @echo off
 title ELMGHRABI Cloud - Desktop App Launcher
-set "APP_URL=https://etaar03-oss.github.io/ELMGHRABI/"
+set "APP_URL=https://elmghrabi-cloud.web.app/"
 set "SHORTCUT=%USERPROFILE%\Desktop\ELMGHRABI-Cloud.url"
 
 if not exist "%SHORTCUT%" (

@@ -15,7 +15,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { buildCleanDownloadUrl } from '../utils/cleanRoutes';
+import { buildCleanDownloadUrl, downloadDesktopLauncher } from '../utils/cleanRoutes';
 
 export const DEFAULT_QUICK_LINKS = {
   appleStoreUrl: '',
@@ -50,7 +50,7 @@ export function sanitizeQuickLinks(raw = {}) {
 }
 
 function getLiveAppOriginUrl() {
-  if (typeof window === 'undefined') return 'https://etaar03-oss.github.io/ELMGHRABI/';
+  if (typeof window === 'undefined') return 'https://elmghrabi-cloud.web.app/';
   const base = window.location.pathname.startsWith('/ELMGHRABI') ? '/ELMGHRABI/' : '/';
   return `${window.location.origin}${base}`;
 }
@@ -297,30 +297,30 @@ export function QuickLinksStrip({ onSelectTab }) {
 
             <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
               {PLATFORM_INFO[platformModal].downloadType === 'windows' && (
-                <a
-                  href={winLiveUrl}
-                  download="ELMGHRABI-Desktop-Windows.bat"
-                  onClick={() =>
-                    showToast?.(t('جاري تحميل مشغل تطبيق المغربي كلاود لسطح المكتب (Windows)', 'Downloading Windows launcher'))
-                  }
-                  className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5"
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadDesktopLauncher('win', liveAppUrl);
+                    showToast?.(t('جاري تحميل مشغل تطبيق المغربي كلاود لسطح المكتب (Windows)', 'Downloading Windows launcher'));
+                  }}
+                  className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {t('تحميل تطبيق Windows الآن', 'Download Windows App')}
-                </a>
+                </button>
               )}
               {PLATFORM_INFO[platformModal].downloadType === 'mac' && (
-                <a
-                  href={macLiveUrl}
-                  download="ELMGHRABI-Desktop-Mac.command"
-                  onClick={() =>
-                    showToast?.(t('جاري تحميل مشغل تطبيق المغربي كلاود لأجهزة Mac', 'Downloading Mac launcher'))
-                  }
-                  className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5"
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadDesktopLauncher('mac', liveAppUrl);
+                    showToast?.(t('جاري تحميل مشغل تطبيق المغربي كلاود لأجهزة Mac', 'Downloading Mac launcher'));
+                  }}
+                  className="px-4 py-2 rounded-xl gradient-brand-rtl text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {t('تحميل تطبيق Mac الآن', 'Download Mac App')}
-                </a>
+                </button>
               )}
               <a
                 href={downloadHubUrl}

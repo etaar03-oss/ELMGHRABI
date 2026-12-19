@@ -426,7 +426,7 @@ export function AddonsCommerceHrCrmPage({ moduleId }) {
           {emenu.tables.map((tb, i) => (
             <div key={i} className="bg-white rounded-2xl p-4 border border-slate-200/80 text-center space-y-2">
               <div className="font-black text-sm text-emerald-700">{settings.businessName}</div>
-              <div className="flex justify-center"><QrCodeSvg value={`https://etaar03-oss.github.io/ELMGHRABI/?table=${i + 1}`} size={108} /></div>
+              <div className="flex justify-center"><QrCodeSvg value={`${typeof window !== 'undefined' ? window.location.origin + (window.location.pathname.startsWith('/ELMGHRABI') ? '/ELMGHRABI/' : '/') : 'https://elmghrabi-cloud.web.app/'}?table=${i + 1}`} size={108} /></div>
               <div className="font-extrabold text-xs text-slate-800">{tb}</div>
               <div className="text-[10px] text-slate-400">{t('امسح لتصفح المنيو', 'Scan for Menu')}</div>
             </div>

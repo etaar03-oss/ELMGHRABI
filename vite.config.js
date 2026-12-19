@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  base: './',
+  base: process.env.VITE_BASE || './',
   define: {
     __APP_BUILD_ID__: JSON.stringify(Date.now().toString(36)),
   },
