@@ -28,6 +28,7 @@ import { SmartAiAssistant } from '../components/SmartAiAssistant';
 import { CURRENCIES, SECTORS_DATA, FAQ_ITEMS } from '../data/seedData';
 import { useApp } from '../context/AppContext';
 import { buildCleanPromoUrl, buildCleanDownloadUrl, getAppBasePath } from '../utils/cleanRoutes';
+import { buildSocialMediaPost, copyTextWithFallback } from '../utils/trialConfig';
 
 export function LandingPage({ onNavigate, isLoggedIn = false }) {
   const { lang, setLang, t, plans, showToast, isSuperAdmin, trialLabels } = useApp();
@@ -42,28 +43,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
   const promoUrl = buildCleanPromoUrl();
   const heroPhotoSrc = `${getAppBasePath()}login-hero.jpg`;
 
-  const socialAdCopy =
-    `✨ ودّع الفوضى الورقية والحسابات المعقدة... وانطلق بمشروعك نحو الاحترافية السحابية مع:\n` +
-    `🌟 نظام المغــــــربي كلاود (ELMGHRABI Cloud) 🌟\n` +
-    `منصة واحدة متكاملة تعمل بسلاسة من الموبايل والكمبيوتر لإدارة تجارتك وأعمالك في أي وقت ومن أي مكان!\n\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `📌 أبرز أقسام وأنظمة التطبيق:\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n` +
-    `🛒 الكاشير ونقاط البيع السريعة (POS) + الفاتورة الإلكترونية (QR)\n` +
-    `🛍️ المتجر الإلكتروني المتزامن لحظياً مع المخزون والأسعار\n` +
-    `📦 إدارة المخزون والأصناف والفروع المتعددة والجرد المخزني\n` +
-    `📅 إدارة الأقساط وسداد الديون + الشيكات والسندات والحسابات\n` +
-    `🏦 الخزينة وتوريدات وتصفية الموظفين + قائمة الربح والخسارة الدقيقة\n` +
-    `👥 شؤون الموظفين والرواتب والحضور (HR) + الصلاحيات والأدوار\n` +
-    `🏘️ نظام إدارة العقارات والاستثمار العقاري (وحدات، بيع، إيجار، عمولات)\n` +
-    `☀️ منظومة الطاقة الشمسية (حاسبة الأحمال، التركيبات، الصيانة، العائد)\n` +
-    `🏨 السياحة والفنادق (HMS) + الحجوزات والطاولات والمنيو الإلكتروني\n` +
-    `⚙️ التصنيع وخطوط الإنتاج (BOM) + الصيانة والورش + الأصول + المشاريع + الجيم + CRM\n\n` +
-    `🎁 ${trialLabels.socialPostLineAr}\n` +
-    `🚀 لا تؤجل نجاحك — ابدأ تجربتك المجانية وسجّل منشأتك في دقيقتين من هنا:\n` +
-    `👇 ${promoUrl}\n\n` +
-    `📞 للاستفسار والتواصل المباشر عبر واتساب: 01124158545\n` +
-    `#المغربي_كلاود #ELMGHRABI #برنامج_كاشير #محاسبة_سحابية #إدارة_المبيعات #العقارات #الطاقة_الشمسية #التجارة_الإلكترونية`;
+  const socialAdCopy = buildSocialMediaPost({ promoUrl, trialLabels });
 
   const filteredSectors =
     sectorCat === 'all' ? SECTORS_DATA : SECTORS_DATA.filter((s) => s.cat === sectorCat);
@@ -73,17 +53,17 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
     return `${converted.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')} ${activeCurrency.symbol}`;
   };
 
-  const handleCopyUrl = () => {
-    navigator.clipboard?.writeText(promoUrl);
+  const handleCopyUrl = async () => {
+    await copyTextWithFallback(promoUrl);
     setCopiedLink(true);
     showToast?.(t('تم نسخ رابط الصفحة الترويجية بنجاح!', 'Promotional link copied!'));
     setTimeout(() => setCopiedLink(false), 2500);
   };
 
-  const handleCopyAdText = () => {
-    navigator.clipboard?.writeText(socialAdCopy);
+  const handleCopyAdText = async () => {
+    await copyTextWithFallback(socialAdCopy);
     setCopiedPost(true);
-    showToast?.(t('تم نسخ نص الإعلان الترويجي الجاهز للسوشيال ميديا!', 'Social ad text copied!'));
+    showToast?.(t('تم نسخ بوست السوشيال ميديا مرفقاً بلينك الصفحة الترويجية!', 'Social post + promo link copied!'));
     setTimeout(() => setCopiedPost(false), 2500);
   };
 
@@ -542,7 +522,7 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
               className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1.5 cursor-pointer"
             >
               {copiedPost ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedPost ? 'تم نسخ نص الإعلان ✓' : 'نسخ نص بوست السوشيال ميديا جاهز'}
+              {copiedPost ? 'تم نسخ البوست + اللينك ✓' : 'نسخ بوست السوشيال ميديا + اللينك'}
             </button>
           </div>
         </div>

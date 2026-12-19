@@ -100,3 +100,59 @@ export function buildTrialLabels(rawSettings = {}) {
     moduleTrialBadgeEn: `Free Trial (${modDays} Days)`,
   };
 }
+
+export function buildSocialMediaPost({ promoUrl = '', trialLabels = {} } = {}) {
+  const cleanUrl = String(promoUrl || '').trim();
+  const labels = trialLabels?.socialPostLineAr ? trialLabels : buildTrialLabels();
+  return (
+    `✨ ودّع الفوضى الورقية والحسابات المعقدة... وانطلق بمشروعك نحو الاحترافية السحابية مع:\n` +
+    `🌟 نظام المغــــــربي كلاود (ELMGHRABI Cloud) 🌟\n` +
+    `منصة واحدة متكاملة تعمل بسلاسة من الموبايل والكمبيوتر لإدارة تجارتك وأعمالك في أي وقت ومن أي مكان!\n` +
+    (cleanUrl ? `\n🔗 رابط الصفحة الترويجية والتسجيل المباشر:\n${cleanUrl}\n` : '\n') +
+    `\n━━━━━━━━━━━━━━━━━━━━\n` +
+    `📌 أبرز أقسام وأنظمة التطبيق:\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🛒 الكاشير ونقاط البيع السريعة (POS) + الفاتورة الإلكترونية (QR)\n` +
+    `🛍️ المتجر الإلكتروني المتزامن لحظياً مع المخزون والأسعار\n` +
+    `📦 إدارة المخزون والأصناف والفروع المتعددة والجرد المخزني\n` +
+    `📅 إدارة الأقساط وسداد الديون + الشيكات والسندات والحسابات\n` +
+    `🏦 الخزينة وتوريدات وتصفية الموظفين + قائمة الربح والخسارة الدقيقة\n` +
+    `👥 شؤون الموظفين والرواتب والحضور (HR) + الصلاحيات والأدوار\n` +
+    `🏘️ نظام إدارة العقارات والاستثمار العقاري (وحدات، بيع، إيجار، عمولات)\n` +
+    `☀️ منظومة الطاقة الشمسية (حاسبة الأحمال، التركيبات، الصيانة، العائد)\n` +
+    `🏨 السياحة والفنادق (HMS) + الحجوزات والطاولات والمنيو الإلكتروني\n` +
+    `⚙️ التصنيع وخطوط الإنتاج (BOM) + الصيانة والورش + الأصول + المشاريع + الجيم + CRM\n\n` +
+    `🎁 ${labels.socialPostLineAr}\n` +
+    `🚀 لا تؤجل نجاحك — ابدأ تجربتك المجانية وسجّل منشأتك في دقيقتين من هنا:\n` +
+    (cleanUrl ? `👇 لينك الصفحة الترويجية:\n${cleanUrl}\n\n` : '\n') +
+    `📞 للاستفسار والتواصل المباشر عبر واتساب: 01124158545\n` +
+    `#المغربي_كلاود #ELMGHRABI #برنامج_كاشير #محاسبة_سحابية #إدارة_المبيعات #العقارات #الطاقة_الشمسية #التجارة_الإلكترونية`
+  );
+}
+
+export async function copyTextWithFallback(text) {
+  const val = String(text || '');
+  if (!val || typeof document === 'undefined') return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(val);
+      return true;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = val;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}

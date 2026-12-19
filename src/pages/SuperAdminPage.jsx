@@ -47,7 +47,7 @@ import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
 import { REALESTATE_SUBPAGES, SOLAR_SUBPAGES } from '../utils/planAccess';
 import { buildCleanPromoUrl } from '../utils/cleanRoutes';
-import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
+import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels, buildSocialMediaPost, copyTextWithFallback } from '../utils/trialConfig';
 import { DEFAULT_QUICK_LINKS, sanitizeQuickLinks } from '../components/QuickLinksStrip';
 
 export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
@@ -647,15 +647,30 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
             {t('فتح الصفحة الترويجية للسوشيال', 'Open Promo Page')}
           </a>
           <button
-            onClick={() => {
+            onClick={async () => {
               const url = buildCleanPromoUrl();
-              navigator.clipboard?.writeText(url);
+              await copyTextWithFallback(url);
               showToast?.(t('تم نسخ رابط الصفحة الترويجية للنشر على السوشيال ميديا!', 'Promo URL copied!'));
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black border border-white/20 cursor-pointer"
           >
             <Copy className="w-4 h-4" />
             {t('نسخ رابط الإعلان', 'Copy Promo Link')}
+          </button>
+          <button
+            onClick={async () => {
+              const url = buildCleanPromoUrl();
+              const postText = buildSocialMediaPost({
+                promoUrl: url,
+                trialLabels: buildTrialLabels(trialSettings),
+              });
+              await copyTextWithFallback(postText);
+              showToast?.(t('تم نسخ بوست السوشيال ميديا مرفقاً بلينك الصفحة الترويجية!', 'Social post + promo link copied!'));
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-md cursor-pointer"
+          >
+            <Share2 className="w-4 h-4" />
+            {t('نسخ بوست السوشيال + اللينك', 'Copy Social Post + Link')}
           </button>
         </div>
       </div>
