@@ -32,6 +32,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
 import { safeEvaluateArithmetic } from '../utils/safeHtml';
+import { SHIPPING_STATUSES } from '../utils/shippingStatus';
 import {
   useBarcodeScanner,
   matchProductByBarcode,
@@ -74,6 +75,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
   const [discountType, setDiscountType] = useState('fixed');
   const [discountVal, setDiscountVal] = useState(0);
   const [shipping, setShipping] = useState(0);
+  const [shippingStatus, setShippingStatus] = useState('');
 
   // Modals & Popovers
   const [heldCarts, setHeldCarts] = useState([]);
@@ -494,6 +496,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     setCart([]);
     setDiscountVal(0);
     setShipping(0);
+    setShippingStatus('');
     showToast(t('تم تعليق الفاتورة بنجاح', 'Sale suspended'));
   };
 
@@ -555,6 +558,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       subtotal,
       discount: safeDiscount,
       shipping: safeShipping,
+      shippingStatus: shippingStatus || (safeShipping > 0 ? 'تم الطلب' : ''),
       vatAmount,
       total,
       paidAmount: Math.min(paid, total),
@@ -612,6 +616,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     setCart([]);
     setDiscountVal(0);
     setShipping(0);
+    setShippingStatus('');
     setPayNote('');
     setShowMultiPayModal(false);
     setShowCreditModal(false);
@@ -1276,17 +1281,31 @@ export function PosPage({ onExitPos, subType = 'default' }) {
                 <div className="text-base font-black text-emerald-700 mt-0.5">{formatMoney(vatAmount)}</div>
               </div>
 
-              <div className="bg-white rounded-xl p-2 border border-slate-200">
-                <label className="block text-[10px] font-bold text-slate-600 mb-1 flex items-center gap-1">
+              <div className="bg-white rounded-xl p-2 border border-slate-200 space-y-1">
+                <label className="block text-[10px] font-bold text-slate-600 flex items-center gap-1">
                   <Truck className="w-3 h-3 text-blue-600" /> {t('الشحن والتوصيل (+)', 'Shipping (+)')}
                 </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={shipping}
-                  onChange={(e) => setShipping(e.target.value)}
-                  className="w-full px-2.5 py-1 rounded-lg border border-slate-200 font-black text-xs outline-none focus:border-blue-500"
-                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="number"
+                    min="0"
+                    value={shipping}
+                    onChange={(e) => setShipping(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-2 py-1 rounded-lg border border-slate-200 font-black text-xs outline-none focus:border-blue-500"
+                  />
+                  <select
+                    value={shippingStatus}
+                    onChange={(e) => setShippingStatus(e.target.value)}
+                    className="w-full px-1.5 py-1 rounded-lg border border-slate-200 font-bold text-[10px] bg-slate-50 outline-none focus:border-blue-500"
+                    title={t('حالة الشحن والتوصيل', 'Shipping Status')}
+                  >
+                    <option value="">{t('تجاهل (بدون شحن)', 'Ignore Shipping')}</option>
+                    {SHIPPING_STATUSES.map((s) => (
+                      <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="rounded-xl p-2.5 bg-slate-900 text-white">
@@ -1386,6 +1405,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
                 setCart([]);
                 setDiscountVal(0);
                 setShipping(0);
+                setShippingStatus('');
               }}
               className="px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition"
             >
