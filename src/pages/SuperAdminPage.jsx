@@ -38,6 +38,7 @@ import {
   Printer,
   KeyRound,
   Gauge,
+  MapPin,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -842,6 +843,12 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                           )}
                           <span className="text-[10px] font-bold text-blue-700 font-mono">
                             {t('تاريخ التسجيل:', 'Registered:')} {trialStart}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]">
+                            <MapPin className="w-3 h-3 text-amber-600" />
+                            {ten.country || 'مصر'} — {ten.address || t('العنوان غير مسجل', 'No address')}
                           </span>
                         </div>
                       </td>
@@ -2328,6 +2335,12 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                             <div className="font-black text-slate-900">{row.businessName}</div>
                             <div className="text-[11px] text-slate-500">{row.ownerName} • {row.email}</div>
                             {row.phone && <div className="text-[11px] font-mono font-bold text-emerald-700" dir="ltr">{row.phone}</div>}
+                            {(matchedTenRow.address || matchedTenRow.country) && (
+                              <div className="text-[10px] font-bold text-amber-800 inline-flex items-center gap-1 mt-0.5">
+                                <MapPin className="w-3 h-3 text-amber-600" />
+                                {matchedTenRow.country || 'مصر'}{matchedTenRow.address ? ` — ${matchedTenRow.address}` : ''}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-3 text-center">
                             {row.isOnline ? (
@@ -3243,6 +3256,28 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                     <Globe className="w-3.5 h-3.5 text-slate-400" />
                     {inspectTenant.country || 'مصر'} ({inspectTenant.currency || 'EGP'})
                   </span>
+                </div>
+                <div className="sm:col-span-2 bg-white rounded-xl p-2.5 border border-amber-200/80 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-slate-400 block font-bold text-[11px]">{t('العنوان المسجل بالتفصيل:', 'Registered Address:')}</span>
+                    <span className="font-black text-slate-900 inline-flex items-center gap-1.5 text-xs mt-0.5">
+                      <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      {inspectTenant.address || t('لم يتم تسجيل عنوان التفصيلي', 'Not provided')}
+                    </span>
+                  </div>
+                  {inspectTenant.address && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(String(inspectTenant.address));
+                        showToast(t('تم نسخ العنوان بنجاح', 'Address copied'));
+                      }}
+                      className="p-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 hover:text-slate-900 cursor-pointer shrink-0"
+                      title={t('نسخ العنوان', 'Copy address')}
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
                 <div>
                   <span className="text-slate-400 block font-bold">{t('تاريخ التسجيل والنشاط:', 'Registered & Sector:')}</span>

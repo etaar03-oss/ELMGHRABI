@@ -43,15 +43,27 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
   const heroPhotoSrc = `${getAppBasePath()}login-hero.jpg`;
 
   const socialAdCopy =
-    `🚀 أدر مشروعك بالكامل من الجوال والكمبيوتر مع نظام المغــــــربي كلاود (ELMGHRABI)!\n\n` +
-    `✅ نقطة بيع وكاشير سريع (POS) + طباعة حرارية وباركود\n` +
-    `✅ متجر إلكتروني متكامل باسم متجرك + تتبع طلبات العملاء لحظياً\n` +
-    `✅ إدارة المخزون والفروع المتعددة + الجرد والنقل المخزني\n` +
-    `✅ إدارة الأقساط والشيكات + شؤون الموظفين والرواتب (HR)\n` +
-    `✅ قسم الصيانة والورش + الحجوزات والفنادق + الفاتورة الإلكترونية\n\n` +
-    `${trialLabels.socialPostLineAr}\n` +
-    `👇 سجل وابدأ الآن:\n${promoUrl}\n\n` +
-    `📲 للتواصل والاستفسار عبر واتساب: 01124158545`;
+    `✨ ودّع الفوضى الورقية والحسابات المعقدة... وانطلق بمشروعك نحو الاحترافية السحابية مع:\n` +
+    `🌟 نظام المغــــــربي كلاود (ELMGHRABI Cloud) 🌟\n` +
+    `منصة واحدة متكاملة تعمل بسلاسة من الموبايل والكمبيوتر لإدارة تجارتك وأعمالك في أي وقت ومن أي مكان!\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `📌 أبرز أقسام وأنظمة التطبيق:\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🛒 الكاشير ونقاط البيع السريعة (POS) + الفاتورة الإلكترونية (QR)\n` +
+    `🛍️ المتجر الإلكتروني المتزامن لحظياً مع المخزون والأسعار\n` +
+    `📦 إدارة المخزون والأصناف والفروع المتعددة والجرد المخزني\n` +
+    `📅 إدارة الأقساط وسداد الديون + الشيكات والسندات والحسابات\n` +
+    `🏦 الخزينة وتوريدات وتصفية الموظفين + قائمة الربح والخسارة الدقيقة\n` +
+    `👥 شؤون الموظفين والرواتب والحضور (HR) + الصلاحيات والأدوار\n` +
+    `🏘️ نظام إدارة العقارات والاستثمار العقاري (وحدات، بيع، إيجار، عمولات)\n` +
+    `☀️ منظومة الطاقة الشمسية (حاسبة الأحمال، التركيبات، الصيانة، العائد)\n` +
+    `🏨 السياحة والفنادق (HMS) + الحجوزات والطاولات والمنيو الإلكتروني\n` +
+    `⚙️ التصنيع وخطوط الإنتاج (BOM) + الصيانة والورش + الأصول + المشاريع + الجيم + CRM\n\n` +
+    `🎁 ${trialLabels.socialPostLineAr}\n` +
+    `🚀 لا تؤجل نجاحك — ابدأ تجربتك المجانية وسجّل منشأتك في دقيقتين من هنا:\n` +
+    `👇 ${promoUrl}\n\n` +
+    `📞 للاستفسار والتواصل المباشر عبر واتساب: 01124158545\n` +
+    `#المغربي_كلاود #ELMGHRABI #برنامج_كاشير #محاسبة_سحابية #إدارة_المبيعات #العقارات #الطاقة_الشمسية #التجارة_الإلكترونية`;
 
   const filteredSectors =
     sectorCat === 'all' ? SECTORS_DATA : SECTORS_DATA.filter((s) => s.cat === sectorCat);
@@ -478,6 +490,17 @@ export function LandingPage({ onNavigate, isLoggedIn = false }) {
               {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedLink ? t('تم النسخ ✓', 'Copied ✓') : t('نسخ الرابط الترويجي', 'Copy Promo Link')}
             </button>
+          </div>
+
+          {/* Formatted Social Post Live Preview */}
+          <div className="bg-slate-950/55 border border-white/15 rounded-2xl p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-black text-amber-300">
+              <span>{t('معاينة تنسيق البوست قبل النشر على مواقع التواصل:', 'Social Post Format Preview:')}</span>
+              <span>{t('مُنسق وجاهز للنسخ', 'Formatted & Ready')}</span>
+            </div>
+            <pre className="whitespace-pre-wrap font-sans text-xs text-slate-100 leading-relaxed max-h-52 overflow-y-auto pe-1">
+              {socialAdCopy}
+            </pre>
           </div>
 
           {/* Direct Social Share Buttons */}

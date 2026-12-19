@@ -6,6 +6,7 @@ import {
   Phone,
   Lock,
   Globe,
+  MapPin,
   Eye,
   EyeOff,
   RefreshCw,
@@ -35,6 +36,7 @@ export function RegisterPage({ onNavigate }) {
     ownerName: '',
     email: '',
     country: 'مصر',
+    address: '',
     dialCode: '+20',
     currency: 'EGP',
     phone: '',
@@ -67,6 +69,10 @@ export function RegisterPage({ onNavigate }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!form.address.trim()) {
+      setError(t('يرجى كتابة العنوان بالتفصيل', 'Please enter your business address'));
+      return;
+    }
     if (form.password.length < 6) {
       setError(t('كلمة السر يجب أن تكون 6 أحرف على الأقل', 'Password must be at least 6 characters'));
       return;
@@ -159,8 +165,8 @@ export function RegisterPage({ onNavigate }) {
           </div>
         </div>
 
-        {/* Row 2 */}
-        <div className="grid sm:grid-cols-3 gap-3">
+        {/* Row 2: Country, Address (beside Country), Currency, Mobile */}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="block font-extrabold text-slate-700 mb-1">{t('الدولة *', 'Country *')}</label>
             <div className="relative">
@@ -174,6 +180,20 @@ export function RegisterPage({ onNavigate }) {
                   <option key={c.name} value={c.name}>{c.name}</option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-extrabold text-slate-700 mb-1">{t('العنوان بالتفصيل *', 'Address *')}</label>
+            <div className="relative">
+              <MapPin className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                required
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                placeholder={t('المحافظة / المدينة / الشارع', 'City / Street / Area')}
+                className="w-full ps-8 pe-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-emerald-500 outline-none font-semibold"
+              />
             </div>
           </div>
 
