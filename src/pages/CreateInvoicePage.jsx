@@ -39,6 +39,7 @@ import {
   matchProductByBarcode,
   playScannerBeep,
 } from '../hooks/useBarcodeScanner';
+import { SHIPPING_STATUSES, normalizeShippingStatus } from '../utils/shippingStatus';
 
 export function CreateInvoicePage({ onSelectTab }) {
   const {
@@ -500,8 +501,20 @@ export function CreateInvoicePage({ onSelectTab }) {
         vatAmount: orderTaxAmount,
         shipping: shippingNum,
         shippingDetails,
-        shippingAddress: shippingAddress || selectedCustomer?.address || '',
-        shippingStatus,
+        shippingAddress:
+          shippingAddress ||
+          (shippingNum > 0 || Boolean(shippingStatus) || Boolean(shippingDetails.trim()) || Boolean(deliveredTo.trim())
+            ? selectedCustomer?.address || ''
+            : ''),
+        shippingStatus:
+          normalizeShippingStatus(shippingStatus) ||
+          (shippingNum > 0 ||
+          Boolean(shippingDetails.trim()) ||
+          Boolean(shippingAddress.trim()) ||
+          Boolean(deliveredTo.trim()) ||
+          Boolean(shippingDocName.trim())
+            ? 'تم الطلب'
+            : ''),
         deliveredTo,
         shippingDocName,
         additionalExpenses: additionalExpenses.filter((ex) => ex.name.trim() || Number(ex.amount) > 0),
@@ -1381,12 +1394,10 @@ export function CreateInvoicePage({ onSelectTab }) {
             <div>
               <label className="block font-extrabold text-slate-700 mb-1">{t('حالة الشحن:', 'Shipping Status:')}</label>
               <select value={shippingStatus} onChange={(e) => setShippingStatus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
-                <option value="">{t('— يرجى الاختيار —', '— Select —')}</option>
-                <option value="ordered">{t('تم الطلب', 'Ordered')}</option>
-                <option value="packed">{t('مغلفة', 'Packed')}</option>
-                <option value="shipped">{t('تم الشحن', 'Shipped')}</option>
-                <option value="delivered">{t('تم التوصيل', 'Delivered')}</option>
-                <option value="cancelled">{t('ملغاة', 'Cancelled')}</option>
+                <option value="">{t('— تجاهل الشحن والتوصيل (بدون شحن) —', '— Ignore Shipping (No Shipment) —')}</option>
+                {SHIPPING_STATUSES.map((s) => (
+                  <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>
+                ))}
               </select>
             </div>
             <div>

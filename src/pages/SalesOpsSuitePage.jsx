@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { SHIPPING_STATUSES, getResolvedShippingStatus, hasActiveShipment } from '../utils/shippingStatus';
 
 const SALES_OPS_NAV = [
   { id: 'sales-create', label: 'اضافة مبيعات' },
@@ -34,6 +35,8 @@ const SALES_OPS_NAV = [
 export function SalesOpsSuitePage({ mode, onSelectTab }) {
   const {
     invoices,
+    updateInvoice,
+    saveInvoice,
     returnInvoice,
     products,
     saveProduct,
@@ -464,9 +467,10 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
   // 3. /shipments — الشحن والتوصيل (Live Shipping Status Manager)
   // =========================================================================
   if (mode === 'shipments') {
-    const shipStatuses = ['تم الطلب', 'مغلفة', 'شحنت', 'تم التوصيل', 'ألغيت'];
+    const shipStatuses = SHIPPING_STATUSES.map((s) => s.id);
     const shipInvoices = invoices.filter((i) => {
-      const sStatus = i.shippingStatus || 'تم الطلب';
+      if (!hasActiveShipment(i)) return false;
+      const sStatus = getResolvedShippingStatus(i);
       const pStatus = Number(i.paidAmount || 0) >= Number(i.total || 0) ? 'مدفوع' : Number(i.paidAmount || 0) > 0 ? 'جزئي' : 'مستحق الدفع';
       if (branch !== 'all' && (i.branch || settings.branchName) !== branch) return false;
       if (shipStatusFilter !== 'all' && sStatus !== shipStatusFilter) return false;
@@ -488,7 +492,7 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
             fileName="الشحن-والتوصيل"
             sheetName="الشحن والتوصيل"
             headers={['تاريخ', 'الفاتورة رقم', 'اسم العميل', 'الفرع', 'حالة الشحن والتوصيل', 'حالة الدفع']}
-            rows={shipInvoices.map((i) => [i.date, i.invoiceNumber, i.customerName || 'نقدي', i.branch || settings.branchName, i.shippingStatus || 'تم الطلب', i.status])}
+            rows={shipInvoices.map((i) => [i.date, i.invoiceNumber, i.customerName || 'نقدي', i.branch || settings.branchName, getResolvedShippingStatus(i), i.status])}
           />
         </div>
 
@@ -530,13 +534,13 @@ export function SalesOpsSuitePage({ mode, onSelectTab }) {
                   <td className="px-3 py-2.5">{inv.deliveryPerson || '—'}</td>
                   <td className="px-3 py-2.5 text-center">
                     <select
-                      value={inv.shippingStatus || 'تم الطلب'}
+                      value={getResolvedShippingStatus(inv) || 'تم الطلب'}
                       disabled={!canEdit}
                       onChange={async (e) => {
-                        await saveInvoice({ ...inv, shippingStatus: e.target.value });
+                        await updateInvoice({ ...inv, shippingStatus: e.target.value });
                         showToast(t('تم تحديث حالة الشحن', 'Shipping status updated'));
                       }}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-bold bg-blue-50 text-blue-800"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-bold bg-blue-50 text-blue-800 cursor-pointer"
                     >
                       {shipStatuses.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>

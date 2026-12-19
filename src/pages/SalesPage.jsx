@@ -17,6 +17,7 @@ import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { hasMultiBranchEntitlement } from '../utils/branchAccess';
+import { SHIPPING_STATUSES, normalizeShippingStatus } from '../utils/shippingStatus';
 
 export function SalesPage({ onSelectTab }) {
   const {
@@ -823,7 +824,7 @@ export function SalesPage({ onSelectTab }) {
                 </table>
               </div>
 
-              <div className="grid sm:grid-cols-3 gap-3">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-extrabold text-slate-600 mb-1">{t('الخصم', 'Discount')}</label>
                   <input
@@ -845,6 +846,19 @@ export function SalesPage({ onSelectTab }) {
                     onChange={(e) => setEditingInv((p) => ({ ...p, shipping: Number(e.target.value) }))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
                   />
+                </div>
+                <div>
+                  <label className="block font-extrabold text-indigo-700 mb-1">{t('حالة الشحن', 'Shipping Status')}</label>
+                  <select
+                    value={normalizeShippingStatus(editingInv.shippingStatus) || ''}
+                    onChange={(e) => setEditingInv((p) => ({ ...p, shippingStatus: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/40 font-bold"
+                  >
+                    <option value="">{t('تجاهل (بدون شحن)', 'No Shipping')}</option>
+                    {SHIPPING_STATUSES.map((s) => (
+                      <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block font-extrabold text-emerald-700 mb-1">{t('المبلغ المدفوع', 'Paid Amount')}</label>

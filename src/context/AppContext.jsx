@@ -4939,6 +4939,15 @@ const normalizeLoadedPlans = (rawPlans) => {
         updateInvoiceStatus,
         returnInvoice,
         updateInvoice,
+        saveInvoice: async (invPayload) => {
+          if (!invPayload) return null;
+          const exists = invPayload.id && invoices.some((i) => i.id === invPayload.id);
+          if (exists) {
+            await updateInvoice(invPayload);
+            return invPayload;
+          }
+          return createInvoice(invPayload);
+        },
         removeInvoice,
         getCustomerPortalUrl,
         syncPublicCustomerPortal,

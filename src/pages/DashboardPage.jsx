@@ -26,6 +26,7 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { QuickLinksStrip } from '../components/QuickLinksStrip';
 import { hasMultiBranchEntitlement } from '../utils/branchAccess';
+import { SHIPPING_STATUSES, getResolvedShippingStatus, isPendingShipment } from '../utils/shippingStatus';
 
 // Lightweight Interactive SVG Line Chart (Highcharts-style with circular point markers, gridlines & tooltips)
 function HighchartsStyleLineChart({ data, yLabel, branchLabel, formatMoney }) {
@@ -186,7 +187,7 @@ export function DashboardPage({ onSelectTab }) {
     hasPermission,
     settings,
     plans,
-    saveInvoice,
+    updateInvoice,
     updateInvoiceStatus,
     formatMoney,
     showToast,
@@ -558,9 +559,7 @@ export function DashboardPage({ onSelectTab }) {
   });
 
   const pendingShipments = invoices.filter((i) => {
-    if (i.status === 'returned' || i.status === 'quotation') return false;
-    const st = i.shippingStatus || 'تم الطلب';
-    if (st === 'تم التوصيل' || st === 'ألغيت') return false;
+    if (!isPendingShipment(i)) return false;
     if (!matchBranch(i.branch || i.branchName) || !matchShiftAndEmployee(i)) return false;
     if (!shipSearch.trim()) return true;
     const q = shipSearch.trim().toLowerCase();
@@ -1073,7 +1072,7 @@ export function DashboardPage({ onSelectTab }) {
               fileName="الشحنات-المعلقة"
               sheetName="الشحنات المعلقة"
               headers={['تاريخ', 'الفاتورة رقم', 'اسم العميل', 'الفرع', 'حالة الشحن والتوصيل', 'حالة الدفع']}
-              rows={pendingShipments.map((i) => [i.date, i.invoiceNumber, i.customerName || 'نقدي', i.branch || settings.branchName, i.shippingStatus || 'تم الطلب', i.status])}
+              rows={pendingShipments.map((i) => [i.date, i.invoiceNumber, i.customerName || 'نقدي', i.branch || settings.branchName, getResolvedShippingStatus(i), i.status])}
             />
           </div>
         </div>
@@ -1110,18 +1109,16 @@ export function DashboardPage({ onSelectTab }) {
                     <td className="px-3 py-2.5">{inv.branch || settings.branchName || 'الفرع الرئيسي'}</td>
                     <td className="px-3 py-2.5 text-center">
                       <select
-                        value={inv.shippingStatus || 'تم الطلب'}
+                        value={getResolvedShippingStatus(inv) || 'تم الطلب'}
                         onChange={async (e) => {
-                          await saveInvoice({ ...inv, shippingStatus: e.target.value });
+                          await updateInvoice({ ...inv, shippingStatus: e.target.value });
                           showToast(t('تم تحديث حالة الشحن', 'Shipping status updated'));
                         }}
-                        className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold bg-amber-50 text-amber-800"
+                        className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold bg-amber-50 text-amber-800 cursor-pointer"
                       >
-                        <option value="تم الطلب">تم الطلب</option>
-                        <option value="مغلفة">مغلفة</option>
-                        <option value="شحنت">شحنت</option>
-                        <option value="تم التوصيل">تم التوصيل</option>
-                        <option value="ألغيت">ألغيت</option>
+                        {SHIPPING_STATUSES.map((s) => (
+                          <option key={s.id} value={s.id}>{t(s.ar, s.en)}</option>
+                        ))}
                       </select>
                     </td>
                     <td className="px-3 py-2.5 text-center">
