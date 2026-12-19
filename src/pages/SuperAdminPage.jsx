@@ -43,7 +43,7 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
-import { REALESTATE_SUBPAGES } from '../utils/planAccess';
+import { REALESTATE_SUBPAGES, SOLAR_SUBPAGES } from '../utils/planAccess';
 import { buildCleanPromoUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels } from '../utils/trialConfig';
 import { DEFAULT_QUICK_LINKS, sanitizeQuickLinks } from '../components/QuickLinksStrip';
@@ -2983,6 +2983,46 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                                 ? activeList.filter((x) => x !== sp.id)
                                 : [...activeList, sp.id];
                               adminUpdateTenantSubscription(liveTenant.id, { realestatePages: nextPages });
+                            }}
+                            className="rounded text-amber-600"
+                          />
+                          <span className="truncate">{sp.labelAr}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {currAllowed.includes('solar') && (
+                <div className="bg-yellow-50/80 rounded-2xl p-3.5 border border-amber-200/90 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-amber-900">
+                      {t('الصفحات المفعّلة في قسم الطاقة الشمسية لهذا الحساب:', 'Enabled Solar Energy Sub-Pages:')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => adminUpdateTenantSubscription(liveTenant.id, { solarPages: null })}
+                      className="text-[11px] font-bold text-amber-800 hover:underline cursor-pointer"
+                    >
+                      {t('تشغيل كل الصفحات', 'Enable All Pages')}
+                    </button>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-1.5">
+                    {SOLAR_SUBPAGES.map((sp) => {
+                      const activeList = Array.isArray(liveTenant.subscription?.solarPages)
+                        ? liveTenant.subscription.solarPages
+                        : SOLAR_SUBPAGES.map((x) => x.id);
+                      const checked = activeList.includes(sp.id);
+                      return (
+                        <label key={sp.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-[11px] font-bold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const nextPages = checked
+                                ? activeList.filter((x) => x !== sp.id)
+                                : [...activeList, sp.id];
+                              adminUpdateTenantSubscription(liveTenant.id, { solarPages: nextPages });
                             }}
                             className="rounded text-amber-600"
                           />

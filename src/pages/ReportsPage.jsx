@@ -51,8 +51,16 @@ export function ReportsPage() {
     .reduce((s, c) => s + (Number(c.totalValue || 0) - Number(c.costBasis || 0)), 0);
   const realEstateNetRevenue = Math.round((reLeaseRev + reSaleProfit) * 100) / 100;
 
+  const solMaintRev = (addonData?.solar_collections || [])
+    .filter((c) => c.kind === 'maintenance')
+    .reduce((s, c) => s + Number(c.amount || 0), 0);
+  const solInstallProfit = (addonData?.solar_projects || [])
+    .filter((p) => p.status !== 'cancelled')
+    .reduce((s, p) => s + (Number(p.totalValue || 0) - Number(p.costBasis || 0)), 0);
+  const solarNetRevenue = Math.round((solMaintRev + solInstallProfit) * 100) / 100;
+
   const grossProfit = Math.round((netSalesBeforeTax - totalCogs) * 100) / 100;
-  const estimatedNetProfit = Math.round((grossProfit + totalShipping + realEstateNetRevenue - totalExpenses) * 100) / 100;
+  const estimatedNetProfit = Math.round((grossProfit + totalShipping + realEstateNetRevenue + solarNetRevenue - totalExpenses) * 100) / 100;
 
   const exportCsv = () => {
     const header = ['Invoice Number', 'Date', 'Customer', 'Subtotal', 'VAT', 'Total', 'Status'];
@@ -129,6 +137,12 @@ export function ReportsPage() {
             <div className="flex justify-between text-sm">
               <span className="text-slate-600">{t('صافي إيرادات وأرباح العقارات', 'Real Estate Net Revenue')}</span>
               <span className="font-bold text-emerald-700">+ {formatMoney(realEstateNetRevenue)}</span>
+            </div>
+          )}
+          {solarNetRevenue !== 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">{t('صافي أرباح وإيرادات الطاقة الشمسية', 'Solar Energy Net Revenue')}</span>
+              <span className="font-bold text-amber-700">+ {formatMoney(solarNetRevenue)}</span>
             </div>
           )}
           <div className="flex justify-between text-sm">

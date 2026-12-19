@@ -2429,7 +2429,12 @@ const normalizeLoadedPlans = (rawPlans) => {
       denyNoPerm('تعديل المصاريف');
       return null;
     }
-    if (!isEdit && !hasPermission('expense.create') && !(expense.moduleSource === 'realestate' && hasPermission('realestate.expenses'))) {
+    if (
+      !isEdit &&
+      !hasPermission('expense.create') &&
+      !(expense.moduleSource === 'realestate' && hasPermission('realestate.expenses')) &&
+      !(expense.moduleSource === 'solar' && hasPermission('solar.expenses'))
+    ) {
       denyNoPerm('إضافة مصروف');
       return null;
     }
@@ -3414,7 +3419,13 @@ const normalizeLoadedPlans = (rawPlans) => {
         hasPermission('realestate.sales_manage') ||
         hasPermission('realestate.leases_manage') ||
         hasPermission('realestate.commissions'));
-    if (!isCompanyAdmin && !isRePerm && !hasPermission('sell.delete') && !hasPermission('user.delete')) {
+    const isSolarPerm =
+      String(moduleKey || '').startsWith('solar_') &&
+      (hasPermission('solar.sites_manage') ||
+        hasPermission('solar.projects_manage') ||
+        hasPermission('solar.maintenance') ||
+        hasPermission('solar.expenses'));
+    if (!isCompanyAdmin && !isRePerm && !isSolarPerm && !hasPermission('sell.delete') && !hasPermission('user.delete')) {
       return denyNoPerm('الحذف');
     }
     const latest = addonDataRef.current || {};

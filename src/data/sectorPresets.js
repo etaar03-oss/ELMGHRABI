@@ -104,6 +104,14 @@ export function getSectorEssentials(sectorName = '') {
     };
   }
 
+  if (s.includes('شمس') || s.includes('طاق') || s.includes('كهرب') || s.includes('بطار')) {
+    return {
+      coreGroups: ['group-sales', 'group-purchases', 'group-products', 'group-expenses', 'group-contacts', 'group-users', 'group-accounts', 'group-reports', 'group-settings'],
+      essentialModules: ['solar', 'projects', 'maintenance', 'installments', 'treasury', 'assets', 'hr'],
+      summaryAr: 'تم عرض إلزاميات الطاقة الشمسية والتشغيل والصيانة: حاسبة الأحمال، المعاينات وعقود التركيب، الصيانة والضمانات، مراقبة الإنتاجية، المخزون، الأقساط، الخزينة، والمشاريع.',
+    };
+  }
+
   if (s.includes('عقار') || s.includes('مقاول') || s.includes('استثمار')) {
     return {
       coreGroups: ['group-sales', 'group-purchases', 'group-expenses', 'group-contacts', 'group-users', 'group-accounts', 'group-reports', 'group-settings'],

@@ -219,6 +219,16 @@ const MODULE_META = {
       'ربط تلقائي بالخزينة وتصفية الموظفين والمصاريف وتقارير الربح والخسارة وتخصيص الصفحات',
     ],
   },
+  solar: {
+    en: 'Solar Energy Systems Pro',
+    gradient: 'from-yellow-50 via-amber-50 to-orange-50',
+    accent: 'text-amber-900 bg-amber-100',
+    bullets: [
+      'حاسبة الأحمال الشمسية الهندسية لتحديد الألواح والإنفرتر والبطاريات والوفر وفترة الاسترداد',
+      'المعاينات الفنية، عقود التوريد والتركيب وسحب المخزون، الضمانات والسيريال، ومراقبة الإنتاج (kWh)',
+      'ربط كامل مع الأقساط والخزينة والمصاريف والمشاريع وتقارير الربح والخسارة مع تشغيل/غلق أي صفحة',
+    ],
+  },
 };
 
 function resolveModuleTab(modId) {
@@ -229,6 +239,7 @@ function resolveModuleTab(modId) {
   if (modId === 'multi_branches') return 'branches';
   if (modId === 'multi_printers') return 'printers';
   if (modId === 'realestate') return 'realestate-dashboard';
+  if (modId === 'solar') return 'solar-dashboard';
   return `addon-${modId}`;
 }
 

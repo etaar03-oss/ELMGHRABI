@@ -352,6 +352,35 @@ export function buildAccountingSnapshot({
     });
   });
 
+  // 6c. Solar Energy Collections (Contracts & Periodic Maintenance -> Debit to cash/bank)
+  const solarCollections = Array.isArray(addonData.solar_collections) ? addonData.solar_collections : [];
+  solarCollections.forEach((sc) => {
+    const amt = Number(sc.amount || 0);
+    if (amt <= 0) return;
+    const refKey = `solcol-${sc.id}`;
+    const accountId = overrideMap[refKey] || guessAccountIdFromMethod(sc.paymentMethod, accounts);
+    unifiedTxns.push({
+      id: refKey,
+      refKey,
+      date: sc.date || new Date().toISOString().slice(0, 10),
+      accountId,
+      accountName: getAccName(accountId),
+      sourceType: 'solar_collection',
+      description: `طاقة شمسية — ${sc.customerName || 'عميل'} | ${sc.projectTitle || ''}`,
+      paymentMethod: sc.paymentMethod || 'نقدي',
+      paymentDetails: sc.contractNo || 'منظومة شمسية',
+      refNo: sc.receiptNo || `SOL-${String(sc.id).slice(-4)}`,
+      invoiceRef: sc.contractNo || '—',
+      note: sc.notes || '',
+      createdBy: sc.collectorName || 'الإدارة',
+      debit: amt,
+      credit: 0,
+      amount: amt,
+      branch: sc.branch || settings.branchName || 'الفرع الرئيسي',
+      isManual: false,
+    });
+  });
+
   // Sort chronologically
   unifiedTxns.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
@@ -472,8 +501,17 @@ export function buildAccountingSnapshot({
     .reduce((s, c) => s + (Number(c.totalValue || 0) - Number(c.costBasis || 0)), 0);
   const realEstateRevenue = Math.round((realEstateLeaseRev + realEstateSaleProfit) * 100) / 100;
 
+  const solarContracts = Array.isArray(addonData.solar_projects) ? addonData.solar_projects : [];
+  const solarMaintRev = solarCollections
+    .filter((c) => c.kind === 'maintenance')
+    .reduce((s, c) => s + Number(c.amount || 0), 0);
+  const solarInstallProfit = solarContracts
+    .filter((p) => p.status !== 'cancelled')
+    .reduce((s, p) => s + (Number(p.totalValue || 0) - Number(p.costBasis || 0)), 0);
+  const solarRevenue = Math.round((solarMaintRev + solarInstallProfit) * 100) / 100;
+
   const grossProfit = Math.round((netSalesExTaxShip - computedCogs) * 100) / 100;
-  const netProfit = Math.round((grossProfit + totalSalesShipping + totalSalesExtra + realEstateRevenue - totalExpenses) * 100) / 100;
+  const netProfit = Math.round((grossProfit + totalSalesShipping + totalSalesExtra + realEstateRevenue + solarRevenue - totalExpenses) * 100) / 100;
 
   const partnersCapital = (addonData.equity_partners || []).reduce((s, p) => s + Number(p.capital || 0), 0);
   const unlinkedCount = unifiedTxns.filter((tx) => !tx.accountId || !accById[tx.accountId]).length;
@@ -501,6 +539,7 @@ export function buildAccountingSnapshot({
       grossProfit,
       netProfit,
       realEstateRevenue,
+      solarRevenue,
       partnersCapital,
     },
   };

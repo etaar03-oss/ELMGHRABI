@@ -55,6 +55,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
   );
   const isInstallmentsPlanAllowed = planAccess.isModuleAllowed('installments');
   const isRealEstatePlanAllowed = planAccess.isModuleAllowed('realestate');
+  const isSolarPlanAllowed = planAccess.isModuleAllowed('solar');
 
   const isManagerView = Boolean(isSuperAdmin || isCompanyAdmin);
   const canSettle =
@@ -404,8 +405,22 @@ export function TreasuryPage({ initialView = 'vault' }) {
       });
     }
 
+    if (isSolarPlanAllowed) {
+      const solarCols = Array.isArray(addonData?.solar_collections) ? addonData.solar_collections : [];
+      solarCols.forEach((sc) => {
+        if (sc.collectorName && Number(sc.amount || 0) > 0) {
+          upsertStaff({
+            uid: sc.collectorUid || '',
+            name: sc.collectorName,
+            branch: sc.branch || settings?.branchName || 'الفرع الرئيسي',
+            roleName: 'محصل طاقة شمسية',
+          });
+        }
+      });
+    }
+
     return Array.from(map.values());
-  }, [staffMembers, user, settings?.ownerName, settings?.branchName, invoices, shifts, remittances, debtSettlements, livePlanMap, addonData?.realestate_collections, isInstallmentsPlanAllowed, isRealEstatePlanAllowed]);
+  }, [staffMembers, user, settings?.ownerName, settings?.branchName, invoices, shifts, remittances, debtSettlements, livePlanMap, addonData?.realestate_collections, addonData?.solar_collections, isInstallmentsPlanAllowed, isRealEstatePlanAllowed, isSolarPlanAllowed]);
 
   const matchesStaffRecord = (st, recUid, recName) => {
     if (st.uid && recUid && st.uid === recUid) return true;
@@ -589,12 +604,33 @@ export function TreasuryPage({ initialView = 'vault' }) {
           });
         }
 
+        let solarCashCollected = 0;
+        let solarCardCollected = 0;
+        let solarCollectionsCount = 0;
+        if (isSolarPlanAllowed) {
+          const solCols = Array.isArray(addonData?.solar_collections) ? addonData.solar_collections : [];
+          solCols.forEach((sc) => {
+            const amt = Number(sc.amount || 0);
+            if (amt <= 0 || !sc.collectorName) return;
+            if (dateFrom && (sc.date || '') < dateFrom) return;
+            if (dateTo && (sc.date || '') > dateTo) return;
+            if (branchFilter !== 'all' && !sameBranchName(sc.branch, branchFilter)) return;
+            if (!matchesStaffRecord(st, sc.collectorUid, sc.collectorName)) return;
+
+            solarCollectionsCount += 1;
+            if (isCashPaymentMethod(sc.paymentMethod)) solarCashCollected += amt;
+            else solarCardCollected += amt;
+          });
+        }
+
         installmentCashCollected = Math.round(installmentCashCollected * 100) / 100;
         installmentCardCollected = Math.round(installmentCardCollected * 100) / 100;
         realEstateCashCollected = Math.round(realEstateCashCollected * 100) / 100;
         realEstateCardCollected = Math.round(realEstateCardCollected * 100) / 100;
-        const cashCollected = Math.round((directCashCollected + installmentCashCollected + realEstateCashCollected) * 100) / 100;
-        const cardCollected = Math.round((directCardCollected + installmentCardCollected + realEstateCardCollected) * 100) / 100;
+        solarCashCollected = Math.round(solarCashCollected * 100) / 100;
+        solarCardCollected = Math.round(solarCardCollected * 100) / 100;
+        const cashCollected = Math.round((directCashCollected + installmentCashCollected + realEstateCashCollected + solarCashCollected) * 100) / 100;
+        const cardCollected = Math.round((directCardCollected + installmentCardCollected + realEstateCardCollected + solarCardCollected) * 100) / 100;
 
         const creditSales = stInvoices.reduce(
           (s, i) => s + Math.max(0, Number(i.total || 0) - Number(i.paidAmount || 0)),
@@ -654,6 +690,9 @@ export function TreasuryPage({ initialView = 'vault' }) {
           realEstateCashCollected,
           realEstateCardCollected,
           realEstateCollectionsCount,
+          solarCashCollected,
+          solarCardCollected,
+          solarCollectionsCount,
           cashCollected,
           cardCollected,
           creditSales,
@@ -670,6 +709,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
             stExpenses.length > 0 ||
             installmentCollectionsCount > 0 ||
             realEstateCollectionsCount > 0 ||
+            solarCollectionsCount > 0 ||
             stRemittances.length > 0 ||
             crossShiftRefunds > 0,
         };
@@ -680,7 +720,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
           sameBranchName(row.branch, branchFilter) ||
           row._hasBranchActivity
       );
-  }, [staffDirectory, invoices, livePlanMap, debtSettlements, addonData?.realestate_collections, isInstallmentsPlanAllowed, isRealEstatePlanAllowed, expenses, remittances, shifts, branchFilter, dateFrom, dateTo]);
+  }, [staffDirectory, invoices, livePlanMap, debtSettlements, addonData?.realestate_collections, addonData?.solar_collections, isInstallmentsPlanAllowed, isRealEstatePlanAllowed, isSolarPlanAllowed, expenses, remittances, shifts, branchFilter, dateFrom, dateTo]);
 
   const visibleStaffReportRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1299,7 +1339,7 @@ export function TreasuryPage({ initialView = 'vault' }) {
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${meta.cls}`}>
                             {meta.label}
                           </span>
-                          {(r.sourceType === 'installment_collection' || r.sourceType === 'debt_settlement' || r.sourceType === 'realestate_collection' || r.sourceType === 'realestate_commission' || r.sourceType === 'realestate_expense') && (
+                          {(r.sourceType === 'installment_collection' || r.sourceType === 'debt_settlement' || r.sourceType === 'realestate_collection' || r.sourceType === 'realestate_commission' || r.sourceType === 'realestate_expense' || r.sourceType === 'solar_collection' || r.sourceType === 'solar_expense') && (
                             <span className="block mt-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] font-black">
                               {r.sourceType === 'debt_settlement'
                                 ? t('مرتبط بسداد الديون', 'Debt Settlement')
@@ -1309,6 +1349,10 @@ export function TreasuryPage({ initialView = 'vault' }) {
                                 ? t('عمولة عقارات', 'Real Estate Commission')
                                 : r.sourceType === 'realestate_expense'
                                 ? t('مصروف عقارات', 'Real Estate Expense')
+                                : r.sourceType === 'solar_collection'
+                                ? t('تحصيل طاقة شمسية', 'Solar Collection')
+                                : r.sourceType === 'solar_expense'
+                                ? t('مصروف طاقة شمسية', 'Solar Expense')
                                 : t('مرتبط بالأقساط', 'Installments')}
                             </span>
                           )}
@@ -1469,6 +1513,11 @@ export function TreasuryPage({ initialView = 'vault' }) {
                         {isRealEstatePlanAllowed && st.realEstateCashCollected > 0 && (
                           <span className="block text-[9px] text-amber-700 font-black">
                             ({t('منها عقارات:', 'RE:')} {formatMoney(st.realEstateCashCollected)})
+                          </span>
+                        )}
+                        {isSolarPlanAllowed && st.solarCashCollected > 0 && (
+                          <span className="block text-[9px] text-orange-700 font-black">
+                            ({t('منها طاقة شمسية:', 'Solar:')} {formatMoney(st.solarCashCollected)})
                           </span>
                         )}
                       </td>

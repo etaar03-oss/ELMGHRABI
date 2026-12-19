@@ -52,12 +52,13 @@ import {
   ArrowRight,
   ArrowLeft,
   Building2,
+  Sun,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
 import { HowToStartWidget } from './HowToStartWidget';
 import { playNotifySound, playSaveSound, isSoundEnabled, setSoundEnabled } from '../utils/soundEffects';
-import { getPlanAccessContext, REALESTATE_SUBPAGES } from '../utils/planAccess';
+import { getPlanAccessContext, REALESTATE_SUBPAGES, SOLAR_SUBPAGES } from '../utils/planAccess';
 import { safeEvaluateArithmetic } from '../utils/safeHtml';
 
 export function AppShell({
@@ -560,7 +561,8 @@ export function AppShell({
               mod.id === 'treasury' ||
               mod.id === 'manufacturing' ||
               mod.id === 'gym' ||
-              mod.id === 'realestate'
+              mod.id === 'realestate' ||
+              mod.id === 'solar'
             ) {
               return false;
             }
@@ -603,6 +605,19 @@ export function AppShell({
                   icon: Building2,
                   label: t('إدارة العقارات', 'Real Estate'),
                   children: REALESTATE_SUBPAGES.map((sp) => ({
+                    id: sp.id,
+                    label: t(sp.labelAr, sp.labelEn),
+                  })),
+                },
+              ]
+            : []),
+          ...(isModuleAllowed('solar')
+            ? [
+                {
+                  id: 'group-solar',
+                  icon: Sun,
+                  label: t('الطاقة الشمسية', 'Solar Energy'),
+                  children: SOLAR_SUBPAGES.map((sp) => ({
                     id: sp.id,
                     label: t(sp.labelAr, sp.labelEn),
                   })),
@@ -658,6 +673,8 @@ export function AppShell({
       settings.subscription?.planId,
       settings.subscription?.realestatePages,
       settings.realestateConfig,
+      settings.subscription?.solarPages,
+      settings.solarConfig,
       settings.activeSector,
       settings.toggles,
       plans,

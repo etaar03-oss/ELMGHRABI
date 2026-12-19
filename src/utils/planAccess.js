@@ -12,6 +12,18 @@ export const REALESTATE_SUBPAGES = [
   { id: 'realestate-settings', labelAr: 'إعدادات تشغيل صفحات العقارات', labelEn: 'Real Estate Page Settings' },
 ];
 
+export const SOLAR_SUBPAGES = [
+  { id: 'solar-dashboard', labelAr: 'لوحة الطاقة الشمسية', labelEn: 'Solar Dashboard' },
+  { id: 'solar-calculator', labelAr: 'حاسبة الأحمال والتصميم الهندسي', labelEn: 'Solar Load Calculator' },
+  { id: 'solar-sites', labelAr: 'المعاينات الفنية والمواقع', labelEn: 'Site Surveys' },
+  { id: 'solar-projects', labelAr: 'عقود التوريد والتركيب والمخزون', labelEn: 'Installations & Contracts' },
+  { id: 'solar-maintenance', labelAr: 'الصيانة الدورية والضمانات', labelEn: 'Maintenance & Warranties' },
+  { id: 'solar-monitoring', labelAr: 'مراقبة الإنتاجية والعائد (kWh)', labelEn: 'Generation & ROI Monitor' },
+  { id: 'solar-expenses', labelAr: 'مصروفات التركيب والمهندسين', labelEn: 'Installation Expenses' },
+  { id: 'solar-reports', labelAr: 'تقارير وأرباح الطاقة الشمسية', labelEn: 'Solar P&L Reports' },
+  { id: 'solar-settings', labelAr: 'إعدادات تشغيل صفحات الطاقة الشمسية', labelEn: 'Solar Page Settings' },
+];
+
 // Maps every sidebar / router tab ID to its parent core group and/or required marketplace module
 export const TAB_ACCESS_RULES = {
   // Always accessible core navigation
@@ -178,6 +190,60 @@ export const TAB_ACCESS_RULES = {
     labelAr: 'إعدادات تشغيل صفحات العقارات',
     labelEn: 'Real Estate Page Settings',
   },
+  'solar-dashboard': {
+    moduleId: 'solar',
+    rolePermsAny: ['solar.access', 'solar.projects_view', 'solar.reports', 'module.solar'],
+    labelAr: 'لوحة الطاقة الشمسية',
+    labelEn: 'Solar Dashboard',
+  },
+  'solar-calculator': {
+    moduleId: 'solar',
+    rolePermsAny: ['solar.calculator', 'solar.access', 'module.solar'],
+    labelAr: 'حاسبة الأحمال والتصميم الهندسي',
+    labelEn: 'Solar Load Calculator',
+  },
+  'solar-sites': {
+    moduleId: 'solar',
+    rolePermsAny: ['solar.sites_view', 'solar.sites_manage', 'solar.access', 'module.solar'],
+    labelAr: 'المعاينات الفنية والمواقع',
+    labelEn: 'Site Surveys',
+  },
+  'solar-projects': {
+    moduleId: 'solar',
+    rolePermsAny: ['solar.projects_view', 'solar.projects_manage', 'solar.collect', 'solar.access', 'module.solar'],
+    labelAr: 'عقود التوريد والتركيب والمخزون',
+    labelEn: 'Installations & Contracts',
+  },
+  'solar-maintenance': {
+    moduleId: 'solar',
+    rolePermsAny: ['solar.maintenance', 'solar.access', 'module.solar'],
+    labelAr: 'الصيانة الدورية والضمانات',
+    labelEn: 'Maintenance & Warranties',
+  },
+  'solar-monitoring': {
+    moduleId: 'solar',
+    rolePermsAny: ['solar.monitoring', 'solar.reports', 'solar.access', 'module.solar'],
+    labelAr: 'مراقبة الإنتاجية والعائد (kWh)',
+    labelEn: 'Generation & ROI Monitor',
+  },
+  'solar-expenses': {
+    moduleId: 'solar',
+    rolePermsAny: ['solar.expenses', 'solar.access', 'module.solar'],
+    labelAr: 'مصروفات التركيب والمهندسين',
+    labelEn: 'Installation Expenses',
+  },
+  'solar-reports': {
+    moduleId: 'solar',
+    rolePermsAny: ['solar.reports', 'solar.access', 'module.solar'],
+    labelAr: 'تقارير وأرباح الطاقة الشمسية',
+    labelEn: 'Solar P&L Reports',
+  },
+  'solar-settings': {
+    moduleId: 'solar',
+    rolePermsAny: ['solar.settings', 'solar.access', 'module.solar'],
+    labelAr: 'إعدادات تشغيل صفحات الطاقة الشمسية',
+    labelEn: 'Solar Page Settings',
+  },
 };
 
 const MODULE_ROLE_PERMS = {
@@ -238,6 +304,21 @@ const MODULE_ROLE_PERMS = {
     'realestate.reports',
     'realestate.settings',
     'module.realestate',
+  ],
+  solar: [
+    'solar.access',
+    'solar.calculator',
+    'solar.sites_view',
+    'solar.sites_manage',
+    'solar.projects_view',
+    'solar.projects_manage',
+    'solar.collect',
+    'solar.maintenance',
+    'solar.monitoring',
+    'solar.expenses',
+    'solar.reports',
+    'solar.settings',
+    'module.solar',
   ],
 };
 
@@ -305,6 +386,7 @@ export function getPlanAccessContext({
     if (!groupId) return true;
     if (groupId === 'group-installments') return isModuleAllowed('installments');
     if (groupId === 'group-realestate') return isModuleAllowed('realestate');
+    if (groupId === 'group-solar') return isModuleAllowed('solar');
     if (isSuperAdmin) return true;
     if (effectiveRestrictedGroups.includes(groupId)) return false;
     if (sectorFocus && Array.isArray(sectorFocus.coreGroups)) {
@@ -334,6 +416,19 @@ export function getPlanAccessContext({
     if (superAdminRealEstatePages && !superAdminRealEstatePages.includes(tabId)) return false;
     if (tabId === 'realestate-settings') return true;
     if (companyRealEstatePages && !companyRealEstatePages.includes(tabId)) return false;
+    return true;
+  };
+
+  const superAdminSolarPages = Array.isArray(sub.solarPages) ? sub.solarPages : null;
+  const companySolarPages = Array.isArray(settings.solarConfig?.enabledPages)
+    ? settings.solarConfig.enabledPages
+    : null;
+  const isSolarPageEnabled = (tabId) => {
+    if (!tabId || !tabId.startsWith('solar-')) return true;
+    if (isSuperAdmin) return true;
+    if (superAdminSolarPages && !superAdminSolarPages.includes(tabId)) return false;
+    if (tabId === 'solar-settings') return true;
+    if (companySolarPages && !companySolarPages.includes(tabId)) return false;
     return true;
   };
 
@@ -387,6 +482,15 @@ export function getPlanAccessContext({
       };
     }
 
+    if (tabId.startsWith('solar-') && !isSolarPageEnabled(tabId)) {
+      return {
+        allowed: false,
+        reason: 'page_disabled',
+        moduleId: 'solar',
+        rule,
+      };
+    }
+
     return { allowed: true, rule };
   };
 
@@ -407,6 +511,7 @@ export function getPlanAccessContext({
     isModuleAllowed,
     isGroupAllowed,
     isRealEstatePageEnabled,
+    isSolarPageEnabled,
     checkTabAccess,
   };
 }

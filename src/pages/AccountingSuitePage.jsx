@@ -1406,6 +1406,34 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         .reduce((s, e) => s + Number(e.amount || 0), 0) * 100
     ) / 100;
 
+    // Solar Energy Revenues & Net Contract Profits (Contracts Margin + Maintenance Collections)
+    const solarCols = Array.isArray(addonData.solar_collections) ? addonData.solar_collections : [];
+    const solarProjs = Array.isArray(addonData.solar_projects) ? addonData.solar_projects : [];
+    const fSolarCols = solarCols.filter(
+      (sc) =>
+        matchPlBranch(sc.branch) &&
+        (!dateFrom || (sc.date || '') >= dateFrom) &&
+        (!dateTo || (sc.date || '') <= dateTo)
+    );
+    const fSolarProjs = solarProjs.filter(
+      (sp) =>
+        sp.status !== 'cancelled' &&
+        matchPlBranch(sp.branch) &&
+        (!dateFrom || (sp.startDate || '') >= dateFrom) &&
+        (!dateTo || (sp.startDate || '') <= dateTo)
+    );
+    const pSolarMaintRev = Math.round(
+      fSolarCols.filter((sc) => sc.kind === 'maintenance').reduce((s, sc) => s + Number(sc.amount || 0), 0) * 100
+    ) / 100;
+    const pSolarInstallProfit = Math.round(
+      fSolarProjs.reduce((s, sp) => s + (Number(sp.totalValue || 0) - Number(sp.costBasis || 0)), 0) * 100
+    ) / 100;
+    const pSolarExp = Math.round(
+      fExpenses
+        .filter((e) => e.moduleSource === 'solar' || String(e.category || '').includes('طاقة شمسية') || String(e.category || '').includes('تركيبات شمسية'))
+        .reduce((s, e) => s + Number(e.amount || 0), 0) * 100
+    ) / 100;
+
     // Exact COGS for active sales + uncosted item count transparency
     let pCogs = 0;
     let uncostedItemsCount = 0;
@@ -1421,6 +1449,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
       { id: 'customers', label: 'الربح حسب العملاء' },
       { id: 'weekdays', label: 'الربح حسب ايام الاسبوع' },
       { id: 'realestate', label: 'الربح حسب العقارات' },
+      { id: 'solar', label: 'الربح حسب الطاقة الشمسية' },
     ];
 
     const weekdayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -1498,9 +1527,19 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
           addBreakdown(`[إيجار/حجز] ${rc.unitTitle || rc.contractNo}`, Number(rc.amount || 0), 0);
         });
     }
+    if (plTab === 'solar') {
+      fSolarProjs.forEach((sp) => {
+        addBreakdown(`[تركيب] ${sp.title || sp.contractNo}`, Number(sp.totalValue || 0), Number(sp.costBasis || 0));
+      });
+      fSolarCols
+        .filter((sc) => sc.kind === 'maintenance')
+        .forEach((sc) => {
+          addBreakdown(`[صيانة شمسية] ${sc.projectTitle || sc.contractNo}`, Number(sc.amount || 0), 0);
+        });
+    }
     const pGross = Math.round((pNetSales - pCogs) * 100) / 100;
     const pOtherRevenues = Math.round(
-      (pSalesShip + pSalesExtraFees + pInstallmentInterest + pPurchaseDiscounts + pRoundOff + pRealEstateLeaseRev + pRealEstateSaleProfit) * 100
+      (pSalesShip + pSalesExtraFees + pInstallmentInterest + pPurchaseDiscounts + pRoundOff + pRealEstateLeaseRev + pRealEstateSaleProfit + pSolarMaintRev + pSolarInstallProfit) * 100
     ) / 100;
     const pOperatingCosts = Math.round(
       (pExp + pPurchShip + pPurchExtra + pTransferCosts + Math.max(0, pStockAdjNetLoss)) * 100
@@ -1622,6 +1661,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                 ['فوائد التقسيط المحققة (المحصلة فعلياً):', pInstallmentInterest, true],
                 ['إيرادات الإيجارات والحجوزات العقارية:', pRealEstateLeaseRev, true],
                 ['صافي أرباح مبيعات العقارات (بعد تكلفة الوحدة):', pRealEstateSaleProfit, true],
+                ['إيرادات صيانة الطاقة الشمسية:', pSolarMaintRev, true],
+                ['صافي أرباح عقود الطاقة الشمسية (بعد تكلفة المعدات):', pSolarInstallProfit, true],
                 ['خصومات مشتريات مكتسبة:', pPurchaseDiscounts, true],
                 ['فروقات تقريب السعر:', pRoundOff, true],
                 ['إجمالي المخزون المسترد من المرتجعات (بالتكلفة):', pReturnedCogs, false],
@@ -1649,6 +1690,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                 ['تكلفة البضاعة المباعة (COGS — الفواتير النشطة):', pCogs, true],
                 ['مجموع المصاريف التشغيلية:', pExp, true],
                 ...(pRealEstateExp > 0 ? [['منها مصروفات وعمولات عقارية (مشمولة أعلاه):', pRealEstateExp, false]] : []),
+                ...(pSolarExp > 0 ? [['منها مصروفات الطاقة الشمسية (مشمولة أعلاه):', pSolarExp, false]] : []),
                 ['رسوم شحن وتوصيل المشتريات:', pPurchShip, true],
                 ['نفقات إضافية للمشتريات:', pPurchExtra, true],
                 ['تكاليف النقل المخزني:', pTransferCosts, true],

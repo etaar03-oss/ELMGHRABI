@@ -45,6 +45,7 @@ import { BranchesAndPrintersPage } from './pages/BranchesAndPrintersPage';
 import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { PosTerminalsPage } from './pages/PosTerminalsPage';
 import { RealEstatePage } from './pages/RealEstatePage';
+import { SolarEnergyPage } from './pages/SolarEnergyPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { PublicStorefrontPage } from './pages/PublicStorefrontPage';
 import { parseInitialCleanRoute, syncBrowserPageUrl } from './utils/cleanRoutes';
@@ -289,6 +290,16 @@ const PAGE_TITLES = {
   'realestate-expenses': ['مصروفات وصيانة العقارات', 'Real Estate Expenses'],
   'realestate-reports': ['تقارير وأرباح العقارات', 'Real Estate P&L Reports'],
   'realestate-settings': ['إعدادات تشغيل صفحات العقارات', 'Real Estate Page Settings'],
+  'addon-solar': ['إدارة أنظمة الطاقة الشمسية', 'Solar Energy Systems'],
+  'solar-dashboard': ['لوحة الطاقة الشمسية', 'Solar Dashboard'],
+  'solar-calculator': ['حاسبة الأحمال الشمسية والتصميم الهندسي', 'Solar Load Calculator'],
+  'solar-sites': ['المعاينات الفنية والمواقع الشمسية', 'Solar Site Surveys'],
+  'solar-projects': ['عقود التوريد والتركيب والمخزون', 'Solar Installations & Contracts'],
+  'solar-maintenance': ['الصيانة الدورية والضمانات الشمسية', 'Solar Maintenance & Warranties'],
+  'solar-monitoring': ['مراقبة الإنتاجية والعائد (kWh)', 'Solar Generation Monitor'],
+  'solar-expenses': ['مصروفات التركيب والمهندسين', 'Solar Expenses'],
+  'solar-reports': ['تقارير وأرباح الطاقة الشمسية', 'Solar P&L Reports'],
+  'solar-settings': ['إعدادات تشغيل صفحات الطاقة الشمسية', 'Solar Page Settings'],
 };
 
 function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSubscription, onOpenMarketplace, onGoHome, allowMarketplace, t }) {
@@ -329,8 +340,8 @@ function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSu
               )
             : isPageDisabled
             ? t(
-                'تم إيقاف هذه الصفحة الفرعية من إعدادات تشغيل صفحات العقارات أو بواسطة مدير المنصة.',
-                'This sub-page is disabled from Real Estate page settings or by Super Admin.'
+                'تم إيقاف هذه الصفحة الفرعية من إعدادات تشغيل صفحات القسم أو بواسطة مدير المنصة.',
+                'This sub-page is disabled from module page settings or by Super Admin.'
               )
             : t(
                 `أنت تستخدم حالياً: ${currentPlanLabel}. قم بترقية الاشتراك لفتح هذه الصفحة وجميع صلاحياتها فوراً (مع خصم رصيد الأيام المتبقية).`,
@@ -599,6 +610,9 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
     }
     if (activeTab.startsWith('realestate-')) {
       return <RealEstatePage initialView={activeTab} onSelectTab={guardedSelectTab} />;
+    }
+    if (activeTab.startsWith('solar-')) {
+      return <SolarEnergyPage initialView={activeTab} onSelectTab={guardedSelectTab} />;
     }
     if (activeTab.startsWith('addon-')) {
       return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} onSelectTab={guardedSelectTab} />;

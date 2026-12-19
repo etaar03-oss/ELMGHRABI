@@ -510,6 +510,25 @@ export const PERMISSION_GROUPS = [
       { id: 'realestate.settings', label: 'تشغيل وتخصيص الصفحات المفعّلة في قسم العقارات' },
     ],
   },
+  {
+    id: 'solar',
+    title: 'إدارة أنظمة الطاقة الشمسية (Solar Energy Pro)',
+    hasSelectAll: true,
+    items: [
+      { id: 'solar.access', label: 'الدخول لقسم الطاقة الشمسية ولوحة التحكم الرئيسية' },
+      { id: 'solar.calculator', label: 'استخدام حاسبة الأحمال الشمسية وتصميم المنظومات' },
+      { id: 'solar.sites_view', label: 'عرض المعاينات الفنية والمواقع والعملاء' },
+      { id: 'solar.sites_manage', label: 'إضافة وتعديل وحذف المعاينات والمواقع' },
+      { id: 'solar.projects_view', label: 'عرض مشاريع وعقود التوريد والتركيب' },
+      { id: 'solar.projects_manage', label: 'إنشاء وتعديل وإلغاء عقود الطاقة الشمسية وسحب المخزون' },
+      { id: 'solar.collect', label: 'تحصيل دفعات الطاقة الشمسية وربطها بالخزينة والأقساط' },
+      { id: 'solar.maintenance', label: 'إدارة الصيانة الدورية وسيريال وضمانات الألواح والبطاريات' },
+      { id: 'solar.monitoring', label: 'مراقبة المحطات والإنتاجية (kWh) والوفر المالي والعائد' },
+      { id: 'solar.expenses', label: 'تسجيل مصروفات التركيب والمهندسين واللوجستيات' },
+      { id: 'solar.reports', label: 'عرض تقارير الأرباح والخسائر لأنظمة الطاقة الشمسية' },
+      { id: 'solar.settings', label: 'تشغيل وتخصيص الصفحات المفعّلة في قسم الطاقة الشمسية' },
+    ],
+  },
 ];
 
 export const ALL_PERMISSION_IDS = PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => i.id));
