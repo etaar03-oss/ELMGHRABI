@@ -52,13 +52,24 @@ class AppErrorBoundary extends React.Component {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: '#f8fafc',
-              padding: '24px',
+              background: 'radial-gradient(circle at top,#eef6ff 0%,#f8fafc 60%)',
               fontFamily: 'Tajawal, Tahoma, sans-serif',
             }}
           >
-            <div style={{ textAlign: 'center', color: '#0f172a', fontWeight: 800, fontSize: '14px' }}>
-              جاري التحديث التلقائي لأحدث نسخة...
+            <div style={{ textAlign: 'center' }}>
+              <div
+                style={{
+                  width: '52px',
+                  height: '52px',
+                  borderRadius: '16px',
+                  background: 'linear-gradient(270deg,#05b874,#1868db)',
+                  margin: '0 auto 12px',
+                  boxShadow: '0 12px 24px rgba(24,104,219,0.22)',
+                }}
+              />
+              <div style={{ fontWeight: 800, fontSize: '13px', color: '#334155' }}>
+                ELMGHRABI Cloud...
+              </div>
             </div>
           </div>
         );

@@ -48,7 +48,7 @@ import { RealEstatePage } from './pages/RealEstatePage';
 import { SolarEnergyPage } from './pages/SolarEnergyPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { PublicStorefrontPage } from './pages/PublicStorefrontPage';
-import { parseInitialCleanRoute, syncBrowserPageUrl } from './utils/cleanRoutes';
+import { parseInitialCleanRoute, syncBrowserPageUrl, getAppBasePath } from './utils/cleanRoutes';
 import { AccountLockScreen, AccountBlockPopupModal } from './components/AccountLockOverlay';
 import { getPlanAccessContext } from './utils/planAccess';
 import { CURRENCIES } from './data/seedData';
@@ -524,8 +524,10 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
     return (
       <div className="min-h-screen bg-ice-radial flex items-center justify-center">
         <div className="text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl gradient-brand-rtl mx-auto animate-pulse" />
-          <div className="font-extrabold text-slate-700 text-sm">ELMGHRABI Cloud...</div>
+          <div className="w-[52px] h-[52px] rounded-2xl gradient-brand-rtl mx-auto animate-pulse shadow-lg flex items-center justify-center">
+            <img src={`${getAppBasePath()}icon-192.png`} alt="ELMGHRABI" className="w-[34px] h-[34px] rounded-[10px] block" />
+          </div>
+          <div className="font-extrabold text-slate-700 text-[13px]">ELMGHRABI Cloud...</div>
         </div>
       </div>
     );
