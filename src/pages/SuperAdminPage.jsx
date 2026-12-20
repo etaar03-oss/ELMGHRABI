@@ -42,9 +42,15 @@ import {
   Gauge,
   MapPin,
   Lock,
+  GitBranch,
+  Plus,
+  ToggleLeft,
+  ToggleRight,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ExcelToolbar } from '../components/ExcelToolbar';
+import { ExcelToolbar, downloadExcelCsv } from '../components/ExcelToolbar';
 import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
 import { REALESTATE_SUBPAGES, SOLAR_SUBPAGES } from '../utils/planAccess';
@@ -84,6 +90,11 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
     adminAuthApiUrl,
     adminSaveAdminAuthApiUrl,
     fetchTenantWorkMetrics,
+    fetchAllTenantsLinkedAccounts,
+    adminSaveTenantBranch,
+    adminRemoveTenantBranch,
+    adminUpdateTenantStaff,
+    adminRemoveTenantStaff,
     resetTenantData,
     verifyResetPassword,
     showToast,
@@ -289,6 +300,222 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
     } finally {
       setScanningWorkMetrics(false);
     }
+  };
+
+  // Linked Accounts & Activated Branches Management
+  const [linkedAccountsMap, setLinkedAccountsMap] = useState({});
+  const [linkedAccountsBusy, setLinkedAccountsBusy] = useState(false);
+  const [linkedSearch, setLinkedSearch] = useState('');
+  const [linkedStatusFilter, setLinkedStatusFilter] = useState('all'); // 'all' | 'multi' | 'has_staff' | 'suspended_staff' | 'active_paid' | 'trial'
+  const [expandedLinkedTenants, setExpandedLinkedTenants] = useState({});
+  const [branchModalData, setBranchModalData] = useState(null);
+  const [branchFormDraft, setBranchFormDraft] = useState({
+    id: '',
+    locationId: '',
+    name: '',
+    city: '',
+    landmark: '',
+    mobile: '',
+    email: '',
+    active: true,
+  });
+  const [savingBranchForm, setSavingBranchForm] = useState(false);
+
+  const refreshLinkedAccounts = useCallback(async () => {
+    setLinkedAccountsBusy(true);
+    try {
+      const data = await fetchAllTenantsLinkedAccounts();
+      if (data && typeof data === 'object') {
+        setLinkedAccountsMap(data);
+      }
+    } catch (err) {
+      console.error('Failed loading linked accounts', err);
+      showToast?.(t('تعذر تحميل الحسابات المرتبطة والفروع', 'Failed to load linked accounts & branches'), 'error');
+    } finally {
+      setLinkedAccountsBusy(false);
+    }
+  }, [fetchAllTenantsLinkedAccounts, showToast, t]);
+
+  useEffect(() => {
+    if (activeSubTab === 'linked-accounts') {
+      refreshLinkedAccounts();
+    }
+  }, [activeSubTab, refreshLinkedAccounts]);
+
+  const toggleExpandLinkedTenant = (tenantId) => {
+    setExpandedLinkedTenants((prev) => ({
+      ...prev,
+      [tenantId]: prev[tenantId] === false,
+    }));
+  };
+
+  const openBranchModalForTenant = (tenant, branch = null) => {
+    setBranchModalData({ tenant, branch });
+    setBranchFormDraft({
+      id: branch?.id || '',
+      locationId: branch?.locationId || branch?.id || '',
+      name: branch?.name || '',
+      city: branch?.city || tenant?.country || 'مصر',
+      landmark: branch?.landmark || tenant?.address || '',
+      mobile: branch?.mobile || tenant?.phone || '',
+      email: branch?.email || tenant?.email || '',
+      active: branch ? branch.active !== false : true,
+    });
+  };
+
+  const handleSaveBranchModal = async (e) => {
+    e.preventDefault();
+    if (!branchModalData?.tenant?.id || !branchFormDraft.name.trim()) return;
+    setSavingBranchForm(true);
+    try {
+      const res = await adminSaveTenantBranch(branchModalData.tenant.id, branchFormDraft);
+      if (res?.ok) {
+        setLinkedAccountsMap((prev) => ({
+          ...prev,
+          [branchModalData.tenant.id]: {
+            ...(prev[branchModalData.tenant.id] || {
+              tenantId: branchModalData.tenant.id,
+              staff: [],
+              posTerminals: [],
+              roles: [],
+            }),
+            branches: res.branches || [],
+            fetchedAt: new Date().toISOString(),
+          },
+        }));
+        setBranchModalData(null);
+      }
+    } finally {
+      setSavingBranchForm(false);
+    }
+  };
+
+  const handleToggleBranchActive = async (tenant, branch) => {
+    const res = await adminSaveTenantBranch(tenant.id, {
+      ...branch,
+      active: branch.active === false,
+    });
+    if (res?.ok) {
+      setLinkedAccountsMap((prev) => ({
+        ...prev,
+        [tenant.id]: {
+          ...(prev[tenant.id] || { tenantId: tenant.id, staff: [], posTerminals: [], roles: [] }),
+          branches: res.branches || [],
+          fetchedAt: new Date().toISOString(),
+        },
+      }));
+    }
+  };
+
+  const handleDeleteTenantBranch = async (tenant, branch) => {
+    const confirmed = window.confirm(
+      t(
+        `هل تريد حذف الفرع "${branch.name}" من حساب "${tenant.businessName}"؟`,
+        `Delete branch "${branch.name}" from "${tenant.businessName}"?`
+      )
+    );
+    if (!confirmed) return;
+    const res = await adminRemoveTenantBranch(tenant.id, branch.id);
+    if (res?.ok) {
+      setLinkedAccountsMap((prev) => ({
+        ...prev,
+        [tenant.id]: {
+          ...(prev[tenant.id] || { tenantId: tenant.id, staff: [], posTerminals: [], roles: [] }),
+          branches: res.branches || [],
+          fetchedAt: new Date().toISOString(),
+        },
+      }));
+    }
+  };
+
+  const handleToggleStaffLogin = async (tenant, staffDoc) => {
+    const currentlyEnabled = staffDoc.allowLogin !== false && staffDoc.active !== false;
+    const nextEnabled = !currentlyEnabled;
+    const res = await adminUpdateTenantStaff(tenant.id, staffDoc, {
+      allowLogin: nextEnabled,
+      active: nextEnabled,
+    });
+    if (res?.ok && res.staff) {
+      setLinkedAccountsMap((prev) => {
+        const cur = prev[tenant.id] || { tenantId: tenant.id, branches: [], staff: [], posTerminals: [], roles: [] };
+        return {
+          ...prev,
+          [tenant.id]: {
+            ...cur,
+            staff: (cur.staff || []).map((s) =>
+              (s.id || s.uid) === (staffDoc.id || staffDoc.uid) ? res.staff : s
+            ),
+          },
+        };
+      });
+    }
+  };
+
+  const handleChangeStaffBranch = async (tenant, staffDoc, nextBranchVal) => {
+    const isAll = nextBranchVal === '__ALL__';
+    const patch = isAll
+      ? { accessAllBranches: true, branch: 'جميع الفروع', allowedBranches: [] }
+      : { accessAllBranches: false, branch: nextBranchVal, allowedBranches: [nextBranchVal] };
+    const res = await adminUpdateTenantStaff(tenant.id, staffDoc, patch);
+    if (res?.ok && res.staff) {
+      setLinkedAccountsMap((prev) => {
+        const cur = prev[tenant.id] || { tenantId: tenant.id, branches: [], staff: [], posTerminals: [], roles: [] };
+        return {
+          ...prev,
+          [tenant.id]: {
+            ...cur,
+            staff: (cur.staff || []).map((s) =>
+              (s.id || s.uid) === (staffDoc.id || staffDoc.uid) ? res.staff : s
+            ),
+          },
+        };
+      });
+    }
+  };
+
+  const handleDeleteTenantStaff = async (tenant, staffDoc) => {
+    const confirmed = window.confirm(
+      t(
+        `هل تريد حذف الحساب الفرعي "${staffDoc.name || staffDoc.username || staffDoc.email}" نهائياً؟`,
+        `Permanently remove linked account "${staffDoc.name || staffDoc.username || staffDoc.email}"?`
+      )
+    );
+    if (!confirmed) return;
+    const res = await adminRemoveTenantStaff(tenant.id, staffDoc);
+    if (res?.ok) {
+      setLinkedAccountsMap((prev) => {
+        const cur = prev[tenant.id] || { tenantId: tenant.id, branches: [], staff: [], posTerminals: [], roles: [] };
+        return {
+          ...prev,
+          [tenant.id]: {
+            ...cur,
+            staff: (cur.staff || []).filter((s) => (s.id || s.uid) !== (staffDoc.id || staffDoc.uid)),
+          },
+        };
+      });
+    }
+  };
+
+  const handleToggleTenantMultiBranch = async (tenant) => {
+    const sub = tenant.subscription || {};
+    const planObj = plans.find((p) => p.id === sub.planId);
+    const currAllowed = sub.allowedModules ?? planObj?.allowedModules ?? [];
+    const hasMulti = currAllowed.includes('multi_branches');
+    const nextAllowed = hasMulti
+      ? currAllowed.filter((m) => m !== 'multi_branches')
+      : [...currAllowed, 'multi_branches'];
+    const currentMaxB = Number(sub.maxBranches ?? planObj?.maxBranches ?? 1);
+    const nextMaxB = !hasMulti ? Math.max(2, currentMaxB) : 1;
+    await adminUpdateTenantSubscription(tenant.id, {
+      allowedModules: nextAllowed,
+      maxBranches: nextMaxB,
+      customQuotasLocked: true,
+    });
+    showToast?.(
+      !hasMulti
+        ? t(`تم تفعيل تعدد الفروع لحساب "${tenant.businessName}"`, `Multi-branch enabled for "${tenant.businessName}"`)
+        : t(`تم قصر حساب "${tenant.businessName}" على فرع واحد`, `Single-branch enforced for "${tenant.businessName}"`)
+    );
   };
 
   useEffect(() => {
@@ -775,6 +1002,11 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
           { id: 'trial-settings', icon: Clock, label: t('إعدادات الفترة التجريبية', 'Trial Settings') },
           { id: 'quick-links', icon: ExternalLink, label: t('الروابط السريعة', 'Quick Links') },
           { id: 'activity', icon: Activity, label: t('نشاط المشتركين وساعات الدخول والخروج', 'Subscribers Activity & Hours') },
+          {
+            id: 'linked-accounts',
+            icon: GitBranch,
+            label: t('الحسابات المرتبطة والفروع', 'Linked Accounts & Branches'),
+          },
           { id: 'backups', icon: Database, label: t('النسخ الاحتياطي والاسترجاع لأي حساب', 'Account Backup & Restore') },
           { id: 'tutorials', icon: PlayCircle, label: t('فيديوهات الشرح (كيف أبدأ؟)', 'Tutorial Videos') },
           { id: 'broadcast', icon: Megaphone, label: t('إشعار عام للمنصة', 'Global Announcement') },
@@ -793,6 +1025,816 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
           </button>
         ))}
       </div>
+
+      {/* TAB: Linked Accounts & Activated Branches */}
+      {activeSubTab === 'linked-accounts' && (() => {
+        const customerTenants = allTenants.filter((ten) => !isSuperAdminTenant(ten));
+        const tenantLinkedList = customerTenants.map((ten) => {
+          const info = linkedAccountsMap[ten.id] || {};
+          const rawBranches = Array.isArray(info.branches) ? info.branches : [];
+          const branches =
+            rawBranches.length > 0
+              ? rawBranches
+              : [
+                  {
+                    id: 'BL0001',
+                    locationId: 'BL0001',
+                    name: ten.branchName || 'الفرع الرئيسي',
+                    city: ten.country || 'مصر',
+                    landmark: ten.address || 'المقر الرئيسي',
+                    mobile: ten.phone || '',
+                    email: ten.email || '',
+                    active: true,
+                    isPrimaryDefault: true,
+                  },
+                ];
+          const staff = Array.isArray(info.staff) ? info.staff : [];
+          const posTerminals = Array.isArray(info.posTerminals) ? info.posTerminals : [];
+          const roles = Array.isArray(info.roles) ? info.roles : [];
+          const sub = ten.subscription || {};
+          const planObj = plans.find((p) => p.id === sub.planId);
+          const allowedMods = sub.allowedModules ?? planObj?.allowedModules ?? [];
+          const multiBranchEnabled = allowedMods.includes('multi_branches') || Number(sub.maxBranches ?? planObj?.maxBranches ?? 1) > 1;
+          const activeBranchesCount = branches.filter((b) => b.active !== false).length;
+          const activeStaffCount = staff.filter((s) => s.allowLogin !== false && s.active !== false).length;
+          const suspendedStaffCount = staff.length - activeStaffCount;
+          return {
+            ten,
+            sub,
+            planObj,
+            branches,
+            staff,
+            posTerminals,
+            roles,
+            multiBranchEnabled,
+            activeBranchesCount,
+            activeStaffCount,
+            suspendedStaffCount,
+          };
+        });
+
+        const totalBranchesAll = tenantLinkedList.reduce((acc, item) => acc + item.branches.length, 0);
+        const totalActiveBranchesAll = tenantLinkedList.reduce((acc, item) => acc + item.activeBranchesCount, 0);
+        const totalStaffAll = tenantLinkedList.reduce((acc, item) => acc + item.staff.length, 0);
+        const totalActiveStaffAll = tenantLinkedList.reduce((acc, item) => acc + item.activeStaffCount, 0);
+        const totalSuspendedStaffAll = tenantLinkedList.reduce((acc, item) => acc + item.suspendedStaffCount, 0);
+        const multiBranchBusinessesCount = tenantLinkedList.filter((item) => item.multiBranchEnabled || item.branches.length > 1).length;
+
+        const q = linkedSearch.trim().toLowerCase();
+        const filteredLinkedList = tenantLinkedList.filter((item) => {
+          const { ten, branches, staff, multiBranchEnabled, suspendedStaffCount } = item;
+          if (linkedStatusFilter === 'multi' && !(multiBranchEnabled || branches.length > 1)) return false;
+          if (linkedStatusFilter === 'has_staff' && staff.length === 0) return false;
+          if (linkedStatusFilter === 'suspended_staff' && suspendedStaffCount === 0) return false;
+          if (linkedStatusFilter === 'active_paid' && !isPaidActiveTenant(ten)) return false;
+          if (linkedStatusFilter === 'trial' && isPaidActiveTenant(ten)) return false;
+          if (!q) return true;
+          const parentMatch =
+            (ten.businessName || '').toLowerCase().includes(q) ||
+            (ten.ownerName || '').toLowerCase().includes(q) ||
+            (ten.email || '').toLowerCase().includes(q) ||
+            (ten.phone || '').toLowerCase().includes(q) ||
+            (ten.branchName || '').toLowerCase().includes(q);
+          if (parentMatch) return true;
+          const branchMatch = branches.some(
+            (b) =>
+              (b.name || '').toLowerCase().includes(q) ||
+              (b.locationId || b.id || '').toLowerCase().includes(q) ||
+              (b.city || '').toLowerCase().includes(q) ||
+              (b.mobile || '').toLowerCase().includes(q)
+          );
+          if (branchMatch) return true;
+          return staff.some(
+            (s) =>
+              (s.name || '').toLowerCase().includes(q) ||
+              (s.username || '').toLowerCase().includes(q) ||
+              (s.email || '').toLowerCase().includes(q) ||
+              (s.authEmail || '').toLowerCase().includes(q) ||
+              (s.branch || '').toLowerCase().includes(q)
+          );
+        });
+
+        const exportLinkedExcel = () => {
+          const headers = [
+            'المنشأة الأم',
+            'المالك',
+            'البريد الإلكتروني الرئيسي',
+            'حالة الاشتراك',
+            'الباقة',
+            'تعدد الفروع',
+            'حد الفروع',
+            'عدد الفروع المفعلة',
+            'أسماء الفروع',
+            'عدد الحسابات المرتبطة',
+            'تفاصيل الحسابات المرتبطة',
+          ];
+          const rows = filteredLinkedList.map((item) => [
+            item.ten.businessName || '',
+            item.ten.ownerName || '',
+            item.ten.email || '',
+            item.ten.subscription?.status || 'trial',
+            item.planObj?.nameAr || item.ten.subscription?.planId || '-',
+            item.multiBranchEnabled ? 'مفعل' : 'فرع واحد',
+            Number(item.sub.maxBranches ?? item.planObj?.maxBranches ?? 1),
+            item.activeBranchesCount,
+            item.branches.map((b) => `${b.name} (${b.active === false ? 'موقوف' : 'مفعل'})`).join(' | '),
+            item.staff.length,
+            item.staff
+              .map(
+                (s) =>
+                  `${s.name || s.username} [${s.branch || 'جميع الفروع'} - ${
+                    s.allowLogin !== false && s.active !== false ? 'نشط' : 'موقوف'
+                  }]`
+              )
+              .join(' | '),
+          ]);
+          downloadExcelCsv({
+            headers,
+            rows,
+            filename: 'elmghrabi-linked-accounts-branches.xlsx',
+            sheetName: 'الفروع والحسابات المرتبطة',
+          });
+        };
+
+        return (
+          <div className="space-y-4">
+            {/* Summary KPI Strip */}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 no-print">
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500">{t('إجمالي الحسابات الأم', 'Parent Businesses')}</div>
+                  <div className="text-2xl font-black text-slate-900 mt-1">{tenantLinkedList.length}</div>
+                  <div className="text-[10px] font-bold text-indigo-600 mt-0.5">
+                    {multiBranchBusinessesCount} {t('مفعّل لتعدد الفروع', 'multi-branch enabled')}
+                  </div>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <Building2 className="w-5 h-5" />
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500">{t('إجمالي الفروع المرتبطة', 'Total Linked Branches')}</div>
+                  <div className="text-2xl font-black text-emerald-700 mt-1">
+                    {totalActiveBranchesAll}{' '}
+                    <span className="text-xs font-bold text-slate-400">/ {totalBranchesAll}</span>
+                  </div>
+                  <div className="text-[10px] font-bold text-slate-500 mt-0.5">
+                    {t('مفعلة حالياً من إجمالي الفروع', 'active out of total branches')}
+                  </div>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <GitBranch className="w-5 h-5" />
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500">{t('الحسابات الفرعية المرتبطة', 'Linked Staff Accounts')}</div>
+                  <div className="text-2xl font-black text-indigo-700 mt-1">{totalStaffAll}</div>
+                  <div className="text-[10px] font-bold text-emerald-600 mt-0.5">
+                    {totalActiveStaffAll} {t('نشط', 'active')} •{' '}
+                    <span className="text-rose-600">{totalSuspendedStaffAll} {t('موقوف', 'suspended')}</span>
+                  </div>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <Users className="w-5 h-5" />
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500">{t('نقاط البيع المسجلة', 'Linked POS Terminals')}</div>
+                  <div className="text-2xl font-black text-amber-700 mt-1">
+                    {tenantLinkedList.reduce((acc, item) => acc + Math.max(1, item.posTerminals.length), 0)}
+                  </div>
+                  <div className="text-[10px] font-bold text-slate-500 mt-0.5">
+                    {t('موزعة على فروع المشتركين', 'across subscriber branches')}
+                  </div>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                  <Monitor className="w-5 h-5" />
+                </div>
+              </div>
+            </div>
+
+            {/* Header & Controls Bar */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+                    <GitBranch className="w-4 h-4 text-indigo-600" />
+                    {t('إدارة الحسابات المرتبطة والفروع المفعلة للمشتركين', 'Subscriber Linked Accounts & Activated Branches Control')}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {t(
+                      'عرض تفصيلي لكل مشترك وفروعه المفعلة وحسابات الموظفين المرتبطة بها مع تحكم مباشر بالتفعيل والإيقاف وتخصيص الفروع وتغيير كلمات المرور والحدود.',
+                      'Inspect every subscriber parent business, activated branches, and linked sub-accounts with live controls.'
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 no-print">
+                  <button
+                    type="button"
+                    disabled={linkedAccountsBusy}
+                    onClick={refreshLinkedAccounts}
+                    className="px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${linkedAccountsBusy ? 'animate-spin' : ''}`} />
+                    {linkedAccountsBusy ? t('جاري التحديث...', 'Refreshing...') : t('تحديث الفروع والحسابات', 'Refresh All')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exportLinkedExcel}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {t('تصدير Excel', 'Export Excel')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3 py-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    {t('طباعة التقرير', 'Print Report')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 no-print">
+                <div className="relative flex-1 min-w-[230px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    value={linkedSearch}
+                    onChange={(e) => setLinkedSearch(e.target.value)}
+                    placeholder={t('ابحث باسم المنشأة أو الفرع أو اسم الموظف أو البريد أو الكود...', 'Search business, branch, staff, email or code...')}
+                    className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'all', label: t('الكل', 'All') },
+                    { id: 'multi', label: t('متعدد الفروع', 'Multi-Branch') },
+                    { id: 'has_staff', label: t('لديه حسابات مرتبطة', 'Has Linked Staff') },
+                    { id: 'suspended_staff', label: t('به حسابات موقوفة', 'Has Suspended Staff') },
+                    { id: 'active_paid', label: t('مشترك مدفوع', 'Paid Active') },
+                    { id: 'trial', label: t('تجريبي', 'Trial') },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setLinkedStatusFilter(f.id)}
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black cursor-pointer transition-all ${
+                        linkedStatusFilter === f.id
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Cards List per Subscriber */}
+            {linkedAccountsBusy && Object.keys(linkedAccountsMap).length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500 text-xs font-bold">
+                <RefreshCw className="w-6 h-6 animate-spin mx-auto text-indigo-600 mb-2" />
+                {t('جاري تحميل الفروع والحسابات المرتبطة من قاعدة البيانات...', 'Loading branches and linked accounts...')}
+              </div>
+            ) : filteredLinkedList.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-400 text-xs font-bold">
+                {t('لا توجد حسابات مطابقة للبحث أو التصفية الحالية.', 'No linked accounts match the current search or filter.')}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredLinkedList.map((item) => {
+                  const {
+                    ten,
+                    sub,
+                    planObj,
+                    branches,
+                    staff,
+                    multiBranchEnabled,
+                    activeBranchesCount,
+                    activeStaffCount,
+                    suspendedStaffCount,
+                  } = item;
+                  const isExpanded = expandedLinkedTenants[ten.id] !== false;
+                  const maxB = Number(sub.maxBranches ?? planObj?.maxBranches ?? 1);
+                  const maxU = Number(sub.maxUsers ?? planObj?.maxUsers ?? 3);
+                  const isPaid = isPaidActiveTenant(ten);
+                  const isSuspendedTenant = sub.status === 'suspended';
+
+                  return (
+                    <div
+                      key={ten.id}
+                      className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden break-inside-avoid"
+                    >
+                      {/* Tenant Card Header */}
+                      <div className="p-4 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => toggleExpandLinkedTenant(ten.id)}
+                            className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer no-print"
+                            title={isExpanded ? t('طي التفاصيل', 'Collapse') : t('عرض التفاصيل', 'Expand')}
+                          >
+                            {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                          </button>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-black text-sm text-slate-900">{ten.businessName || ten.id}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                  isSuspendedTenant
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : isPaid
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {isSuspendedTenant
+                                  ? t('موقوف', 'Suspended')
+                                  : isPaid
+                                  ? `${t('مفعل', 'Active')} • ${planObj?.nameAr || sub.planId || ''}`
+                                  : t('تجريبي', 'Trial')}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                  multiBranchEnabled ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {multiBranchEnabled ? t('تعدد الفروع مفعل', 'Multi-Branch ON') : t('فرع واحد', 'Single Branch')}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 mt-1">
+                              <span>{t('المالك:', 'Owner:')} <strong className="text-slate-700">{ten.ownerName || '—'}</strong></span>
+                              {ten.phone && <span dir="ltr" className="font-mono">{ten.phone}</span>}
+                              {ten.email && <span dir="ltr" className="font-mono">{ten.email}</span>}
+                              <span className="text-emerald-700 font-bold">
+                                {activeBranchesCount}/{branches.length} {t('فروع مفعلة', 'branches active')}
+                              </span>
+                              <span className="text-indigo-700 font-bold">
+                                {activeStaffCount}/{staff.length} {t('حسابات مرتبطة نشطة', 'staff active')}
+                                {suspendedStaffCount > 0 && ` (${suspendedStaffCount} موقوف)`}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Parent Tenant Controls */}
+                        <div className="flex flex-wrap items-center gap-2 no-print">
+                          <div className="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 text-[11px]">
+                            <span className="text-slate-500 font-bold">{t('حد الفروع:', 'Max Branches:')}</span>
+                            <input
+                              key={`${ten.id}-mb-${maxB}`}
+                              type="number"
+                              min="1"
+                              defaultValue={maxB}
+                              onBlur={(e) => {
+                                const nextB = Math.max(1, Number(e.target.value || 1));
+                                if (nextB === maxB) return;
+                                const currAllowed = sub.allowedModules ?? planObj?.allowedModules ?? [];
+                                const nextAllowed =
+                                  nextB > 1 && !currAllowed.includes('multi_branches')
+                                    ? [...currAllowed, 'multi_branches']
+                                    : currAllowed;
+                                adminUpdateTenantSubscription(ten.id, {
+                                  maxBranches: nextB,
+                                  customQuotasLocked: true,
+                                  allowedModules: nextAllowed,
+                                });
+                              }}
+                              className="w-12 px-1 py-0.5 rounded-lg border border-slate-200 text-center font-black text-emerald-700 bg-slate-50"
+                            />
+                            <span className="text-slate-300">|</span>
+                            <span className="text-slate-500 font-bold">{t('المستخدمين:', 'Users:')}</span>
+                            <input
+                              key={`${ten.id}-mu-${maxU}`}
+                              type="number"
+                              min="0"
+                              defaultValue={maxU}
+                              onBlur={(e) => {
+                                const nextU = Math.max(0, Number(e.target.value ?? 1));
+                                if (nextU === maxU) return;
+                                adminUpdateTenantSubscription(ten.id, {
+                                  maxUsers: nextU,
+                                  customQuotasLocked: true,
+                                });
+                              }}
+                              className="w-12 px-1 py-0.5 rounded-lg border border-slate-200 text-center font-black text-indigo-700 bg-slate-50"
+                              title={t('0 = غير محدود', '0 = Unlimited')}
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleTenantMultiBranch(ten)}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${
+                              multiBranchEnabled
+                                ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                                : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                            }`}
+                          >
+                            {multiBranchEnabled ? <ToggleRight className="w-3.5 h-3.5" /> : <ToggleLeft className="w-3.5 h-3.5" />}
+                            {multiBranchEnabled ? t('إلغاء تعدد الفروع', 'Disable Multi') : t('تفعيل تعدد الفروع', 'Enable Multi')}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openBranchModalForTenant(ten, null)}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            {t('إضافة فرع', 'Add Branch')}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => enterSubscriberAccount(ten)}
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <LogIn className="w-3.5 h-3.5" />
+                            {t('دخول للحساب', 'Enter Account')}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="p-4 grid lg:grid-cols-12 gap-4">
+                          {/* Branches Column */}
+                          <div className="lg:col-span-5 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                                <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                                {t('الفروع المرتبطة والمفعلة', 'Activated Branches')} ({branches.length})
+                              </h4>
+                              <span className="text-[10px] font-bold text-slate-400">
+                                {t('المسموح:', 'Limit:')} {maxB === 0 ? '∞' : maxB}
+                              </span>
+                            </div>
+
+                            <div className="space-y-2">
+                              {branches.map((br) => {
+                                const isBrActive = br.active !== false;
+                                const staffInBranch = staff.filter(
+                                  (s) =>
+                                    s.accessAllBranches !== false ||
+                                    s.branch === br.name ||
+                                    (Array.isArray(s.allowedBranches) && s.allowedBranches.includes(br.name))
+                                ).length;
+
+                                return (
+                                  <div
+                                    key={br.id || br.locationId || br.name}
+                                    className={`p-3 rounded-xl border transition-all ${
+                                      isBrActive
+                                        ? 'border-emerald-200/80 bg-emerald-50/30'
+                                        : 'border-rose-200 bg-rose-50/40 opacity-85'
+                                    }`}
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className="font-black text-xs text-slate-900">{br.name}</span>
+                                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-600">
+                                            {br.locationId || br.id}
+                                          </span>
+                                          <span
+                                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                                              isBrActive ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                                            }`}
+                                          >
+                                            {isBrActive ? t('مفعّل', 'Active') : t('موقوف', 'Disabled')}
+                                          </span>
+                                          {br.isPrimaryDefault && (
+                                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[9px] font-bold">
+                                              {t('افتراضي', 'Default')}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="text-[10px] text-slate-500 mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                                          {br.city && <span>{br.city}</span>}
+                                          {br.landmark && <span>• {br.landmark}</span>}
+                                          {br.mobile && <span dir="ltr" className="font-mono">• {br.mobile}</span>}
+                                          <span className="text-indigo-700 font-bold">
+                                            • {staffInBranch} {t('حساب مرتبط', 'linked')}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1 shrink-0 no-print">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleBranchActive(ten, br)}
+                                          className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
+                                            isBrActive
+                                              ? 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                                              : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                          }`}
+                                          title={isBrActive ? t('إيقاف الفرع', 'Disable branch') : t('تفعيل الفرع', 'Activate branch')}
+                                        >
+                                          {isBrActive ? t('إيقاف', 'Disable') : t('تفعيل', 'Activate')}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => openBranchModalForTenant(ten, br)}
+                                          className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                          title={t('تعديل الفرع', 'Edit branch')}
+                                        >
+                                          <Edit3 className="w-3 h-3" />
+                                        </button>
+                                        {branches.length > 1 && !br.isPrimaryDefault && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteTenantBranch(ten, br)}
+                                            className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                                            title={t('حذف الفرع', 'Delete branch')}
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Linked Staff / Sub-Accounts Column */}
+                          <div className="lg:col-span-7 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                                <Users className="w-3.5 h-3.5 text-indigo-600" />
+                                {t('الحسابات الفرعية المرتبطة (الموظفين والكاشير)', 'Linked Sub-Accounts (Staff & Cashiers)')} ({staff.length})
+                              </h4>
+                              <span className="text-[10px] font-bold text-slate-400">
+                                {t('الحد الأقصى:', 'Limit:')} {maxU === 0 ? '∞' : maxU}
+                              </span>
+                            </div>
+
+                            {staff.length === 0 ? (
+                              <div className="p-6 rounded-xl border border-dashed border-slate-200 text-center text-[11px] font-bold text-slate-400 bg-slate-50/50">
+                                {t('لم يقم هذا المشترك بإنشاء حسابات فرعية أو موظفين حتى الآن.', 'No linked sub-accounts created under this subscriber yet.')}
+                              </div>
+                            ) : (
+                              <div className="overflow-x-auto rounded-xl border border-slate-200/80">
+                                <table className="w-full text-[11px]">
+                                  <thead className="bg-slate-50 text-slate-500">
+                                    <tr>
+                                      <th className="px-3 py-2 text-start">{t('المستخدم / الحساب', 'Account')}</th>
+                                      <th className="px-3 py-2 text-start">{t('الدور', 'Role')}</th>
+                                      <th className="px-3 py-2 text-start">{t('الفرع المخصص', 'Assigned Branch')}</th>
+                                      <th className="px-3 py-2 text-center">{t('حالة الدخول', 'Login Status')}</th>
+                                      <th className="px-3 py-2 text-center no-print">{t('التحكم', 'Controls')}</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {staff.map((st) => {
+                                      const isEnabled = st.allowLogin !== false && st.active !== false;
+                                      const authTargetEmail = st.authEmail || st.email || '';
+                                      const hasRealAuthUid =
+                                        Boolean(st.uid) && !String(st.uid).startsWith('stf-') && Boolean(authTargetEmail);
+                                      const selectedBranchValue =
+                                        st.accessAllBranches !== false
+                                          ? '__ALL__'
+                                          : st.branch || (Array.isArray(st.allowedBranches) && st.allowedBranches[0]) || branches[0]?.name || '__ALL__';
+
+                                      return (
+                                        <tr key={st.id || st.uid} className={isEnabled ? 'hover:bg-slate-50/70' : 'bg-rose-50/30'}>
+                                          <td className="px-3 py-2.5">
+                                            <div className="font-black text-slate-900">{st.name || st.username || '—'}</div>
+                                            <div className="text-[10px] text-slate-500 font-mono" dir="ltr">
+                                              {st.username ? `@${st.username}` : ''}{' '}
+                                              {authTargetEmail ? `• ${authTargetEmail}` : ''}
+                                            </div>
+                                            {st.mobile && (
+                                              <div className="text-[10px] text-slate-400 font-mono" dir="ltr">
+                                                {st.mobile}
+                                              </div>
+                                            )}
+                                          </td>
+                                          <td className="px-3 py-2.5">
+                                            <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-[10px]">
+                                              {st.roleName || st.roleId || t('موظف', 'Staff')}
+                                            </span>
+                                          </td>
+                                          <td className="px-3 py-2.5">
+                                            <select
+                                              value={selectedBranchValue}
+                                              onChange={(e) => handleChangeStaffBranch(ten, st, e.target.value)}
+                                              className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 max-w-[155px]"
+                                            >
+                                              <option value="__ALL__">{t('جميع الفروع', 'All Branches')}</option>
+                                              {branches.map((br) => (
+                                                <option key={br.id || br.name} value={br.name}>
+                                                  {br.name}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          </td>
+                                          <td className="px-3 py-2.5 text-center">
+                                            <span
+                                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                                isEnabled
+                                                  ? 'bg-emerald-100 text-emerald-700'
+                                                  : 'bg-rose-100 text-rose-700'
+                                              }`}
+                                            >
+                                              {isEnabled ? t('مفعل للدخول', 'Active') : t('موقوف', 'Suspended')}
+                                            </span>
+                                          </td>
+                                          <td className="px-3 py-2.5 no-print">
+                                            <div className="flex items-center justify-center gap-1">
+                                              <button
+                                                type="button"
+                                                onClick={() => handleToggleStaffLogin(ten, st)}
+                                                className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
+                                                  isEnabled
+                                                    ? 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                                                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                                }`}
+                                                title={isEnabled ? t('إيقاف دخول الحساب', 'Suspend login') : t('تفعيل دخول الحساب', 'Enable login')}
+                                              >
+                                                {isEnabled ? t('إيقاف', 'Suspend') : t('تفعيل', 'Activate')}
+                                              </button>
+
+                                              {hasRealAuthUid && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    openPasswordModal({
+                                                      id: st.uid,
+                                                      businessName: `${ten.businessName} — ${st.name || st.username}`,
+                                                      ownerName: st.name || st.username || '',
+                                                      email: authTargetEmail,
+                                                      phone: st.mobile || '',
+                                                    })
+                                                  }
+                                                  className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                                                  title={t('تغيير كلمة المرور للحساب الفرعي', 'Change Sub-Account Password')}
+                                                >
+                                                  <KeyRound className="w-3.5 h-3.5" />
+                                                </button>
+                                              )}
+
+                                              <button
+                                                type="button"
+                                                onClick={() => handleDeleteTenantStaff(ten, st)}
+                                                className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                                                title={t('حذف الحساب الفرعي', 'Delete Sub-Account')}
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </button>
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Add / Edit Tenant Branch Modal */}
+            {branchModalData && (
+              <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+                <form
+                  onSubmit={handleSaveBranchModal}
+                  className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden"
+                >
+                  <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <GitBranch className="w-5 h-5 text-emerald-400" />
+                      <div>
+                        <h3 className="font-black text-sm">
+                          {branchModalData.branch ? t('تعديل بيانات الفرع', 'Edit Branch') : t('إضافة فرع جديد للمشترك', 'Add New Branch')}
+                        </h3>
+                        <p className="text-[11px] text-slate-300">{branchModalData.tenant?.businessName}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setBranchModalData(null)}
+                      className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="p-5 space-y-3 text-xs">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">{t('اسم الفرع *', 'Branch Name *')}</label>
+                        <input
+                          required
+                          value={branchFormDraft.name}
+                          onChange={(e) => setBranchFormDraft((p) => ({ ...p, name: e.target.value }))}
+                          placeholder={t('مثال: فرع القاهرة الجديدة', 'e.g. New Cairo Branch')}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">{t('كود الفرع', 'Branch Code')}</label>
+                        <input
+                          value={branchFormDraft.locationId}
+                          onChange={(e) => setBranchFormDraft((p) => ({ ...p, locationId: e.target.value }))}
+                          placeholder="BL0002"
+                          dir="ltr"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">{t('المدينة / المحافظة', 'City')}</label>
+                        <input
+                          value={branchFormDraft.city}
+                          onChange={(e) => setBranchFormDraft((p) => ({ ...p, city: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">{t('رقم الموبايل', 'Mobile')}</label>
+                        <input
+                          value={branchFormDraft.mobile}
+                          onChange={(e) => setBranchFormDraft((p) => ({ ...p, mobile: e.target.value }))}
+                          dir="ltr"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">{t('العنوان التفصيلي', 'Address / Landmark')}</label>
+                        <input
+                          value={branchFormDraft.landmark}
+                          onChange={(e) => setBranchFormDraft((p) => ({ ...p, landmark: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">{t('البريد الإلكتروني للفرع', 'Branch Email')}</label>
+                        <input
+                          type="email"
+                          value={branchFormDraft.email}
+                          onChange={(e) => setBranchFormDraft((p) => ({ ...p, email: e.target.value }))}
+                          dir="ltr"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={branchFormDraft.active !== false}
+                        onChange={(e) => setBranchFormDraft((p) => ({ ...p, active: e.target.checked }))}
+                        className="w-4 h-4 accent-emerald-600 rounded"
+                      />
+                      <span className="font-black text-slate-800">{t('الفرع مفعّل ومتاح للعمل حالياً', 'Branch active and enabled')}</span>
+                    </label>
+                  </div>
+
+                  <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBranchModalData(null)}
+                      className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      {t('إلغاء', 'Cancel')}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingBranchForm}
+                      className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      {savingBranchForm ? t('جاري الحفظ...', 'Saving...') : t('حفظ الفرع', 'Save Branch')}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* TAB 1: Trial Tenants Only */}
       {activeSubTab === 'tenants' && (

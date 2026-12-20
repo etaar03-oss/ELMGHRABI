@@ -5362,6 +5362,351 @@ const normalizeLoadedPlans = (rawPlans) => {
     [authMode, isSuperAdmin]
   );
 
+  const fetchAllTenantsLinkedAccounts = useCallback(
+    async (overrideTenants = null) => {
+      if (!isSuperAdmin) return {};
+      const sourceList = (overrideTenants || allTenants || []).filter((ten) => {
+        const em = String(ten?.email || '').trim().toLowerCase();
+        return !ten?.isSuperAdmin && !(em && SUPER_ADMIN_EMAILS.includes(em));
+      });
+      const result = {};
+
+      if (authMode === 'firebase' && db) {
+        const dirByBiz = {};
+        try {
+          const dirSnap = await getDocs(collection(db, 'userDirectory'));
+          dirSnap.docs.forEach((d) => {
+            const row = { id: d.id, uid: d.data()?.uid || d.id, ...d.data() };
+            const bid = row.businessId;
+            if (!bid || (row.isOwner && row.uid === bid)) return;
+            if (!dirByBiz[bid]) dirByBiz[bid] = [];
+            dirByBiz[bid].push(row);
+          });
+        } catch {
+          // ignore if unavailable
+        }
+
+        const chunkSize = 15;
+        for (let i = 0; i < sourceList.length; i += chunkSize) {
+          const chunk = sourceList.slice(i, i + chunkSize);
+          await Promise.all(
+            chunk.map(async (ten) => {
+              const tid = ten.id;
+              let staffList = [];
+              let branchesList = [];
+              let posList = [];
+              let rolesList = [];
+              try {
+                const [stSnap, addonSnap, rolesSnap] = await Promise.all([
+                  getDocs(collection(db, 'businesses', tid, 'staff')).catch(() => null),
+                  getDoc(doc(db, 'businesses', tid, 'addons_data', 'state')).catch(() => null),
+                  getDocs(collection(db, 'businesses', tid, 'roles')).catch(() => null),
+                ]);
+                if (stSnap) {
+                  staffList = stSnap.docs.map((d) => ({ id: d.id, uid: d.data()?.uid || d.id, ...d.data() }));
+                }
+                if (addonSnap?.exists()) {
+                  const ad = addonSnap.data() || {};
+                  if (Array.isArray(ad.branches)) branchesList = ad.branches;
+                  if (Array.isArray(ad.pos_terminals)) posList = ad.pos_terminals;
+                }
+                if (rolesSnap) {
+                  rolesList = rolesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+                }
+              } catch {
+                // ignore per-tenant fetch issues
+              }
+
+              // Merge any userDirectory employees not yet present in businesses/{tid}/staff
+              const seenIds = new Set(staffList.map((s) => s.uid || s.id));
+              (dirByBiz[tid] || []).forEach((dirRow) => {
+                const key = dirRow.uid || dirRow.id;
+                if (key && !seenIds.has(key)) {
+                  seenIds.add(key);
+                  staffList.push(dirRow);
+                }
+              });
+
+              const effectiveBranches =
+                branchesList.length > 0
+                  ? branchesList
+                  : [
+                      {
+                        id: 'BL0001',
+                        locationId: 'BL0001',
+                        name: ten.branchName || 'الفرع الرئيسي',
+                        city: ten.country || 'مصر',
+                        landmark: ten.address || 'المقر الرئيسي',
+                        mobile: ten.phone || '',
+                        email: ten.email || '',
+                        active: true,
+                        isPrimaryDefault: true,
+                      },
+                    ];
+
+              result[tid] = {
+                tenantId: tid,
+                branches: effectiveBranches,
+                posTerminals: posList,
+                staff: staffList,
+                roles: rolesList,
+                fetchedAt: new Date().toISOString(),
+              };
+            })
+          );
+        }
+        return result;
+      }
+
+      // Demo fallback
+      sourceList.forEach((ten) => {
+        const tid = ten.id;
+        const localBranches =
+          tid === activeBusinessId && Array.isArray(addonDataRef.current?.branches) && addonDataRef.current.branches.length > 0
+            ? addonDataRef.current.branches
+            : [
+                {
+                  id: 'BL0001',
+                  locationId: 'BL0001',
+                  name: ten.branchName || 'الفرع الرئيسي',
+                  city: ten.country || 'مصر',
+                  mobile: ten.phone || '',
+                  active: true,
+                  isPrimaryDefault: true,
+                },
+              ];
+        const localStaff = (loadLocal('staffMembers', []) || []).filter(
+          (s) => !s.businessId || s.businessId === tid
+        );
+        result[tid] = {
+          tenantId: tid,
+          branches: localBranches,
+          posTerminals: [],
+          staff: localStaff,
+          roles: SEED_ROLES,
+          fetchedAt: new Date().toISOString(),
+        };
+      });
+      return result;
+    },
+    [isSuperAdmin, allTenants, authMode, activeBusinessId]
+  );
+
+  const adminSaveTenantBranch = useCallback(
+    async (tenantId, branchRecord) => {
+      if (!isSuperAdmin || !tenantId || !branchRecord?.name?.trim()) return { ok: false };
+      const targetTen = allTenants.find((x) => x.id === tenantId) || {};
+      let currentBranches = [];
+
+      if (authMode === 'firebase' && db) {
+        const addonRef = doc(db, 'businesses', tenantId, 'addons_data', 'state');
+        const snap = await getDoc(addonRef).catch(() => null);
+        if (snap?.exists() && Array.isArray(snap.data()?.branches)) {
+          currentBranches = snap.data().branches;
+        }
+      } else if (tenantId === activeBusinessId && Array.isArray(addonDataRef.current?.branches)) {
+        currentBranches = addonDataRef.current.branches;
+      }
+
+      if (currentBranches.length === 0) {
+        currentBranches = [
+          {
+            id: 'BL0001',
+            locationId: 'BL0001',
+            name: targetTen.branchName || 'الفرع الرئيسي',
+            city: targetTen.country || 'مصر',
+            landmark: targetTen.address || 'المقر الرئيسي',
+            mobile: targetTen.phone || '',
+            email: targetTen.email || '',
+            active: true,
+          },
+        ];
+      }
+
+      const cleanId =
+        branchRecord.id ||
+        branchRecord.locationId ||
+        `BL${String(currentBranches.length + 1).padStart(4, '0')}`;
+      const cleanRec = {
+        ...branchRecord,
+        id: cleanId,
+        locationId: branchRecord.locationId || cleanId,
+        name: branchRecord.name.trim(),
+        active: branchRecord.active !== false,
+        updatedAt: new Date().toISOString(),
+      };
+      delete cleanRec.isPrimaryDefault;
+
+      const exists = currentBranches.some((b) => b.id === cleanId);
+      const nextBranches = exists
+        ? currentBranches.map((b) => (b.id === cleanId ? { ...b, ...cleanRec } : b))
+        : [...currentBranches, cleanRec];
+
+      if (authMode === 'firebase' && db) {
+        await setDoc(
+          doc(db, 'businesses', tenantId, 'addons_data', 'state'),
+          { branches: nextBranches },
+          { merge: true }
+        );
+      }
+      if (tenantId === activeBusinessId) {
+        const nextAddon = { ...(addonDataRef.current || {}), branches: nextBranches };
+        addonDataRef.current = nextAddon;
+        setAddonData(nextAddon);
+        if (authMode !== 'firebase') saveLocal('addonData', nextAddon);
+      }
+      showToast(
+        lang === 'ar'
+          ? `تم حفظ بيانات الفرع "${cleanRec.name}" لحساب "${targetTen.businessName || tenantId}"`
+          : `Branch "${cleanRec.name}" saved`
+      );
+      return { ok: true, branches: nextBranches, branch: cleanRec };
+    },
+    [isSuperAdmin, allTenants, authMode, activeBusinessId, lang]
+  );
+
+  const adminRemoveTenantBranch = useCallback(
+    async (tenantId, branchId) => {
+      if (!isSuperAdmin || !tenantId || !branchId) return { ok: false };
+      let currentBranches = [];
+      if (authMode === 'firebase' && db) {
+        const snap = await getDoc(doc(db, 'businesses', tenantId, 'addons_data', 'state')).catch(() => null);
+        if (snap?.exists() && Array.isArray(snap.data()?.branches)) {
+          currentBranches = snap.data().branches;
+        }
+      } else if (tenantId === activeBusinessId && Array.isArray(addonDataRef.current?.branches)) {
+        currentBranches = addonDataRef.current.branches;
+      }
+      if (currentBranches.length <= 1) {
+        showToast(lang === 'ar' ? 'لا يمكن حذف الفرع الوحيد للمشترك' : 'Cannot delete the only branch', 'error');
+        return { ok: false };
+      }
+      const nextBranches = currentBranches.filter((b) => b.id !== branchId);
+      if (authMode === 'firebase' && db) {
+        await setDoc(
+          doc(db, 'businesses', tenantId, 'addons_data', 'state'),
+          { branches: nextBranches },
+          { merge: true }
+        );
+      }
+      if (tenantId === activeBusinessId) {
+        const nextAddon = { ...(addonDataRef.current || {}), branches: nextBranches };
+        addonDataRef.current = nextAddon;
+        setAddonData(nextAddon);
+        if (authMode !== 'firebase') saveLocal('addonData', nextAddon);
+      }
+      showToast(lang === 'ar' ? 'تم حذف الفرع بنجاح' : 'Branch deleted', 'info');
+      return { ok: true, branches: nextBranches };
+    },
+    [isSuperAdmin, authMode, activeBusinessId, lang]
+  );
+
+  const adminUpdateTenantStaff = useCallback(
+    async (tenantId, staffDoc, patch = {}) => {
+      if (!isSuperAdmin || !tenantId || !staffDoc) return { ok: false };
+      const staffId = staffDoc.id || staffDoc.uid;
+      const uid = staffDoc.uid || staffDoc.id;
+      const merged = JSON.parse(
+        JSON.stringify({
+          ...staffDoc,
+          ...patch,
+          businessId: tenantId,
+          updatedAt: new Date().toISOString(),
+        })
+      );
+      if (authMode === 'firebase' && db) {
+        await Promise.all([
+          setDoc(doc(db, 'businesses', tenantId, 'staff', staffId), merged, { merge: true }).catch(() => {}),
+          uid ? setDoc(doc(db, 'userDirectory', uid), merged, { merge: true }).catch(() => {}) : Promise.resolve(),
+        ]);
+        const keys = Array.from(
+          new Set(
+            [merged.username, merged.email, merged.authEmail]
+              .map((x) => normalizeLoginIdentifier(x))
+              .filter(Boolean)
+          )
+        );
+        for (const k of keys) {
+          const docId = toStaffAliasDocId(k);
+          if (docId) {
+            await setDoc(
+              doc(db, 'publicCustomerPortals', docId),
+              {
+                allowLogin: merged.allowLogin !== false,
+                active: merged.active !== false,
+                branch: merged.branch || '',
+                accessAllBranches: merged.accessAllBranches !== false,
+                allowedBranches: Array.isArray(merged.allowedBranches) ? merged.allowedBranches : [],
+                roleId: merged.roleId || 'role-cashier',
+                roleName: merged.roleName || '',
+                updatedAt: new Date().toISOString(),
+              },
+              { merge: true }
+            ).catch(() => {});
+          }
+        }
+      } else {
+        const list = loadLocal('staffMembers', []) || [];
+        saveLocal(
+          'staffMembers',
+          list.map((s) => (s.id === staffId || s.uid === uid ? merged : s))
+        );
+        const aliases = loadLocal('staffLoginAliases', []) || [];
+        saveLocal(
+          'staffLoginAliases',
+          aliases.map((a) =>
+            a.uid === uid
+              ? {
+                  ...a,
+                  allowLogin: merged.allowLogin !== false,
+                  active: merged.active !== false,
+                  branch: merged.branch || '',
+                  accessAllBranches: merged.accessAllBranches !== false,
+                  allowedBranches: Array.isArray(merged.allowedBranches) ? merged.allowedBranches : [],
+                }
+              : a
+          )
+        );
+      }
+      if (tenantId === activeBusinessId) {
+        setStaffMembers((prev) => prev.map((s) => (s.id === staffId || s.uid === uid ? merged : s)));
+      }
+      showToast(lang === 'ar' ? 'تم تحديث حالة وصلاحية الحساب المرتبط بنجاح' : 'Linked account updated');
+      return { ok: true, staff: merged };
+    },
+    [isSuperAdmin, authMode, activeBusinessId, lang]
+  );
+
+  const adminRemoveTenantStaff = useCallback(
+    async (tenantId, staffDoc) => {
+      if (!isSuperAdmin || !tenantId || !staffDoc) return { ok: false };
+      const staffId = staffDoc.id || staffDoc.uid;
+      const uid = staffDoc.uid || staffDoc.id;
+      const keys = [staffDoc.username, staffDoc.email, staffDoc.authEmail]
+        .map((x) => normalizeLoginIdentifier(x))
+        .filter(Boolean);
+      if (authMode === 'firebase' && db) {
+        await Promise.all([
+          deleteDoc(doc(db, 'businesses', tenantId, 'staff', staffId)).catch(() => {}),
+          uid ? deleteDoc(doc(db, 'userDirectory', uid)).catch(() => {}) : Promise.resolve(),
+          ...keys
+            .map((k) => toStaffAliasDocId(k))
+            .filter(Boolean)
+            .map((docId) => deleteDoc(doc(db, 'publicCustomerPortals', docId)).catch(() => {})),
+        ]);
+      } else {
+        const list = loadLocal('staffMembers', []) || [];
+        saveLocal('staffMembers', list.filter((s) => s.id !== staffId && s.uid !== uid));
+      }
+      if (tenantId === activeBusinessId) {
+        setStaffMembers((prev) => prev.filter((s) => s.id !== staffId && s.uid !== uid));
+      }
+      showToast(lang === 'ar' ? 'تم حذف الحساب الفرعي المرتبط' : 'Linked account removed', 'info');
+      return { ok: true };
+    },
+    [isSuperAdmin, authMode, activeBusinessId, lang]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -5480,6 +5825,11 @@ const normalizeLoadedPlans = (rawPlans) => {
         exitSubscriberAccount,
         adminResetTenantPassword,
         fetchTenantWorkMetrics,
+        fetchAllTenantsLinkedAccounts,
+        adminSaveTenantBranch,
+        adminRemoveTenantBranch,
+        adminUpdateTenantStaff,
+        adminRemoveTenantStaff,
         exportAccountBackup,
         importAccountBackup,
         saveCloudBackupSnapshot,
