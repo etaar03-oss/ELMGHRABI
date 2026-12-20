@@ -146,7 +146,7 @@ export async function verifyFirebaseIdToken(token, env, deps = {}) {
   if (!validSig) throw new Error('Invalid token signature');
 
   if (payload.aud !== projectId) throw new Error('Invalid token audience');
-  if (payload.iss !== `https://securetoken.googleapis.com/${projectId}`) {
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) {
     throw new Error('Invalid token issuer');
   }
   if (!payload.sub || typeof payload.sub !== 'string') throw new Error('Missing token subject');

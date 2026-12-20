@@ -94,7 +94,7 @@ async function runTests() {
       { alg: 'RS256', kid: 'test-kid-1' },
       {
         aud: 'elmghrabi-fb8fa',
-        iss: 'https://securetoken.googleapis.com/elmghrabi-fb8fa',
+        iss: 'https://securetoken.google.com/elmghrabi-fb8fa',
         sub: 'admin-uid-1',
         email: 'etaar03@gmail.com',
         iat: nowSec - 60,
