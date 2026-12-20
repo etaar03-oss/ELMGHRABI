@@ -61,7 +61,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
-import { HowToStartWidget } from './HowToStartWidget';
 import { playNotifySound, playSaveSound, isSoundEnabled, setSoundEnabled } from '../utils/soundEffects';
 import { getPlanAccessContext, REALESTATE_SUBPAGES, SOLAR_SUBPAGES } from '../utils/planAccess';
 import { safeEvaluateArithmetic } from '../utils/safeHtml';
@@ -1202,11 +1201,6 @@ export function AppShell({
                 <LayoutGrid className="w-4 h-4" />
                 <span>{t('الكاشير', 'POS')}</span>
               </button>
-            )}
-
-            {/* How to Start? Video Tutorials Widget (كيف أبدأ؟) — Managers & Super Admin Only */}
-            {(isSuperAdmin || isCompanyAdmin) && (
-              <HowToStartWidget onSelectTab={onSelectTab} />
             )}
 
             {/* DYNAMIC Repair Quick Button */}
