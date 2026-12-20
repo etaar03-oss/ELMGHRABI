@@ -2470,11 +2470,13 @@ const normalizeLoadedPlans = (rawPlans) => {
   };
 
   const createPurchase = async (purchaseData) => {
-    if (!hasPermission('purchase.create')) {
+    const isEdit = Boolean(purchaseData?.id && purchases.some((p) => p.id === purchaseData.id));
+    if (!hasPermission(isEdit ? 'purchase.update' : 'purchase.create') && !hasPermission('purchase.create')) {
       denyNoPerm('إضافة مشتريات');
       return null;
     }
-    const ref = `PUR-${new Date().getFullYear()}-${String(purchases.length + 201)}`;
+    const existingRef = String(purchaseData?.refNumber || purchaseData?.reference || '').trim();
+    const ref = existingRef || `PUR-${new Date().getFullYear()}-${String(purchases.length + 201)}`;
     const nowIso = new Date().toISOString();
     const openShiftsList = (addonDataRef.current?.pos_shifts || []).filter((s) => s.status === 'open');
     const activeShift =
@@ -2489,31 +2491,98 @@ const normalizeLoadedPlans = (rawPlans) => {
       (user && !user.isOwner && user.accessAllBranches === false ? user.allowedBranches?.[0] || user.branch : '') ||
       settings.branchName ||
       'الفرع الرئيسي';
+    const itemsList = Array.isArray(purchaseData?.items) ? purchaseData.items : [];
+    const totalQty =
+      purchaseData?.qty != null
+        ? Number(purchaseData.qty || 0)
+        : itemsList.reduce((s, it) => s + Number(it.qty || 1), 0);
+    const summaryProductName =
+      purchaseData?.productName ||
+      (itemsList.length === 1
+        ? itemsList[0].name
+        : itemsList.length > 1
+        ? itemsList.map((it) => `${it.name} (×${it.qty || 1})`).join('، ')
+        : '');
+    const totalNum = Number(purchaseData?.total || 0);
+    const resolvedUnitCost =
+      purchaseData?.unitCost != null
+        ? Number(purchaseData.unitCost || 0)
+        : itemsList.length === 1
+        ? Number(itemsList[0].cost ?? itemsList[0].costPrice ?? 0)
+        : totalQty > 0
+        ? Math.round((totalNum / totalQty) * 100) / 100
+        : 0;
+    const resolvedPaid =
+      purchaseData?.paidAmount != null
+        ? Number(purchaseData.paidAmount || 0)
+        : purchaseData?.status === 'paid'
+        ? totalNum
+        : 0;
     const payload = {
       ...purchaseData,
-      id: `pur-${Date.now()}`,
+      id: purchaseData?.id || `pur-${Date.now()}`,
       reference: ref,
+      refNumber: ref,
+      productName: summaryProductName,
+      qty: totalQty,
+      unitCost: resolvedUnitCost,
       branch: resolvedBranch,
       cashierUid: purchaseData.cashierUid || user?.uid || '',
       cashierName: purchaseData.cashierName || user?.displayName || user?.username || settings.ownerName || '',
       shiftId: purchaseData.shiftId || activeShift?.id || '',
-      paidAmount: purchaseData.status === 'paid' ? purchaseData.total : 0,
+      paidAmount: resolvedPaid,
+      dueAmount: Math.max(0, totalNum - resolvedPaid),
       createdAt: purchaseData.createdAt || nowIso,
       date: purchaseData.date || nowIso.slice(0, 10),
     };
-    await upsertItem('purchases', setPurchases, payload);
+    const saved = await upsertItem('purchases', setPurchases, payload);
 
-    const prod = products.find((p) => p.id === payload.productId);
-    if (prod) {
-      await upsertItem('products', setProducts, {
-        ...prod,
-        stock: Number(prod.stock) + Number(payload.qty),
-        costPrice: Number(payload.unitCost) || prod.costPrice,
+    const statusLower = String(payload.status || '').trim().toLowerCase();
+    const shouldReceiveStock =
+      !isEdit &&
+      !purchaseData?.skipStockUpdate &&
+      (statusLower === 'paid' || statusLower === 'received' || payload.status === 'استلم');
+
+    if (shouldReceiveStock) {
+      const stockInputs =
+        itemsList.length > 0
+          ? itemsList
+          : payload.productId
+          ? [{ productId: payload.productId, qty: payload.qty, cost: payload.unitCost, salePrice: payload.salePrice }]
+          : [];
+      const aggregated = new Map();
+      stockInputs.forEach((it) => {
+        if (!it?.productId) return;
+        const prev = aggregated.get(it.productId) || { qty: 0, cost: null, salePrice: null };
+        const itCost = Number(it.cost ?? it.costPrice ?? it.unitCost ?? 0);
+        const itSale = Number(it.salePrice ?? 0);
+        aggregated.set(it.productId, {
+          qty: prev.qty + Number(it.qty || 0),
+          cost: itCost > 0 ? itCost : prev.cost,
+          salePrice: itSale > 0 ? itSale : prev.salePrice,
+        });
       });
+
+      const updatedProdsById = new Map();
+      for (const [prodId, delta] of aggregated.entries()) {
+        const prod = products.find((p) => p.id === prodId);
+        if (!prod) continue;
+        const nextProd = {
+          ...prod,
+          stock: Number(prod.stock || 0) + delta.qty,
+          costPrice: delta.cost != null ? delta.cost : prod.costPrice,
+          salePrice: delta.salePrice != null ? delta.salePrice : prod.salePrice,
+        };
+        const savedProd = await upsertItem('products', setProducts, nextProd);
+        updatedProdsById.set(prodId, savedProd);
+      }
+      if (updatedProdsById.size > 0) {
+        syncPublicStoreCatalog(products.map((p) => updatedProdsById.get(p.id) || p));
+      }
     }
 
     showToast(lang === 'ar' ? 'تم تسجيل فاتورة المشتريات وتحديث المخزون' : 'Purchase recorded & stock updated');
-    return payload;
+    return saved;
   };
 
   const saveExpense = async (expense) => {
@@ -5327,6 +5396,7 @@ const normalizeLoadedPlans = (rawPlans) => {
         getCustomerPortalUrl,
         syncPublicCustomerPortal,
         createPurchase,
+        savePurchase: createPurchase,
         saveExpense,
         removeExpense,
         saveCheck,

@@ -4,9 +4,10 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 
 export function PurchasesPage() {
-  const { purchases, products, contacts, createPurchase, hasPermission, formatMoney, t } = useApp();
+  const { purchases, products, contacts, createPurchase, hasPermission, formatMoney, showToast, t } = useApp();
   const canCreatePurchase = hasPermission('purchase.create');
   const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     supplierName: '',
     productId: '',
@@ -15,24 +16,48 @@ export function PurchasesPage() {
     status: 'paid',
   });
 
-  const suppliers = contacts.filter((c) => c.type === 'supplier');
+  const suppliers = contacts.filter((c) => c.type === 'supplier' || c.type === 'both');
+
+  const getPurchaseRef = (p) => p.reference || p.refNumber || p.id || '—';
+  const getPurchaseProductLabel = (p) =>
+    p.productName ||
+    (Array.isArray(p.items) && p.items.length > 0
+      ? p.items.map((it) => `${it.name || 'صنف'} (×${it.qty || 1})`).join('، ')
+      : '—');
+  const getPurchaseQty = (p) =>
+    p.qty != null
+      ? Number(p.qty || 0)
+      : Array.isArray(p.items)
+      ? p.items.reduce((s, it) => s + Number(it.qty || 1), 0)
+      : 0;
+  const getPurchaseUnitCost = (p) =>
+    p.unitCost != null ? Number(p.unitCost || 0) : Number(p.items?.[0]?.cost ?? p.items?.[0]?.costPrice ?? 0);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const prod = products.find((p) => p.id === form.productId);
-    const qty = Number(form.qty || 1);
-    const unitCost = Number(form.unitCost || prod?.costPrice || 0);
-    await createPurchase({
-      supplierName: form.supplierName || t('مورد عام', 'General Supplier'),
-      productId: form.productId,
-      productName: prod ? prod.name : t('صنف مشتريات', 'Purchased Item'),
-      qty,
-      unitCost,
-      total: qty * unitCost,
-      status: form.status,
-    });
-    setModalOpen(false);
-    setForm({ supplierName: '', productId: '', qty: 1, unitCost: '', status: 'paid' });
+    if (saving) return;
+    setSaving(true);
+    try {
+      const prod = products.find((p) => p.id === form.productId);
+      const qty = Number(form.qty || 1);
+      const unitCost = Number(form.unitCost || prod?.costPrice || 0);
+      const saved = await createPurchase({
+        supplierName: form.supplierName || t('مورد عام', 'General Supplier'),
+        productId: form.productId,
+        productName: prod ? prod.name : t('صنف مشتريات', 'Purchased Item'),
+        qty,
+        unitCost,
+        total: qty * unitCost,
+        status: form.status,
+      });
+      if (!saved) return;
+      setModalOpen(false);
+      setForm({ supplierName: '', productId: '', qty: 1, unitCost: '', status: 'paid' });
+    } catch (err) {
+      showToast(err?.message || t('تعذر حفظ فاتورة المشتريات', 'Failed to save purchase'), 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -45,7 +70,15 @@ export function PurchasesPage() {
           <ExcelToolbar
             filename={`ELMGHRABI-purchases-${new Date().toISOString().slice(0, 10)}.csv`}
             headers={['المرجع', 'التاريخ', 'المورد', 'الصنف', 'الكمية', 'التكلفة', 'الإجمالي']}
-            rows={purchases.map((p) => [p.reference, p.date, p.supplierName, p.productName, p.qty, p.unitCost, p.total])}
+            rows={purchases.map((p) => [
+              getPurchaseRef(p),
+              p.date,
+              p.supplierName,
+              getPurchaseProductLabel(p),
+              getPurchaseQty(p),
+              getPurchaseUnitCost(p),
+              p.total,
+            ])}
             templateHeaders={['المورد', 'الصنف', 'الكمية', 'التكلفة']}
             templateSampleRow={['مورد النور', 'صنف تجريبي', 10, 50]}
             onImportRows={async (parsed) => {
@@ -99,12 +132,12 @@ export function PurchasesPage() {
             <tbody className="divide-y divide-slate-100">
               {purchases.map((pur) => (
                 <tr key={pur.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 font-extrabold text-indigo-600">{pur.reference}</td>
+                  <td className="px-4 py-3 font-extrabold text-indigo-600">{getPurchaseRef(pur)}</td>
                   <td className="px-4 py-3 text-slate-500">{pur.date}</td>
                   <td className="px-4 py-3 font-bold text-slate-800">{pur.supplierName}</td>
-                  <td className="px-4 py-3 text-slate-700">{pur.productName}</td>
-                  <td className="px-4 py-3 text-center font-bold">{pur.qty}</td>
-                  <td className="px-4 py-3 text-end text-slate-600">{formatMoney(pur.unitCost)}</td>
+                  <td className="px-4 py-3 text-slate-700">{getPurchaseProductLabel(pur)}</td>
+                  <td className="px-4 py-3 text-center font-bold">{getPurchaseQty(pur)}</td>
+                  <td className="px-4 py-3 text-end text-slate-600">{formatMoney(getPurchaseUnitCost(pur))}</td>
                   <td className="px-4 py-3 text-end font-black text-slate-900">{formatMoney(pur.total)}</td>
                 </tr>
               ))}
@@ -191,9 +224,10 @@ export function PurchasesPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl gradient-brand text-white text-xs font-extrabold cursor-pointer"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl gradient-brand text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
                 >
-                  {t('حفظ وتحديث المخزون', 'Save & Update Stock')}
+                  {saving ? t('جاري الحفظ...', 'Saving...') : t('حفظ وتحديث المخزون', 'Save & Update Stock')}
                 </button>
               </div>
             </form>

@@ -105,6 +105,7 @@ export function PurchasesExpensesContactsSuitePage({ mode, onSelectTab }) {
   const [pPaidAmt, setPPaidAmt] = useState('');
   const [pPayMethod, setPPayMethod] = useState('نقدي');
   const [pAccountId, setPAccountId] = useState(accounts[0]?.id || 'acc-cash-main');
+  const [savingPurchase, setSavingPurchase] = useState(false);
 
   // Requisition / Order / Return / Category / Customer Group Modals
   const [modalOpen, setModalOpen] = useState(false);
@@ -151,47 +152,53 @@ export function PurchasesExpensesContactsSuitePage({ mode, onSelectTab }) {
 
     const handleSavePurchase = async (e) => {
       e.preventDefault();
+      if (savingPurchase) return;
       if (!canCreatePurchase) return showToast(t('ليس لديك صلاحية إضافة مشتريات', 'No permission'), 'error');
       if (!pSupplier.trim()) return showToast(t('اختر اسم المورد أولاً', 'Select supplier'), 'error');
       if (pItems.length === 0) return showToast(t('أضف صنفاً واحداً على الأقل', 'Add at least 1 product'), 'error');
 
-      // Auto-increment stock for received purchases
-      if (pStatus === 'استلم') {
-        for (const it of pItems) {
-          const prod = products.find((p) => p.id === it.productId);
-          if (prod) {
-            await saveProduct({
-              ...prod,
-              stock: Number(prod.stock || 0) + Number(it.qty || 0),
-              costPrice: Number(it.cost || prod.costPrice || 0),
-              salePrice: Number(it.salePrice || prod.salePrice || 0),
-            });
-          }
-        }
+      setSavingPurchase(true);
+      try {
+        const saved = await savePurchase({
+          refNumber: pRef.trim() || `PUR-${String(Date.now()).slice(-6)}`,
+          supplierName: pSupplier.trim(),
+          date: pDate,
+          branch: pBranch,
+          status: pStatus,
+          items: pItems.map((it) => ({
+            productId: it.productId,
+            name: it.name,
+            qty: Number(it.qty || 1),
+            cost: Number(it.cost || 0),
+            salePrice: Number(it.salePrice || 0),
+          })),
+          discount: discountAmount,
+          vatAmount: taxAmount,
+          shipping: Number(pShipping || 0),
+          total: Number(grandTotal.toFixed(2)),
+          paidAmount: Number(paidNum.toFixed(2)),
+          paymentMethod: pPayMethod,
+          accountId: pAccountId || accounts[0]?.id || 'acc-cash-main',
+          notes: pNotes,
+          createdBy: user?.displayName || user?.name || user?.username || 'admin',
+        });
+        if (!saved) return;
+        setPItems([]);
+        setPRef('');
+        setPPaidAmt('');
+        setPNotes('');
+        setPDiscVal('0');
+        setPTaxPct('0');
+        setPShipping('0');
+        onSelectTab?.('purchases');
+      } catch (err) {
+        showToast(
+          err?.message || t('حدث خطأ أثناء حفظ فاتورة المشتريات، يرجى المحاولة مرة أخرى', 'Failed to save purchase'),
+          'error'
+        );
+      } finally {
+        setSavingPurchase(false);
       }
-
-      await savePurchase({
-        refNumber: pRef.trim() || `PUR-${String(Date.now()).slice(-6)}`,
-        supplierName: pSupplier.trim(),
-        date: pDate,
-        branch: pBranch,
-        status: pStatus,
-        items: pItems.map((it) => ({ productId: it.productId, name: it.name, qty: Number(it.qty || 1), cost: Number(it.cost || 0) })),
-        discount: discountAmount,
-        vatAmount: taxAmount,
-        shipping: Number(pShipping || 0),
-        total: Number(grandTotal.toFixed(2)),
-        paidAmount: Number(paidNum.toFixed(2)),
-        paymentMethod: pPayMethod,
-        accountId: pAccountId,
-        notes: pNotes,
-        createdBy: user?.name || 'admin',
-      });
-      setPItems([]);
-      setPRef('');
-      setPPaidAmt('');
-      showToast(t('تم حفظ فاتورة المشتريات وتحديث المخزون والحساب المالي بنجاح', 'Purchase saved & stock updated'));
-      onSelectTab?.('purchases');
     };
 
     return (
@@ -393,8 +400,12 @@ export function PurchasesExpensesContactsSuitePage({ mode, onSelectTab }) {
           </div>
           <div className="flex items-center justify-between pt-2 border-t border-slate-100">
             <div className="text-xs font-black text-rose-700">{t('المبلغ المستحق (آجل):', 'Due Amount:')} {formatMoney(dueNum)}</div>
-            <button type="submit" className="px-7 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer shadow-sm">
-              {t('حفظ المشتريات', 'Save Purchase')}
+            <button
+              type="submit"
+              disabled={savingPurchase}
+              className="px-7 py-2.5 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer shadow-sm disabled:opacity-60"
+            >
+              {savingPurchase ? t('جاري الحفظ...', 'Saving...') : t('حفظ المشتريات', 'Save Purchase')}
             </button>
           </div>
         </div>
