@@ -5231,21 +5231,35 @@ const normalizeLoadedPlans = (rawPlans) => {
         if (!idToken) {
           throw new Error(lang === 'ar' ? 'تعذر التحقق من جلسة المدير العام — أعد تسجيل الدخول.' : 'Missing admin session token');
         }
-        const resp = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({
-            targetUid: tenant.id || '',
-            targetEmail,
-            newPassword: cleanPass,
-          }),
-        });
+        let resp;
+        try {
+          resp = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              targetUid: tenant.id || '',
+              targetEmail,
+              newPassword: cleanPass,
+            }),
+          });
+        } catch (fetchErr) {
+          throw new Error(
+            lang === 'ar'
+              ? 'تعذر الاتصال بخادم الأمان على Cloudflare (Failed to fetch): تأكد من نشر كود الخادم (server/admin-auth-worker/src/index.js) وإضافة السر FIREBASE_SERVICE_ACCOUNT_JSON في لوحة Cloudflare أولاً، أو استخدم زر «إرسال رابط على البريد» بالأسفل.'
+              : `Network/CORS error calling Worker (${fetchErr?.message || 'Failed to fetch'}). Deploy server/admin-auth-worker/src/index.js first.`
+          );
+        }
         const payload = await resp.json().catch(() => ({}));
         if (!resp.ok || !payload?.ok) {
-          throw new Error(payload?.error || (lang === 'ar' ? 'تعذر تغيير كلمة المرور من خادم الأمان' : 'Server rejected request'));
+          throw new Error(
+            payload?.error ||
+              (lang === 'ar'
+                ? 'خادم الأمان لم يستجب بصيغة JSON صحيحة (قد لا يزال على Hello World) — انشر كود الخادم أولاً.'
+                : 'Server rejected request')
+          );
         }
         if (db && tenant.id) {
           await setDoc(

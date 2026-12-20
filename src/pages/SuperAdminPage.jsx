@@ -200,6 +200,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
   const [passResetErr, setPassResetErr] = useState('');
   const [workerUrlDraft, setWorkerUrlDraft] = useState('');
   const [savingWorkerUrl, setSavingWorkerUrl] = useState(false);
+  const [showWorkerConfig, setShowWorkerConfig] = useState(false);
 
   const openPasswordModal = (ten) => {
     setPasswordModalTenant(ten);
@@ -209,6 +210,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
     setPassResetResult('');
     setPassResetErr('');
     setWorkerUrlDraft(adminAuthApiUrl || 'https://elmghrabi-admin-auth.etaar03.workers.dev');
+    setShowWorkerConfig(!adminAuthApiUrl);
   };
   const [scanningWorkMetrics, setScanningWorkMetrics] = useState(false);
   const [resettingTenant, setResettingTenant] = useState(null);
@@ -4262,23 +4264,34 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                   <Lock className="w-3.5 h-3.5 text-emerald-600" />
                   {t('تعيين كلمة مرور جديدة مباشرة', 'Set New Password Directly')}
                 </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                    adminAuthApiUrl
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {adminAuthApiUrl ? t('خادم الأمان مربوط ✓', 'Worker Linked ✓') : t('يتطلب ربط الخادم المجاني', 'Needs Worker Link')}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                      adminAuthApiUrl
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {adminAuthApiUrl ? t('خادم الأمان مربوط ✓', 'Worker Linked ✓') : t('يتطلب ربط الخادم المجاني', 'Needs Worker Link')}
+                  </span>
+                  {passwordModalTenant.email && (
+                    <button
+                      type="button"
+                      onClick={() => setShowWorkerConfig((v) => !v)}
+                      className="px-2 py-0.5 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-700 text-[10px] font-black cursor-pointer"
+                    >
+                      {showWorkerConfig ? t('إخفاء', 'Hide') : t('الرابط', 'URL')}
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {!adminAuthApiUrl && passwordModalTenant.email && (
+              {(showWorkerConfig || !adminAuthApiUrl) && passwordModalTenant.email && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2 text-[11px] text-amber-950">
                   <div className="font-bold leading-relaxed">
                     {t(
-                      'لحماية حسابات Firebase، لتغيير كلمة مرور المشترك مباشرة من هذه النافذة يجب ربط رابط خادم الأمان المجاني (Cloudflare Worker — مجلد server/admin-auth-worker) لمرة واحدة فقط:',
-                      'Link your free Cloudflare Worker endpoint (server/admin-auth-worker) once to enable direct password updates:'
+                      'تأكد من نشر كود الخادم (server/admin-auth-worker/src/index.js) وإضافة سر FIREBASE_SERVICE_ACCOUNT_JSON في Cloudflare ثم حفظ رابط الـ Worker هنا:',
+                      'Ensure server/admin-auth-worker/src/index.js & FIREBASE_SERVICE_ACCOUNT_JSON secret are deployed on Cloudflare, then link the Worker URL:'
                     )}
                   </div>
                   <div className="flex gap-1.5">
@@ -4299,6 +4312,7 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                         try {
                           const res = await adminSaveAdminAuthApiUrl(workerUrlDraft);
                           if (!res?.ok) setPassResetErr(res?.error || 'رابط غير صالح');
+                          else setShowWorkerConfig(false);
                         } finally {
                           setSavingWorkerUrl(false);
                         }
