@@ -1230,21 +1230,6 @@ export function AppShell({
               </button>
             )}
 
-            {isSuperAdmin && (
-              <button
-                onClick={() => onSelectTab('superadmin')}
-                className="relative inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-amber-400 text-slate-900 hover:bg-amber-300 text-xs font-black shadow-xs cursor-pointer shrink-0"
-                title={t('لوحة المدير العام', 'Super Admin')}
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span className="hidden sm:inline">{t('لوحة المدير العام', 'Super Admin')}</span>
-                {pendingReqCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">
-                    {pendingReqCount}
-                  </span>
-                )}
-              </button>
-            )}
           </div>
 
           {/* Left Controls (RTL end) */}
@@ -1714,10 +1699,17 @@ export function AppShell({
                         onSelectTab('superadmin');
                         setShowUserMenu(false);
                       }}
-                      className="w-full text-start px-3 py-2 rounded-xl font-bold text-amber-700 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
+                      className="w-full text-start px-3 py-2 rounded-xl font-bold text-amber-700 hover:bg-amber-50 flex items-center justify-between gap-2 cursor-pointer"
                     >
-                      <ShieldCheck className="w-4 h-4" />
-                      {t('لوحة المدير العام (الاشتراكات)', 'Super Admin Dashboard')}
+                      <span className="flex items-center gap-2 min-w-0">
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{t('لوحة المدير العام (الاشتراكات)', 'Super Admin Dashboard')}</span>
+                      </span>
+                      {pendingReqCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black shrink-0">
+                          {pendingReqCount}
+                        </span>
+                      )}
                     </button>
                   )}
                   {isSuperAdmin && (
