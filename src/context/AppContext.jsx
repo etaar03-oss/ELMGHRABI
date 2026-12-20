@@ -5263,7 +5263,27 @@ const normalizeLoadedPlans = (rawPlans) => {
       }
 
       if (authMode === 'firebase' && auth && targetEmail) {
-        await sendPasswordResetEmail(auth, targetEmail);
+        if (targetEmail.toLowerCase().endsWith('@staff.elmghrabi.app')) {
+          throw new Error(
+            lang === 'ar'
+              ? 'هذا البريد افتراضي لموظف داخلي ولا يستقبل رسائل — استخدم خيار التغيير المباشر لكلمة المرور.'
+              : 'Internal virtual staff email cannot receive reset links.'
+          );
+        }
+        auth.languageCode = lang === 'ar' ? 'ar' : 'en';
+        const actionSettings =
+          typeof window !== 'undefined' && /^https?:/.test(window.location.origin)
+            ? { url: `${window.location.origin}/`, handleCodeInApp: false }
+            : undefined;
+        try {
+          await sendPasswordResetEmail(auth, targetEmail.toLowerCase(), actionSettings);
+        } catch (err) {
+          if (err?.code === 'auth/unauthorized-continue-uri') {
+            await sendPasswordResetEmail(auth, targetEmail.toLowerCase());
+          } else {
+            throw err;
+          }
+        }
         if (db && tenant.id) {
           await setDoc(
             doc(db, 'businesses', tenant.id),
@@ -5273,7 +5293,7 @@ const normalizeLoadedPlans = (rawPlans) => {
         }
         showToast(
           lang === 'ar'
-            ? `تم إرسال رابط تغيير كلمة المرور الرسمي إلى بريد المشترك (${targetEmail}) بنجاح`
+            ? `تم إرسال رابط تغيير كلمة المرور الرسمي إلى بريد المشترك (${targetEmail}) بنجاح (تحقق أيضاً من Spam)`
             : `Password reset email sent to ${targetEmail}`
         );
         return { ok: true, mode: 'email_reset', email: targetEmail };
