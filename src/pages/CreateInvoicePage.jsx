@@ -556,16 +556,23 @@ export function CreateInvoicePage({ onSelectTab }) {
       });
 
       if (enableInstallment && balanceDue > 0 && finalStatusChoice === 'final') {
-        const financed = Math.round(balanceDue * (1 + Number(installmentInterest || 0) / 100));
+        const financed = Math.round(balanceDue * (1 + Number(installmentInterest || 0) / 100) * 100) / 100;
+        const totalInt = Math.max(0, Math.round((financed - balanceDue) * 100) / 100);
         const months = Math.max(1, Number(installmentMonths) || 6);
         const monthlyAmount = Math.round((financed / months) * 100) / 100;
+        const principalPer = Math.round((balanceDue / months) * 100) / 100;
+        const interestPer = Math.round((totalInt / months) * 100) / 100;
         const schedule = Array.from({ length: months }).map((_, idx) => {
           const d = new Date(saleDateTime.slice(0, 10));
           d.setMonth(d.getMonth() + idx + 1);
           return {
             no: idx + 1,
             dueDate: d.toISOString().slice(0, 10),
+            principal: principalPer,
+            interest: interestPer,
+            totalAmount: monthlyAmount,
             amount: monthlyAmount,
+            paidAmount: 0,
             status: 'pending',
             paidDate: '',
           };
@@ -578,6 +585,10 @@ export function CreateInvoicePage({ onSelectTab }) {
           description: `تقسيط فاتورة ${created.invoiceNumber}`,
           totalAmount: totalPayable,
           downPayment: paidFinal,
+          downPaymentMethod: paidFinal > 0 ? paymentMethod : '',
+          downPaymentDate: paidFinal > 0 ? saleDateTime.slice(0, 10) : '',
+          downPaymentSource: 'invoice_sale',
+          branch: branchName,
           interestPct: Number(installmentInterest || 0),
           financedAmount: financed,
           months,

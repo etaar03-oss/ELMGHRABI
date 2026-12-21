@@ -28,6 +28,7 @@ import {
   ChevronDown,
   Wrench,
   Monitor,
+  CalendarClock,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { InvoiceReceiptModal, printThermalHtml } from '../components/InvoiceReceiptModal';
@@ -59,6 +60,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     returnInvoice,
     getCustomerPortalUrl,
     saveContact,
+    saveInstallmentPlan,
     formatMoney,
     showToast,
     t,
@@ -85,6 +87,19 @@ export function PosPage({ onExitPos, subType = 'default' }) {
   const [showMultiPayModal, setShowMultiPayModal] = useState(false);
   const [showCreditModal, setShowCreditModal] = useState(false);
   const [creditPaid, setCreditPaid] = useState('0');
+  const [showInstallmentModal, setShowInstallmentModal] = useState(false);
+  const [instForm, setInstForm] = useState({
+    systemId: '',
+    downPayment: '0',
+    downPaymentMethod: 'نقدي',
+    months: '6',
+    period: '1',
+    unit: 'شهر',
+    interestPct: '0',
+    benefitType: 'فائدة بسيطة',
+    startDate: new Date().toISOString().slice(0, 10),
+    note: '',
+  });
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
   const [showCalc, setShowCalc] = useState(false);
   const [calcExpr, setCalcExpr] = useState('');
@@ -500,12 +515,13 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     showToast(t('تم تعليق الفاتورة بنجاح', 'Sale suspended'));
   };
 
-  const handleCheckout = async (method, customPaid) => {
+  const handleCheckout = async (method, customPaid, installmentPlanOpts = null) => {
     if (cart.length === 0) {
       showToast(t('أضف صنفاً واحداً على الأقل لإصدار الفاتورة', 'Add at least one product first'), 'info');
       return;
     }
     const customer = customers.find((c) => c.id === customerId);
+    const isInstallmentSale = Boolean(installmentPlanOpts);
     const isCredit = method === 'آجل';
     const isQuote = method === 'عرض سعر';
     const isDraft = method === 'مسودة';
@@ -545,6 +561,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     const created = await createInvoice({
       customerId,
       customerName: customer ? customer.name : t('عميل نقدي (Walk-In)', 'Walk-In Customer'),
+      customerPhone: customer?.phone || '',
       branch: resolvedPosBranch,
       branchName: resolvedPosBranch,
       shiftId: openShift?.id || '',
@@ -562,9 +579,13 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       vatAmount,
       total,
       paidAmount: Math.min(paid, total),
-      paymentMethod: method,
-      downPaymentMethod: method === 'آجل' ? 'نقدي' : method,
-      paymentNote: [payNote, repairSummaryNote].filter(Boolean).join(' — '),
+      paymentMethod: isInstallmentSale ? 'بالتقسيط' : method,
+      downPaymentMethod: isInstallmentSale
+        ? installmentPlanOpts.downPaymentMethod || 'نقدي'
+        : method === 'آجل'
+        ? 'نقدي'
+        : method,
+      paymentNote: [payNote, installmentPlanOpts?.note, repairSummaryNote].filter(Boolean).join(' — '),
       subType: isRepairMode ? 'repair' : 'pos',
       ...(repairInfoObj ? { repairInfo: repairInfoObj } : {}),
       status: isQuote
@@ -577,6 +598,75 @@ export function PosPage({ onExitPos, subType = 'default' }) {
         ? 'partial'
         : 'unpaid',
     });
+
+    if (isInstallmentSale && !isQuote && !isDraft && saveInstallmentPlan) {
+      const dpAmt = Math.min(total, Math.max(0, Number(paid || 0)));
+      const principal = Math.max(0, Math.round((total - dpAmt) * 100) / 100);
+      const count = Math.max(1, Number(installmentPlanOpts.months || 1));
+      const step = Math.max(1, Number(installmentPlanOpts.period || 1));
+      const unit = installmentPlanOpts.unit || 'شهر';
+      const rate = Math.max(0, Number(installmentPlanOpts.interestPct || 0));
+      const benefitType = installmentPlanOpts.benefitType || 'فائدة بسيطة';
+      const totalYears = unit === 'يوم' ? (count * step) / 365 : unit === 'أسبوع' ? (count * step * 7) / 365 : unit === 'سنة' ? count * step : (count * step) / 12;
+      const totalInterest = Math.round(
+        (benefitType === 'فائدة مركبة'
+          ? principal * (Math.pow(1 + rate / 100, totalYears || 1) - 1)
+          : principal * (rate / 100) * Math.max(totalYears, 1 / 12)) * 100
+      ) / 100;
+      const financedAmount = Math.round((principal + totalInterest) * 100) / 100;
+      const perInst = Math.round((financedAmount / count) * 100) / 100;
+      const principalPer = Math.round((principal / count) * 100) / 100;
+      const interestPer = Math.round((totalInterest / count) * 100) / 100;
+      const startDate = installmentPlanOpts.startDate || todayIso;
+
+      const calcDue = (idx) => {
+        const d = new Date(`${startDate}T00:00:00`);
+        if (Number.isNaN(d.getTime())) return startDate;
+        if (unit === 'يوم') d.setDate(d.getDate() + idx * step);
+        else if (unit === 'أسبوع') d.setDate(d.getDate() + idx * step * 7);
+        else if (unit === 'سنة') d.setFullYear(d.getFullYear() + idx * step);
+        else d.setMonth(d.getMonth() + idx * step);
+        return d.toISOString().slice(0, 10);
+      };
+
+      const schedule = Array.from({ length: count }).map((_, idx) => ({
+        no: idx + 1,
+        dueDate: calcDue(idx),
+        principal: principalPer,
+        interest: interestPer,
+        totalAmount: perInst,
+        amount: perInst,
+        paidAmount: 0,
+        status: 'pending',
+        paidDate: '',
+      }));
+
+      const cashierLabel = openShift?.cashierName || user?.displayName || user?.username || 'الكاشير';
+      await saveInstallmentPlan({
+        customerId,
+        customerName: customer ? customer.name : t('عميل نقدي (Walk-In)', 'Walk-In Customer'),
+        customerPhone: customer?.phone || '',
+        invoiceNumber: created.invoiceNumber,
+        description: `تقسيط فاتورة كاشير ${created.invoiceNumber}`,
+        totalAmount: total,
+        downPayment: dpAmt,
+        downPaymentMethod: dpAmt > 0 ? installmentPlanOpts.downPaymentMethod || 'نقدي' : '',
+        downPaymentDate: dpAmt > 0 ? todayIso : '',
+        downPaymentCollectorUid: dpAmt > 0 ? (user?.uid || '') : '',
+        downPaymentCollectorName: dpAmt > 0 ? cashierLabel : '',
+        downPaymentSource: 'pos_sale',
+        branch: resolvedPosBranch,
+        interestPct: rate,
+        benefitType,
+        financedAmount,
+        months: count,
+        period: step,
+        periodUnit: unit,
+        monthlyAmount: perInst,
+        startDate,
+        schedule,
+      });
+    }
 
     if (isRepairMode && saveAddonRecord) {
       await saveAddonRecord('repair_jobs', {
@@ -620,6 +710,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
     setPayNote('');
     setShowMultiPayModal(false);
     setShowCreditModal(false);
+    setShowInstallmentModal(false);
     setReceiptInvoice(created);
 
     if (settings.autoPrintPos && !isQuote && !isDraft) {
@@ -636,7 +727,7 @@ export function PosPage({ onExitPos, subType = 'default' }) {
 
   // Global USB / Bluetooth Hardware Barcode Scanner (works even when search input is not focused!)
   useBarcodeScanner({
-    enabled: scannerEnabled && !showQuickCustomer && !showMultiPayModal && !showCreditModal,
+    enabled: scannerEnabled && !showQuickCustomer && !showMultiPayModal && !showCreditModal && !showInstallmentModal,
     onScan: (code) => {
       setLastScannedCode(code);
       const found = matchProductByBarcode(products, code);
@@ -1361,6 +1452,36 @@ export function PosPage({ onExitPos, subType = 'default' }) {
                 {t('بيع آجل', 'Credit Sale')}
               </button>
             )}
+            {canInstallmentSale && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (cart.length === 0) {
+                    showToast(t('أضف صنفاً واحداً على الأقل لإصدار فاتورة قسط', 'Add at least one product first'), 'info');
+                    return;
+                  }
+                  const savedSystems = Array.isArray(addonData?.installment_systems) ? addonData.installment_systems : [];
+                  const firstSys = savedSystems[0];
+                  setInstForm({
+                    systemId: firstSys?.id || '',
+                    downPayment: '0',
+                    downPaymentMethod: 'نقدي',
+                    months: String(firstSys?.number || 6),
+                    period: String(firstSys?.period || 1),
+                    unit: firstSys?.type || 'شهر',
+                    interestPct: String(firstSys?.benefit ?? 0),
+                    benefitType: firstSys?.benefitType || 'فائدة بسيطة',
+                    startDate: todayIso,
+                    note: '',
+                  });
+                  setShowInstallmentModal(true);
+                }}
+                className="px-3 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold shadow-xs inline-flex items-center gap-1 cursor-pointer transition"
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                {t('بيع بالتقسيط', 'Installment Sale')}
+              </button>
+            )}
             {!(Boolean(settings?.toggles?.pos_disable_card) || (!isCompanyAdmin && hasPermission('pos.disable_card'))) && (
               <button
                 type="button"
@@ -1468,6 +1589,26 @@ export function PosPage({ onExitPos, subType = 'default' }) {
                 <div className="text-base font-black text-rose-400">{formatMoney(balanceDue)}</div>
               </div>
             </div>
+            {canInstallmentSale && balanceDue > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMultiPayModal(false);
+                  setInstForm((p) => ({
+                    ...p,
+                    downPayment: String(Math.min(total, multiTotalPaid)),
+                    downPaymentMethod: Number(cashTendered || 0) >= Number(cardAmount || 0) ? 'نقدي' : 'بطاقة / شبكة',
+                    startDate: todayIso,
+                    note: payNote,
+                  }));
+                  setShowInstallmentModal(true);
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                {t('جدولة وتوزيع المتبقي كأقساط ←', 'Schedule Remaining Balance as Installments ←')}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleCheckout('دفع متعدد', multiTotalPaid)}
@@ -2023,6 +2164,26 @@ export function PosPage({ onExitPos, subType = 'default' }) {
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 outline-none focus:border-purple-500"
               />
 
+              {canInstallmentSale && remNum > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCreditModal(false);
+                    setInstForm((p) => ({
+                      ...p,
+                      downPayment: String(paidNum),
+                      startDate: todayIso,
+                      note: payNote,
+                    }));
+                    setShowInstallmentModal(true);
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  {t('تحويل المتبقي إلى خطة أقساط وجدولة توزيع الأقساط ←', 'Convert Remaining Balance to Installment Plan ←')}
+                </button>
+              )}
+
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
@@ -2045,6 +2206,251 @@ export function PosPage({ onExitPos, subType = 'default' }) {
       })()}
 
       <InvoiceReceiptModal invoice={receiptInvoice} onClose={() => setReceiptInvoice(null)} />
+
+      {/* INSTALLMENT SALE & DISTRIBUTION PREVIEW MODAL */}
+      {showInstallmentModal && (() => {
+        const dpNum = Math.min(total, Math.max(0, Number(instForm.downPayment || 0)));
+        const principal = Math.max(0, Math.round((total - dpNum) * 100) / 100);
+        const count = Math.max(1, Number(instForm.months || 1));
+        const step = Math.max(1, Number(instForm.period || 1));
+        const unit = instForm.unit || 'شهر';
+        const rate = Math.max(0, Number(instForm.interestPct || 0));
+        const benefitType = instForm.benefitType || 'فائدة بسيطة';
+        const totalYears = unit === 'يوم' ? (count * step) / 365 : unit === 'أسبوع' ? (count * step * 7) / 365 : unit === 'سنة' ? count * step : (count * step) / 12;
+        const totalInterest = Math.round(
+          (benefitType === 'فائدة مركبة'
+            ? principal * (Math.pow(1 + rate / 100, totalYears || 1) - 1)
+            : principal * (rate / 100) * Math.max(totalYears, 1 / 12)) * 100
+        ) / 100;
+        const financedTotal = Math.round((principal + totalInterest) * 100) / 100;
+        const perInstallment = Math.round((financedTotal / count) * 100) / 100;
+        const selCust = customers.find((c) => c.id === customerId);
+        const savedSystems = Array.isArray(addonData?.installment_systems) ? addonData.installment_systems : [];
+        const startDt = instForm.startDate || todayIso;
+
+        const previewRows = Array.from({ length: count }).map((_, idx) => {
+          const d = new Date(`${startDt}T00:00:00`);
+          if (!Number.isNaN(d.getTime())) {
+            if (unit === 'يوم') d.setDate(d.getDate() + idx * step);
+            else if (unit === 'أسبوع') d.setDate(d.getDate() + idx * step * 7);
+            else if (unit === 'سنة') d.setFullYear(d.getFullYear() + idx * step);
+            else d.setMonth(d.getMonth() + idx * step);
+          }
+          return {
+            no: idx + 1,
+            dueDate: Number.isNaN(d.getTime()) ? startDt : d.toISOString().slice(0, 10),
+            amount: perInstallment,
+          };
+        });
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+            <div className="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border-t-4 border-t-teal-600 space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                  <CalendarClock className="w-5 h-5 text-teal-600" />
+                  {t('بيع فاتورة بالتقسيط (تظهر تلقائياً في الأقساط وتوزيع الأقساط)', 'POS Installment Sale')}
+                </h3>
+                <button type="button" onClick={() => setShowInstallmentModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500">{t('العميل:', 'Customer:')}</div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <select
+                      value={customerId}
+                      onChange={(e) => setCustomerId(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-black text-slate-900"
+                    >
+                      <option value="walk-in">{t('عميل نقدي (Walk-In)', 'Walk-In Customer')}</option>
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name} {c.phone ? `(${c.phone})` : ''}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickCustomer(true)}
+                      className="p-1.5 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 cursor-pointer"
+                      title={t('إضافة عميل جديد', 'New Customer')}
+                    >
+                      <UserPlus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="text-end">
+                  <div className="text-[11px] font-bold text-slate-500">{t('إجمالي الفاتورة:', 'Invoice Total:')}</div>
+                  <div className="text-lg font-black text-blue-700">{formatMoney(total)}</div>
+                </div>
+              </div>
+
+              {savedSystems.length > 0 && (
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('استيراد نظام تقسيط جاهز (اختياري):', 'Preset Installment Plan:')}</label>
+                  <select
+                    value={instForm.systemId}
+                    onChange={(e) => {
+                      const sys = savedSystems.find((x) => x.id === e.target.value);
+                      setInstForm((p) => ({
+                        ...p,
+                        systemId: e.target.value,
+                        months: sys ? String(sys.number || 6) : p.months,
+                        period: sys ? String(sys.period || 1) : p.period,
+                        unit: sys ? sys.type || 'شهر' : p.unit,
+                        interestPct: sys ? String(sys.benefit ?? 0) : p.interestPct,
+                        benefitType: sys ? sys.benefitType || 'فائدة بسيطة' : p.benefitType,
+                      }));
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold"
+                  >
+                    <option value="">{t('-- إعداد يدوي مخصص --', '-- Custom Setup --')}</option>
+                    {savedSystems.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.number} {s.type} • فائدة {s.benefit}%)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{t('المقدم المدفوع الآن:', 'Down Payment:')}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={total}
+                    step="any"
+                    value={instForm.downPayment}
+                    onChange={(e) => setInstForm((p) => ({ ...p, downPayment: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-black text-emerald-700"
+                  />
+                  <div className="flex gap-1 mt-1">
+                    {[0, 0.25, 0.5].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setInstForm((p) => ({ ...p, downPayment: String(Math.round(total * pct)) }))}
+                        className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        {pct === 0 ? '0' : `${pct * 100}%`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{t('طريقة دفع المقدم:', 'Down Payment Method:')}</label>
+                  <select
+                    value={instForm.downPaymentMethod}
+                    onChange={(e) => setInstForm((p) => ({ ...p, downPaymentMethod: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold"
+                  >
+                    <option value="نقدي">نقدي</option>
+                    <option value="بطاقة / شبكة">بطاقة / شبكة</option>
+                    <option value="تحويل بنكي">تحويل بنكي</option>
+                    <option value="إنستاباي">إنستاباي</option>
+                    <option value="فودافون كاش">فودافون كاش</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('عدد الأقساط', 'Installments')}</label>
+                  <input type="number" min="1" max="120" value={instForm.months} onChange={(e) => setInstForm((p) => ({ ...p, months: e.target.value }))} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-black text-center" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('كل مدة', 'Every')}</label>
+                  <div className="flex gap-1">
+                    <input type="number" min="1" value={instForm.period} onChange={(e) => setInstForm((p) => ({ ...p, period: e.target.value }))} className="w-12 px-1.5 py-2 rounded-xl border border-slate-200 font-black text-center" />
+                    <select value={instForm.unit} onChange={(e) => setInstForm((p) => ({ ...p, unit: e.target.value }))} className="flex-1 px-1 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                      <option value="شهر">شهر</option>
+                      <option value="أسبوع">أسبوع</option>
+                      <option value="يوم">يوم</option>
+                      <option value="سنة">سنة</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('الفائدة %', 'Interest %')}</label>
+                  <input type="number" min="0" step="0.5" value={instForm.interestPct} onChange={(e) => setInstForm((p) => ({ ...p, interestPct: e.target.value }))} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-black text-center" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">{t('تاريخ أول قسط', 'First Due Date')}</label>
+                  <input type="date" value={instForm.startDate} onChange={(e) => setInstForm((p) => ({ ...p, startDate: e.target.value }))} className="w-full px-2 py-2 rounded-xl border border-slate-200 font-bold" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-teal-50 border border-teal-200 text-center">
+                <div>
+                  <div className="text-[10px] font-bold text-teal-700">{t('المتبقي للتقسيط', 'Principal')}</div>
+                  <div className="font-black text-slate-900">{formatMoney(principal)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold text-teal-700">{t('الإجمالي بعد الفائدة', 'Financed Total')}</div>
+                  <div className="font-black text-teal-800">{formatMoney(financedTotal)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold text-teal-700">{t('قيمة القسط الواحد', 'Installment Amt')}</div>
+                  <div className="font-black text-blue-700">{formatMoney(perInstallment)}</div>
+                </div>
+              </div>
+
+              {/* Distribution Preview Table */}
+              <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 font-black text-[11px] text-slate-700">
+                  {t('معاينة توزيع وجدولة الأقساط:', 'Installment Distribution Preview:')} ({previewRows.length} {t('أقساط', 'installments')})
+                </div>
+                <div className="max-h-36 overflow-y-auto">
+                  <table className="w-full text-[11px]">
+                    <thead className="bg-slate-50 text-slate-500">
+                      <tr>
+                        <th className="px-3 py-1.5 text-start">#</th>
+                        <th className="px-3 py-1.5 text-start">{t('تاريخ الاستحقاق', 'Due Date')}</th>
+                        <th className="px-3 py-1.5 text-end">{t('قيمة القسط', 'Amount')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {previewRows.map((r) => (
+                        <tr key={r.no}>
+                          <td className="px-3 py-1.5 font-mono font-bold">#{r.no}</td>
+                          <td className="px-3 py-1.5 font-mono">{r.dueDate}</td>
+                          <td className="px-3 py-1.5 text-end font-black text-teal-700">{formatMoney(r.amount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="flex gap-2 justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowInstallmentModal(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 font-bold cursor-pointer"
+                >
+                  {t('إلغاء', 'Cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={principal <= 0}
+                  onClick={() => {
+                    if (!selCust) {
+                      showToast(t('يفضل اختيار اسم العميل أو إضافته ليظهر في كشف الأقساط باسم واضح', 'Client linked as Walk-In'), 'info');
+                    }
+                    handleCheckout('بالتقسيط', dpNum, instForm);
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black shadow-md cursor-pointer disabled:opacity-50"
+                >
+                  {t('اعتماد البيع بالتقسيط وحفظ التوزيع', 'Confirm Installment Sale')}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
