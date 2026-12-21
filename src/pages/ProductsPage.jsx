@@ -25,6 +25,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { resolveProductImage } from '../utils/productImageResolver';
+import { BulkPricingModal } from '../components/BulkPricingModal';
 
 export const INVENTORY_QUICK_ROUTES = [
   { id: 'products-create', label: 'اضافة صنف' },
@@ -117,6 +118,8 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
     showToast,
     t,
   } = useApp();
+
+  const [bulkPriceModalOpts, setBulkPriceModalOpts] = useState(null);
 
   const canCreate = hasPermission('product.create');
   const canEdit = hasPermission('product.update');
@@ -1238,6 +1241,25 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
               return c;
             }}
           />
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() =>
+                setBulkPriceModalOpts({
+                  initialSelectedIds:
+                    selectedIds.length > 0
+                      ? selectedIds
+                      : filtered.length < products.length
+                      ? filtered.map((p) => p.id)
+                      : null,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+            >
+              <Tag className="w-4 h-4" />
+              {t('تسعير جماعي', 'Bulk Pricing')}
+            </button>
+          )}
           {canCreate && (
             <button
               onClick={() => {
@@ -1515,6 +1537,15 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
                   <ArrowRightLeft className="w-3.5 h-3.5" />
                   {t('نقل إجمالي للمحدد', 'Transfer Selected Total')} ({selectedIds.length})
                 </button>
+                <button
+                  type="button"
+                  disabled={selectedIds.length === 0}
+                  onClick={() => setBulkPriceModalOpts({ initialSelectedIds: selectedIds })}
+                  className="px-3 py-1.5 rounded-xl border border-indigo-400 text-indigo-800 bg-indigo-50/80 hover:bg-indigo-100 text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                >
+                  <Tag className="w-3.5 h-3.5" />
+                  {t('تسعير جماعي للمحدد', 'Bulk Price Selected')} ({selectedIds.length})
+                </button>
               </>
             )}
           </div>
@@ -1620,6 +1651,29 @@ export function ProductsPage({ mode = 'products', onSelectTab }) {
           </div>
         </div>
       )}
+
+      <BulkPricingModal
+        open={Boolean(bulkPriceModalOpts)}
+        onClose={() => setBulkPriceModalOpts(null)}
+        titleAr="التسعير الجماعي للأصناف بضغطة زر"
+        titleEn="One-Click Bulk Product Pricing"
+        items={products || []}
+        initialSelectedIds={bulkPriceModalOpts?.initialSelectedIds || null}
+        priceFields={[
+          { key: 'salePrice', labelAr: 'سعر البيع', labelEn: 'Sale Price', baseCostKey: 'costPrice' },
+          { key: 'costPrice', labelAr: 'سعر التكلفة / الشراء', labelEn: 'Cost Price', baseCostKey: 'costPrice' },
+          { key: 'wholesalePrice', labelAr: 'سعر الجملة', labelEn: 'Wholesale Price', baseCostKey: 'costPrice' },
+          { key: 'halfWholesalePrice', labelAr: 'سعر نصف الجملة', labelEn: 'Half-Wholesale Price', baseCostKey: 'costPrice' },
+        ]}
+        getName={(p) => p?.name || p?.code || 'صنف'}
+        getCategory={(p) => p?.category || 'عام'}
+        onApplyBatch={async (updatedItems) => {
+          for (const item of updatedItems) {
+            await saveProduct({ ...item, updatedAt: new Date().toISOString() });
+          }
+          return updatedItems.length;
+        }}
+      />
 
       {/* Bulk Transfer Selected Modal (نقل إجمالي للمحدد) */}
       {bulkTransferModal && (

@@ -10,8 +10,10 @@ import {
   ConciergeBell,
   Package,
   Layers,
+  Tag,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BulkPricingModal } from '../components/BulkPricingModal';
 
 export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
   const {
@@ -34,6 +36,7 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
   const [csvFileName, setCsvFileName] = useState('');
   const [newItemName, setNewItemName] = useState('');
   const [newItemExtra, setNewItemExtra] = useState('');
+  const [bulkServicePricingOpen, setBulkServicePricingOpen] = useState(false);
 
   // Local lists for specialized sub-pages
   const [purchaseOrders, setPurchaseOrders] = useState([
@@ -257,6 +260,25 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
             </div>
           ))}
         </div>
+
+        <BulkPricingModal
+          open={bulkServicePricingOpen}
+          onClose={() => setBulkServicePricingOpen(false)}
+          titleAr="التسعير الجماعي للخدمات الإضافية"
+          titleEn="Bulk Additional Services Pricing"
+          items={savedServices}
+          priceFields={[
+            { key: 'charge', labelAr: 'رسوم الخدمة', labelEn: 'Service Fee' },
+          ]}
+          getName={(s) => s?.name || 'خدمة'}
+          getCategory={(s) => (s?.active !== false ? 'فعالة' : 'متوقفة')}
+          onApplyBatch={async (updatedServices) => {
+            for (const s of updatedServices) {
+              await saveAddonRecord('service_types', { ...s, updatedAt: new Date().toISOString() });
+            }
+            return updatedServices.length;
+          }}
+        />
       </div>
     );
   }
@@ -305,6 +327,25 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
             </div>
           ))}
         </div>
+
+        <BulkPricingModal
+          open={bulkServicePricingOpen}
+          onClose={() => setBulkServicePricingOpen(false)}
+          titleAr="التسعير الجماعي للخدمات الإضافية"
+          titleEn="Bulk Additional Services Pricing"
+          items={savedServices}
+          priceFields={[
+            { key: 'charge', labelAr: 'رسوم الخدمة', labelEn: 'Service Fee' },
+          ]}
+          getName={(s) => s?.name || 'خدمة'}
+          getCategory={(s) => (s?.active !== false ? 'فعالة' : 'متوقفة')}
+          onApplyBatch={async (updatedServices) => {
+            for (const s of updatedServices) {
+              await saveAddonRecord('service_types', { ...s, updatedAt: new Date().toISOString() });
+            }
+            return updatedServices.length;
+          }}
+        />
       </div>
     );
   }
@@ -348,10 +389,20 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
   if (mode === 'types-of-service') {
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
-          <ConciergeBell className="w-5 h-5 text-emerald-600" />
-          {t('خدمات إضافية (الصالونات / التوصيل / التركيب / الصالة)', 'Types of Service')}
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <ConciergeBell className="w-5 h-5 text-emerald-600" />
+            {t('خدمات إضافية (الصالونات / التوصيل / التركيب / الصالة)', 'Types of Service')}
+          </h1>
+          <button
+            type="button"
+            onClick={() => setBulkServicePricingOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold cursor-pointer"
+          >
+            <Tag className="w-4 h-4" />
+            {t('تسعير جماعي للخدمات', 'Bulk Service Pricing')}
+          </button>
+        </div>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -407,6 +458,25 @@ export function ExtendedReportsAndImportsPage({ mode, onSelectTab }) {
             </div>
           ))}
         </div>
+
+        <BulkPricingModal
+          open={bulkServicePricingOpen}
+          onClose={() => setBulkServicePricingOpen(false)}
+          titleAr="التسعير الجماعي للخدمات الإضافية"
+          titleEn="Bulk Additional Services Pricing"
+          items={savedServices}
+          priceFields={[
+            { key: 'charge', labelAr: 'رسوم الخدمة', labelEn: 'Service Fee' },
+          ]}
+          getName={(s) => s?.name || 'خدمة'}
+          getCategory={(s) => (s?.active !== false ? 'فعالة' : 'متوقفة')}
+          onApplyBatch={async (updatedServices) => {
+            for (const s of updatedServices) {
+              await saveAddonRecord('service_types', { ...s, updatedAt: new Date().toISOString() });
+            }
+            return updatedServices.length;
+          }}
+        />
       </div>
     );
   }

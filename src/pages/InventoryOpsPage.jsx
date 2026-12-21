@@ -19,9 +19,11 @@ import {
   ChevronRight,
   X,
   Search,
+  Tag,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { BulkPricingModal } from '../components/BulkPricingModal';
 import { INVENTORY_QUICK_ROUTES } from './ProductsPage';
 
 export function InventoryOpsPage({ mode, onSelectTab }) {
@@ -43,6 +45,11 @@ export function InventoryOpsPage({ mode, onSelectTab }) {
   const canEdit = hasPermission('product.update');
   const canDelete = hasPermission('product.delete');
   const todayIso = new Date().toISOString().slice(0, 10);
+
+  const [bulkPriceOpen, setBulkPriceOpen] = useState(false);
+  const [priceSearch, setPriceSearch] = useState('');
+  const [priceDrafts, setPriceDrafts] = useState({});
+  const [savingInlinePrices, setSavingInlinePrices] = useState(false);
 
   const branchesList = useMemo(() => {
     const s = new Set([settings.branchName || 'الفرع الرئيسي', 'المخزن الفرعي']);
@@ -1131,13 +1138,157 @@ export function InventoryOpsPage({ mode, onSelectTab }) {
       }
     };
 
+    const filteredPriceProducts = (products || []).filter((p) => {
+      const q = priceSearch.trim().toLowerCase();
+      if (!q) return true;
+      return `${p.name || ''} ${p.sku || ''} ${p.category || ''}`.toLowerCase().includes(q);
+    });
+    const dirtyIds = Object.keys(priceDrafts).filter((id) => {
+      const d = priceDrafts[id];
+      const orig = (products || []).find((p) => p.id === id);
+      if (!d || !orig) return false;
+      return (
+        (d.costPrice !== undefined && Number(d.costPrice) !== Number(orig.costPrice || 0)) ||
+        (d.salePrice !== undefined && Number(d.salePrice) !== Number(orig.salePrice || 0)) ||
+        (d.wholesalePrice !== undefined && Number(d.wholesalePrice) !== Number(orig.wholesalePrice || 0))
+      );
+    });
+
+    const handleSaveInlinePrices = async () => {
+      if (dirtyIds.length === 0 || !canEdit) return;
+      setSavingInlinePrices(true);
+      try {
+        for (const id of dirtyIds) {
+          const orig = (products || []).find((p) => p.id === id);
+          const d = priceDrafts[id];
+          if (!orig || !d) continue;
+          await saveProduct({
+            ...orig,
+            ...(d.costPrice !== undefined ? { costPrice: Number(d.costPrice || 0) } : {}),
+            ...(d.salePrice !== undefined ? { salePrice: Number(d.salePrice || 0) } : {}),
+            ...(d.wholesalePrice !== undefined ? { wholesalePrice: Number(d.wholesalePrice || 0) } : {}),
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        setPriceDrafts({});
+        showToast(t(`تم حفظ تعديلات الأسعار لـ ${dirtyIds.length} صنف بنجاح`, `Saved price updates for ${dirtyIds.length} products`));
+      } finally {
+        setSavingInlinePrices(false);
+      }
+    };
+
     return (
       <div className="space-y-4">
         {renderNavStrip()}
-        <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
-          <DollarSign className="w-5 h-5 text-emerald-600" />
-          {t('تحديث الأسعار', 'Update Product Prices')}
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+            <DollarSign className="w-5 h-5 text-emerald-600" />
+            {t('تحديث الأسعار والتسعير الجماعي', 'Update Product Prices & Bulk Pricing')}
+          </h1>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setBulkPriceOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer shadow-xs"
+            >
+              <Tag className="w-4 h-4" />
+              {t('تسعير جماعي بضغطة زر (% / مبلغ / تقريب)', 'One-Click Bulk Pricing')}
+            </button>
+          )}
+        </div>
+
+        {/* Instant Bulk Table */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                value={priceSearch}
+                onChange={(e) => setPriceSearch(e.target.value)}
+                placeholder={t('ابحث بالاسم أو الباركود أو الفئة للتعديل المباشر...', 'Search product for inline editing...')}
+                className="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              {dirtyIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPriceDrafts({})}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 cursor-pointer"
+                >
+                  {t('إلغاء التعديلات', 'Discard')}
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  disabled={dirtyIds.length === 0 || savingInlinePrices}
+                  onClick={handleSaveInlinePrices}
+                  className="px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-black cursor-pointer disabled:opacity-40"
+                >
+                  {savingInlinePrices
+                    ? t('جاري الحفظ...', 'Saving...')
+                    : t(`حفظ التعديلات المباشرة (${dirtyIds.length})`, `Save Inline Edits (${dirtyIds.length})`)}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="overflow-x-auto max-h-[360px]">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-600 sticky top-0">
+                <tr>
+                  <th className="px-3 py-2.5 text-start">{t('الصنف', 'Product')}</th>
+                  <th className="px-3 py-2.5 text-start">{t('الفئة', 'Category')}</th>
+                  <th className="px-3 py-2.5 text-center">{t('سعر الشراء / التكلفة', 'Cost Price')}</th>
+                  <th className="px-3 py-2.5 text-center">{t('سعر البيع', 'Sale Price')}</th>
+                  <th className="px-3 py-2.5 text-center">{t('سعر الجملة', 'Wholesale')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredPriceProducts.slice(0, 120).map((p) => {
+                  const d = priceDrafts[p.id] || {};
+                  const isDirty = dirtyIds.includes(p.id);
+                  return (
+                    <tr key={p.id} className={isDirty ? 'bg-indigo-50/50' : 'hover:bg-slate-50/60'}>
+                      <td className="px-3 py-2 font-bold text-slate-800">{p.name}</td>
+                      <td className="px-3 py-2 text-slate-500">{p.category || 'عام'}</td>
+                      <td className="px-3 py-2 text-center">
+                        <input
+                          type="number"
+                          step="0.01"
+                          disabled={!canEdit}
+                          value={d.costPrice !== undefined ? d.costPrice : p.costPrice ?? 0}
+                          onChange={(e) => setPriceDrafts((prev) => ({ ...prev, [p.id]: { ...prev[p.id], costPrice: e.target.value } }))}
+                          className="w-24 px-2 py-1 rounded-lg border border-slate-200 bg-white text-center font-mono font-bold outline-none focus:border-indigo-500"
+                        />
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <input
+                          type="number"
+                          step="0.01"
+                          disabled={!canEdit}
+                          value={d.salePrice !== undefined ? d.salePrice : p.salePrice ?? 0}
+                          onChange={(e) => setPriceDrafts((prev) => ({ ...prev, [p.id]: { ...prev[p.id], salePrice: e.target.value } }))}
+                          className="w-24 px-2 py-1 rounded-lg border border-emerald-300 bg-emerald-50/40 text-center font-mono font-black text-emerald-800 outline-none focus:border-emerald-600"
+                        />
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <input
+                          type="number"
+                          step="0.01"
+                          disabled={!canEdit}
+                          value={d.wholesalePrice !== undefined ? d.wholesalePrice : p.wholesalePrice ?? 0}
+                          onChange={(e) => setPriceDrafts((prev) => ({ ...prev, [p.id]: { ...prev[p.id], wholesalePrice: e.target.value } }))}
+                          className="w-24 px-2 py-1 rounded-lg border border-slate-200 bg-white text-center font-mono font-bold outline-none focus:border-indigo-500"
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
           <div className="font-black text-sm text-slate-800">{t('تصدير ملف الاصناف للتحديث', 'Export & Re-import Product Prices')}</div>
@@ -1167,6 +1318,28 @@ export function InventoryOpsPage({ mode, onSelectTab }) {
             </ol>
           )}
         </div>
+
+        <BulkPricingModal
+          open={bulkPriceOpen}
+          onClose={() => setBulkPriceOpen(false)}
+          titleAr="التسعير الجماعي السريع للأصناف"
+          titleEn="One-Click Bulk Product Pricing"
+          items={products || []}
+          priceFields={[
+            { key: 'salePrice', labelAr: 'سعر البيع', labelEn: 'Sale Price', baseCostKey: 'costPrice' },
+            { key: 'costPrice', labelAr: 'سعر الشراء / التكلفة', labelEn: 'Cost Price', baseCostKey: 'costPrice' },
+            { key: 'wholesalePrice', labelAr: 'سعر الجملة', labelEn: 'Wholesale Price', baseCostKey: 'costPrice' },
+            { key: 'halfWholesalePrice', labelAr: 'سعر نصف الجملة', labelEn: 'Half-Wholesale Price', baseCostKey: 'costPrice' },
+          ]}
+          getName={(p) => p?.name || p?.sku || 'صنف'}
+          getCategory={(p) => p?.category || 'عام'}
+          onApplyBatch={async (updatedItems) => {
+            for (const item of updatedItems) {
+              await saveProduct({ ...item, updatedAt: new Date().toISOString() });
+            }
+            return updatedItems.length;
+          }}
+        />
       </div>
     );
   }

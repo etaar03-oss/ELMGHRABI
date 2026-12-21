@@ -24,8 +24,10 @@ import {
   Lock,
   ExternalLink,
   X,
+  Tag,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BulkPricingModal } from '../components/BulkPricingModal';
 import { ExcelToolbar } from '../components/ExcelToolbar';
 import { getPlanAccessContext, REALESTATE_SUBPAGES } from '../utils/planAccess';
 import { escapeHtml } from '../utils/safeHtml';
@@ -357,6 +359,7 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
   });
 
   const [unitModal, setUnitModal] = useState(false);
+  const [bulkUnitPricingOpen, setBulkUnitPricingOpen] = useState(false);
   const [unitForm, setUnitForm] = useState({
     id: '',
     code: '',
@@ -1360,6 +1363,16 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
                 {can.unitsManage && (
                   <button
                     type="button"
+                    onClick={() => setBulkUnitPricingOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    <Tag className="w-3.5 h-3.5" />
+                    {t('تسعير جماعي للوحدات', 'Bulk Unit Pricing')}
+                  </button>
+                )}
+                {can.unitsManage && (
+                  <button
+                    type="button"
                     onClick={() => {
                       setUnitForm({ id: '', code: '', title: '', projectId: projects[0]?.id || '', type: UNIT_TYPES[0], areaSqm: '120', floor: '1', rooms: '3', costPrice: '', salePrice: '', rentMonthly: '', branch: settings?.branchName || 'الفرع الرئيسي', status: 'available', linkToAssets: false, notes: '' });
                       setUnitModal(true);
@@ -2148,6 +2161,32 @@ export function RealEstatePage({ initialView = 'realestate-dashboard', onSelectT
           </form>
         </div>
       )}
+
+      <BulkPricingModal
+        open={bulkUnitPricingOpen}
+        onClose={() => setBulkUnitPricingOpen(false)}
+        titleAr="التسعير الجماعي للوحدات العقارية"
+        titleEn="Bulk Real Estate Units Pricing"
+        items={units || []}
+        initialSelectedIds={
+          filteredUnits.length < (units || []).length
+            ? filteredUnits.map((u) => u.id)
+            : null
+        }
+        priceFields={[
+          { key: 'salePrice', labelAr: 'سعر البيع', labelEn: 'Sale Price', baseCostKey: 'costPrice' },
+          { key: 'costPrice', labelAr: 'التكلفة التقديرية', labelEn: 'Estimated Cost', baseCostKey: 'costPrice' },
+          { key: 'rentMonthly', labelAr: 'الإيجار الشهري', labelEn: 'Monthly Rent' },
+        ]}
+        getName={(u) => (u?.title ? `${u.title}${u.code ? ` (${u.code})` : ''}` : u?.code || 'وحدة عقارية')}
+        getCategory={(u) => u?.type || 'عقار'}
+        onApplyBatch={async (updatedUnits) => {
+          for (const u of updatedUnits) {
+            await saveAddonRecord('realestate_units', { ...u, updatedAt: new Date().toISOString() });
+          }
+          return updatedUnits.length;
+        }}
+      />
     </div>
   );
 }

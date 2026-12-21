@@ -17,9 +17,11 @@ import {
   Printer,
   X,
   ArrowRightLeft,
+  Tag,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { BulkPricingModal } from '../components/BulkPricingModal';
 
 const HMS_TABS = [
   { id: 'dashboard', label: 'لوحة المتابعة', icon: Hotel },
@@ -80,6 +82,7 @@ export function HotelsTourismPage() {
 
   // Modals
   const [roomModal, setRoomModal] = useState(false);
+  const [bulkRoomPricingOpen, setBulkRoomPricingOpen] = useState(false);
   const [editingRoomId, setEditingRoomId] = useState(null);
   const [roomForm, setRoomForm] = useState({
     typeName: '',
@@ -315,7 +318,16 @@ export function HotelsTourismPage() {
       {/* 2. ROOMS & PRICING */}
       {(tab === 'rooms' || tab === 'pricing') && (
         <div className="space-y-3">
-          <div className="flex justify-end no-print">
+          <div className="flex flex-wrap justify-end gap-2 no-print">
+            {(canHms('hms.pricing') || canHms('hms.rooms')) && (
+              <button
+                type="button"
+                onClick={() => setBulkRoomPricingOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold cursor-pointer"
+              >
+                <Tag className="w-4 h-4" />{t('تسعير جماعي للغرف', 'Bulk Room Pricing')}
+              </button>
+            )}
             <button onClick={() => { setEditingRoomId(null); setRoomModal(true); }} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand-rtl text-white text-xs font-extrabold cursor-pointer">
               <Plus className="w-4 h-4" />{t('إضافة غرفة او جناح', 'Add Room / Suite')}
             </button>
@@ -624,6 +636,25 @@ export function HotelsTourismPage() {
           </div>
         </div>
       )}
+
+      <BulkPricingModal
+        open={bulkRoomPricingOpen}
+        onClose={() => setBulkRoomPricingOpen(false)}
+        titleAr="التسعير الجماعي للغرف والأجنحة الفندقية"
+        titleEn="Bulk Hotel Rooms & Suites Pricing"
+        items={rooms || []}
+        priceFields={[
+          { key: 'pricePerNight', labelAr: 'سعر الليلة', labelEn: 'Price Per Night' },
+        ]}
+        getName={(r) => r?.typeName || 'غرفة / جناح'}
+        getCategory={(r) => (r?.roomNumbers ? `أرقام: ${r.roomNumbers}` : 'فندق')}
+        onApplyBatch={async (updatedRooms) => {
+          for (const r of updatedRooms) {
+            await saveAddonRecord('hms_rooms', { ...r, updatedAt: new Date().toISOString() });
+          }
+          return updatedRooms.length;
+        }}
+      />
     </div>
   );
 }

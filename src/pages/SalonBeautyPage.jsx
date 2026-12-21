@@ -24,9 +24,11 @@ import {
   Lock,
   Layers,
   UserPlus,
+  Tag,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
+import { BulkPricingModal } from '../components/BulkPricingModal';
 import { getPlanAccessContext, SALON_SUBPAGES } from '../utils/planAccess';
 import { escapeHtml } from '../utils/safeHtml';
 import { getBranchScope, sameBranchName } from '../utils/branchAccess';
@@ -245,6 +247,7 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
 
   // Supplies filter from core products
   const [showAllProductsInSupplies, setShowAllProductsInSupplies] = useState(false);
+  const [salonBulkPriceCfg, setSalonBulkPriceCfg] = useState(null);
   const isSalonSupplyProduct = (p) => {
     if (!p) return false;
     if (p.isSalonSupply) return true;
@@ -1457,13 +1460,33 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
                   {t('مستلزمات التجميل (بيع)', 'Beauty Supplies (Retail)')}
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setNewServiceModal(true)}
-                className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-black cursor-pointer"
-              >
-                + {t('خدمة جديدة', 'New Service')}
-              </button>
+              <div className="flex items-center gap-2">
+                {can.pos && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSalonBulkPriceCfg(
+                        posCatalogTab === 'services'
+                          ? { type: 'services' }
+                          : { type: 'supplies' }
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Tag className="w-3.5 h-3.5" />
+                    {posCatalogTab === 'services'
+                      ? t('تسعير جماعي للخدمات', 'Bulk Price Services')
+                      : t('تسعير جماعي للمستلزمات', 'Bulk Price Supplies')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNewServiceModal(true)}
+                  className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-black cursor-pointer"
+                >
+                  + {t('خدمة جديدة', 'New Service')}
+                </button>
+              </div>
             </div>
 
             <div className="relative">
@@ -1746,6 +1769,14 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
                 />
                 {can.supplies && (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => setSalonBulkPriceCfg({ type: 'supplies' })}
+                      className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Tag className="w-3.5 h-3.5" />
+                      {t('تسعير جماعي للمستلزمات', 'Bulk Price Supplies')}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -2778,6 +2809,51 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
             </div>
           </form>
         </div>
+      )}
+
+      {salonBulkPriceCfg && (
+        <BulkPricingModal
+          open={Boolean(salonBulkPriceCfg)}
+          onClose={() => setSalonBulkPriceCfg(null)}
+          titleAr={
+            salonBulkPriceCfg.type === 'services'
+              ? 'التسعير الجماعي لخدمات الكوافير والتجميل'
+              : 'التسعير الجماعي لمستلزمات الكوافير'
+          }
+          titleEn={
+            salonBulkPriceCfg.type === 'services'
+              ? 'Bulk Salon Services Pricing'
+              : 'Bulk Beauty Supplies Pricing'
+          }
+          items={salonBulkPriceCfg.type === 'services' ? customServices : salonProducts}
+          priceFields={
+            salonBulkPriceCfg.type === 'services'
+              ? [{ key: 'price', labelAr: 'سعر الخدمة', labelEn: 'Service Price' }]
+              : [
+                  { key: 'salePrice', labelAr: 'سعر البيع', labelEn: 'Sale Price', baseCostKey: 'costPrice' },
+                  { key: 'costPrice', labelAr: 'سعر التكلفة / الشراء', labelEn: 'Cost Price', baseCostKey: 'costPrice' },
+                  { key: 'wholesalePrice', labelAr: 'سعر الجملة', labelEn: 'Wholesale Price', baseCostKey: 'costPrice' },
+                ]
+          }
+          getName={(it) => it?.name || 'عنصر'}
+          getCategory={(it) =>
+            salonBulkPriceCfg.type === 'services'
+              ? `${Number(it?.durationMin || 30)} د`
+              : it?.category || 'مستلزمات كوافير'
+          }
+          onApplyBatch={async (updatedItems) => {
+            if (salonBulkPriceCfg.type === 'services') {
+              for (const srv of updatedItems) {
+                await saveAddonRecord('salon_services', { ...srv, updatedAt: new Date().toISOString() });
+              }
+            } else {
+              for (const item of updatedItems) {
+                await saveProduct({ ...item, updatedAt: new Date().toISOString() });
+              }
+            }
+            return updatedItems.length;
+          }}
+        />
       )}
     </div>
   );
