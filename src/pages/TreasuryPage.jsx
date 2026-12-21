@@ -112,17 +112,6 @@ export function TreasuryPage({ initialView = 'vault' }) {
     return Boolean(baseA && baseB && baseA === baseB);
   };
 
-  // Vaults list (default + custom vaults — isolated strictly to branch for non-managers)
-  const vaults = useMemo(() => {
-    const saved = Array.isArray(addonData?.treasuries) ? addonData.treasuries : [];
-    const hasMain = saved.some((v) => v.id === 'vault-main');
-    const base = hasMain
-      ? saved
-      : [{ ...DEFAULT_VAULT, branch: settings?.branchName || 'الفرع الرئيسي' }, ...saved];
-    if (canViewAllBranches && effectiveBranchFilter === 'all') return base;
-    return base.filter((v) => sameBrHelper(v.branch, effectiveBranchFilter, settings?.branchName || 'الفرع الرئيسي'));
-  }, [addonData?.treasuries, settings?.branchName, canViewAllBranches, effectiveBranchFilter]);
-
   const allBranchesRaw = useMemo(() => {
     const s = new Set([settings?.branchName || 'الفرع الرئيسي']);
     (addonData?.branches || []).forEach((b) => b?.name && s.add(b.name));
@@ -153,6 +142,17 @@ export function TreasuryPage({ initialView = 'vault' }) {
     requestedBranch: branchFilter,
   });
   const canViewAllStaff = Boolean(isManagerView || canViewAllBranches);
+
+  // Vaults list (default + custom vaults — isolated strictly to branch for non-managers)
+  const vaults = useMemo(() => {
+    const saved = Array.isArray(addonData?.treasuries) ? addonData.treasuries : [];
+    const hasMain = saved.some((v) => v.id === 'vault-main');
+    const base = hasMain
+      ? saved
+      : [{ ...DEFAULT_VAULT, branch: settings?.branchName || 'الفرع الرئيسي' }, ...saved];
+    if (canViewAllBranches && effectiveBranchFilter === 'all') return base;
+    return base.filter((v) => sameBrHelper(v.branch, effectiveBranchFilter, settings?.branchName || 'الفرع الرئيسي'));
+  }, [addonData?.treasuries, settings?.branchName, canViewAllBranches, effectiveBranchFilter]);
 
   const returnedInvoiceNumbers = useMemo(() => {
     const s = new Set();
