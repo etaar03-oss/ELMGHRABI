@@ -23,6 +23,7 @@ import {
   AlertTriangle,
   Lock,
   Layers,
+  UserPlus,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -837,6 +838,57 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
     branch: defaultBranchName,
   });
 
+  // =========================================================================
+  // QUICK ADD CLIENT MODAL (Shared across POS, Appointments & Packages)
+  // =========================================================================
+  const [quickClientTarget, setQuickClientTarget] = useState(null); // 'pos' | 'appt' | 'pkg' | null
+  const [quickClientForm, setQuickClientForm] = useState({ name: '', phone: '', notes: '' });
+  const [savingQuickClient, setSavingQuickClient] = useState(false);
+
+  const openQuickClientModal = (target) => {
+    setQuickClientTarget(target);
+    setQuickClientForm({ name: '', phone: '', notes: '' });
+  };
+
+  const handleSaveQuickClient = async (e) => {
+    e.preventDefault();
+    const cleanName = quickClientForm.name.trim();
+    if (!cleanName) return showToast(t('أدخل اسم العميل/العميلة أولاً', 'Enter client name first'), 'error');
+    setSavingQuickClient(true);
+    try {
+      const saved = await saveContact({
+        name: cleanName,
+        phone: quickClientForm.phone.trim(),
+        notes: quickClientForm.notes.trim(),
+        type: 'customer',
+        branch: defaultBranchName,
+      });
+      if (saved?.id) {
+        if (quickClientTarget === 'pos') {
+          setPosCustomerId(saved.id);
+          setPosCustomerName(saved.name || cleanName);
+        } else if (quickClientTarget === 'appt') {
+          setApptForm((p) => ({
+            ...p,
+            customerId: saved.id,
+            customerName: saved.name || cleanName,
+            customerPhone: saved.phone || quickClientForm.phone.trim(),
+          }));
+        } else if (quickClientTarget === 'pkg') {
+          setPkgForm((p) => ({
+            ...p,
+            customerId: saved.id,
+            customerName: saved.name || cleanName,
+            customerPhone: saved.phone || quickClientForm.phone.trim(),
+          }));
+        }
+        setQuickClientTarget(null);
+      }
+    } finally {
+      setSavingQuickClient(false);
+    }
+  };
+
   const handleSaveSalonExpense = async (e) => {
     e.preventDefault();
     const amt = Number(expForm.amount || 0);
@@ -1479,20 +1531,30 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
                 <label className="block font-bold text-slate-600 mb-1">{t('العميل / العميلة', 'Client')}</label>
-                <select
-                  value={posCustomerId}
-                  onChange={(e) => {
-                    setPosCustomerId(e.target.value);
-                    const found = contacts.find((c) => c.id === e.target.value);
-                    if (found) setPosCustomerName(found.name);
-                  }}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold"
-                >
-                  <option value="">{t('عميل مباشر (نقدي)', 'Walk-in Client')}</option>
-                  {contacts.filter((c) => c.type !== 'supplier').map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={posCustomerId}
+                    onChange={(e) => {
+                      setPosCustomerId(e.target.value);
+                      const found = contacts.find((c) => c.id === e.target.value);
+                      if (found) setPosCustomerName(found.name);
+                    }}
+                    className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold"
+                  >
+                    <option value="">{t('عميل مباشر (نقدي)', 'Walk-in Client')}</option>
+                    {contacts.filter((c) => c.type !== 'supplier').map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => openQuickClientModal('pos')}
+                    className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 flex items-center justify-center shrink-0 cursor-pointer"
+                    title={t('إضافة عميل سريع', 'Quick Add Client')}
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block font-bold text-slate-600 mb-1">{t('المتخصص / الكوافير', 'Stylist')}</label>
@@ -2307,12 +2369,22 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold mb-1">{t('اختيار عميل مسجل', 'Existing Client')}</label>
-                  <select value={apptForm.customerId} onChange={(e) => setApptForm((p) => ({ ...p, customerId: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
-                    <option value="">{t('-- إدخال اسم جديد --', '-- New Name --')}</option>
-                    {contacts.filter((c) => c.type !== 'supplier').map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
+                  <div className="flex items-center gap-1.5">
+                    <select value={apptForm.customerId} onChange={(e) => setApptForm((p) => ({ ...p, customerId: e.target.value }))} className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                      <option value="">{t('-- إدخال اسم جديد --', '-- New Name --')}</option>
+                      {contacts.filter((c) => c.type !== 'supplier').map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => openQuickClientModal('appt')}
+                      className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 flex items-center justify-center shrink-0 cursor-pointer"
+                      title={t('إضافة عميل سريع', 'Quick Add Client')}
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold mb-1">{t('اسم العميل *', 'Client Name *')}</label>
@@ -2507,10 +2579,20 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold mb-1">{t('عميل مسجل', 'Existing Client')}</label>
-                  <select value={pkgForm.customerId} onChange={(e) => setPkgForm((p) => ({ ...p, customerId: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
-                    <option value="">{t('-- اسم جديد --', '-- Custom Name --')}</option>
-                    {contacts.filter((c) => c.type !== 'supplier').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
+                  <div className="flex items-center gap-1.5">
+                    <select value={pkgForm.customerId} onChange={(e) => setPkgForm((p) => ({ ...p, customerId: e.target.value }))} className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                      <option value="">{t('-- اسم جديد --', '-- Custom Name --')}</option>
+                      {contacts.filter((c) => c.type !== 'supplier').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => openQuickClientModal('pkg')}
+                      className="w-8 h-8 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0 cursor-pointer"
+                      title={t('إضافة عميل سريع', 'Quick Add Client')}
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold mb-1">{t('اسم العميل / العروسة *', 'Client Name *')}</label>
@@ -2641,6 +2723,58 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
             <div className="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2">
               <button type="button" onClick={() => setExpModal(false)} className="px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
               <button type="submit" className="px-5 py-2 rounded-xl bg-rose-600 text-white text-xs font-black cursor-pointer">{t('حفظ المصروف', 'Save Expense')}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {quickClientTarget && (
+        <div className="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <form onSubmit={handleSaveQuickClient} className="bg-white rounded-3xl max-w-sm w-full border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-gradient-to-l from-rose-700 to-fuchsia-800 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <UserPlus className="w-4 h-4" />
+                <h3 className="font-black text-sm">{t('إضافة عميل سريع للكوافير', 'Quick Add Salon Client')}</h3>
+              </div>
+              <button type="button" onClick={() => setQuickClientTarget(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-bold mb-1">{t('اسم العميل / العميلة *', 'Client Name *')}</label>
+                <input
+                  autoFocus
+                  required
+                  value={quickClientForm.name}
+                  onChange={(e) => setQuickClientForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder={t('مثال: مدام سارة محمد', 'e.g. Sara Mohamed')}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 outline-none focus:border-rose-500"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{t('رقم الموبايل (اختياري)', 'Mobile (Optional)')}</label>
+                <input
+                  value={quickClientForm.phone}
+                  onChange={(e) => setQuickClientForm((p) => ({ ...p, phone: e.target.value }))}
+                  placeholder="010..."
+                  dir="ltr"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono outline-none focus:border-rose-500"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{t('ملاحظات سريعة (اختياري)', 'Quick Notes (Optional)')}</label>
+                <input
+                  value={quickClientForm.notes}
+                  onChange={(e) => setQuickClientForm((p) => ({ ...p, notes: e.target.value }))}
+                  placeholder={t('مثال: نوع الصبغة المفضلة...', 'Preferred shade or notes...')}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 outline-none focus:border-rose-500"
+                />
+              </div>
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2">
+              <button type="button" onClick={() => setQuickClientTarget(null)} className="px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer">{t('إلغاء', 'Cancel')}</button>
+              <button type="submit" disabled={savingQuickClient} className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer disabled:opacity-50">
+                {savingQuickClient ? t('جاري الحفظ...', 'Saving...') : t('حفظ واختيار العميل', 'Save & Select')}
+              </button>
             </div>
           </form>
         </div>
