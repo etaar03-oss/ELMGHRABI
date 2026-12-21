@@ -14,7 +14,6 @@ import {
   Filter,
   Printer,
   ShieldCheck,
-  Copy,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ExcelToolbar } from '../components/ExcelToolbar';
@@ -37,7 +36,6 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
     user,
     isCompanyAdmin,
     hasPermission,
-    currentWorkspaceCode,
     formatMoney,
     showToast,
     t,
@@ -581,21 +579,6 @@ export function UsersManagementSuitePage({ mode, onSelectTab }) {
                     {quotaReached ? t('(اكتمل الحد الأقصى للباقة)', '(Limit Reached)') : t(`(متبقي ${maxUsers - usedUsers} متاح)`, `(${maxUsers - usedUsers} left)`)}
                   </span>
                 </>
-              )}
-              {currentWorkspaceCode && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(currentWorkspaceCode).catch(() => {});
-                    showToast?.(t(`تم نسخ كود المنشأة: ${currentWorkspaceCode}`, `Copied code: ${currentWorkspaceCode}`));
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-black text-[11px] hover:bg-indigo-100 cursor-pointer"
-                  title={t('كود ربط تسجيل الدخول للموظفين على أي جهاز جديد', 'Business code for staff login on any device')}
-                >
-                  <span>{t('كود المنشأة:', 'Code:')}</span>
-                  <span className="font-mono" dir="ltr">{currentWorkspaceCode}</span>
-                  <Copy className="w-3 h-3" />
-                </button>
               )}
             </div>
           </div>
