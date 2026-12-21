@@ -54,7 +54,12 @@ import {
   normalizeLoginIdentifier,
   isValidEmailAddress,
   toStaffAliasDocId,
+  toTenantScopedStaffAliasDocId,
   buildInternalAuthEmail,
+  buildWorkspaceCode,
+  toWorkspaceRosterDocId,
+  toWorkspaceLookupDocId,
+  normalizePhoneVariants,
 } from '../utils/staffAuthHelpers';
 import { getPlanAccessContext } from '../utils/planAccess';
 
@@ -76,6 +81,162 @@ function saveLocal(key, value) {
   } catch {
     // ignore quota errors
   }
+}
+
+const DEVICE_WORKSPACES_KEY = 'device_workspaces_v1';
+
+function sanitizeRosterAccounts(businessId, accounts = []) {
+  const seen = new Set();
+  return (Array.isArray(accounts) ? accounts : [])
+    .filter((acc) => acc && (acc.isOwner || !acc.businessId || acc.businessId === businessId))
+    .filter((acc) => acc.active !== false && acc.allowLogin !== false)
+    .filter((acc) => {
+      const k = String(acc.uid || acc.id || acc.authEmail || acc.username || '').toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .map((acc) => ({
+      id: acc.id || acc.uid,
+      uid: acc.uid || acc.id,
+      businessId,
+      isOwner: Boolean(acc.isOwner),
+      username: acc.username || acc.email || '',
+      displayName: acc.displayName || acc.name || acc.username || acc.email || '',
+      email: acc.email || '',
+      authEmail: acc.authEmail || acc.email || '',
+      roleName: acc.roleName || (acc.isOwner ? 'صاحب المنشأة / المدير' : 'موظف'),
+      branch: acc.branch || '',
+      active: true,
+      allowLogin: true,
+    }));
+}
+
+function buildTenantRosterPayload({ businessId, businessSettings = {}, staffList = [] }) {
+  if (!businessId) return null;
+  const ownerEmail = String(businessSettings.email || '').trim();
+  const ownerName =
+    String(businessSettings.ownerName || '').trim() ||
+    String(businessSettings.businessName || '').trim() ||
+    ownerEmail;
+  const ownerAccount = ownerEmail
+    ? {
+        id: businessId,
+        uid: businessId,
+        businessId,
+        isOwner: true,
+        username: ownerEmail,
+        displayName: ownerName,
+        email: ownerEmail,
+        authEmail: ownerEmail,
+        roleName: 'صاحب المنشأة / المدير',
+        branch: businessSettings.branchName || 'الفرع الرئيسي',
+        active: true,
+        allowLogin: true,
+      }
+    : null;
+
+  const tenantStaff = (Array.isArray(staffList) ? staffList : [])
+    .filter((s) => s && (!s.businessId || s.businessId === businessId))
+    .filter((s) => s.active !== false && s.allowLogin !== false && (s.username || s.email || s.authEmail))
+    .map((s) => ({
+      id: s.id || s.uid,
+      uid: s.uid || s.id,
+      businessId,
+      isOwner: false,
+      username: s.username || s.name || s.email || '',
+      displayName: s.name || s.username || s.email || '',
+      email: s.email || '',
+      authEmail: s.authEmail || s.email || '',
+      roleName: s.roleName || 'كاشير / موظف',
+      branch: s.accessAllBranches !== false ? 'جميع الفروع' : s.branch || '',
+      active: true,
+      allowLogin: true,
+    }));
+
+  const rawAccounts = [...(ownerAccount ? [ownerAccount] : []), ...tenantStaff];
+  return {
+    type: 'workspace_roster',
+    businessId,
+    workspaceCode: buildWorkspaceCode(businessId),
+    businessName: String(businessSettings.businessName || 'منشأة المشترك').trim(),
+    ownerEmail,
+    phone: String(businessSettings.phone || '').trim(),
+    isSuperAdmin: Boolean(businessSettings.isSuperAdmin),
+    accounts: sanitizeRosterAccounts(businessId, rawAccounts),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function loadDeviceWorkspaces() {
+  const raw = loadLocal(DEVICE_WORKSPACES_KEY, null);
+  if (!raw || typeof raw !== 'object') {
+    return { activeBusinessId: '', byBusinessId: {} };
+  }
+  const byBusinessId = {};
+  if (raw.byBusinessId && typeof raw.byBusinessId === 'object') {
+    Object.entries(raw.byBusinessId).forEach(([bizId, entry]) => {
+      if (!bizId || !entry || typeof entry !== 'object') return;
+      byBusinessId[bizId] = {
+        ...entry,
+        businessId: bizId,
+        workspaceCode: entry.workspaceCode || buildWorkspaceCode(bizId),
+        accounts: sanitizeRosterAccounts(bizId, entry.accounts),
+      };
+    });
+  }
+  const activeBusinessId =
+    raw.activeBusinessId && byBusinessId[raw.activeBusinessId]
+      ? raw.activeBusinessId
+      : Object.keys(byBusinessId)[0] || '';
+  return { activeBusinessId, byBusinessId };
+}
+
+function saveDeviceWorkspace(workspaceObj, { setActive = true } = {}) {
+  if (!workspaceObj?.businessId) return;
+  const bizId = workspaceObj.businessId;
+  const current = loadDeviceWorkspaces();
+  const cleanEntry = {
+    type: 'workspace_roster',
+    businessId: bizId,
+    workspaceCode: workspaceObj.workspaceCode || buildWorkspaceCode(bizId),
+    businessName: workspaceObj.businessName || current.byBusinessId[bizId]?.businessName || 'منشأة المشترك',
+    ownerEmail: workspaceObj.ownerEmail || current.byBusinessId[bizId]?.ownerEmail || '',
+    phone: workspaceObj.phone || current.byBusinessId[bizId]?.phone || '',
+    isSuperAdmin: Boolean(workspaceObj.isSuperAdmin),
+    accounts: sanitizeRosterAccounts(bizId, workspaceObj.accounts),
+    updatedAt: workspaceObj.updatedAt || new Date().toISOString(),
+  };
+  saveLocal(DEVICE_WORKSPACES_KEY, {
+    activeBusinessId: setActive ? bizId : current.activeBusinessId || bizId,
+    byBusinessId: {
+      ...current.byBusinessId,
+      [bizId]: cleanEntry,
+    },
+  });
+}
+
+function setActiveDeviceWorkspaceId(bizId) {
+  const current = loadDeviceWorkspaces();
+  if (!bizId || !current.byBusinessId[bizId]) return current;
+  const next = { ...current, activeBusinessId: bizId };
+  saveLocal(DEVICE_WORKSPACES_KEY, next);
+  return next;
+}
+
+function removeDeviceWorkspace(bizId) {
+  const current = loadDeviceWorkspaces();
+  if (!bizId) return current;
+  const nextMap = { ...current.byBusinessId };
+  delete nextMap[bizId];
+  const remainingIds = Object.keys(nextMap);
+  const next = {
+    activeBusinessId:
+      current.activeBusinessId === bizId ? remainingIds[0] || '' : current.activeBusinessId,
+    byBusinessId: nextMap,
+  };
+  saveLocal(DEVICE_WORKSPACES_KEY, next);
+  return next;
 }
 
 const SEED_INSTALLMENTS = [
@@ -1151,6 +1312,85 @@ const normalizeLoadedPlans = (rawPlans) => {
     await batch.commit();
   }, []);
 
+  const publishTenantWorkspaceRoster = useCallback(
+    async (rosterPayload) => {
+      if (!rosterPayload?.businessId) return;
+      const bizId = rosterPayload.businessId;
+      const isSuperAdminEmail =
+        rosterPayload.isSuperAdmin ||
+        SUPER_ADMIN_EMAILS.includes(String(rosterPayload.ownerEmail || '').trim().toLowerCase());
+      if (isSuperAdminEmail) return;
+
+      saveDeviceWorkspace(rosterPayload, { setActive: true });
+
+      if (authMode === 'firebase' && db) {
+        const rosterDocId = toWorkspaceRosterDocId(bizId);
+        if (rosterDocId) {
+          await setDoc(doc(db, 'publicCustomerPortals', rosterDocId), rosterPayload, { merge: true }).catch(
+            () => {}
+          );
+        }
+        const lookupKeys = Array.from(
+          new Set(
+            [
+              normalizeLoginIdentifier(rosterPayload.ownerEmail),
+              normalizeLoginIdentifier(rosterPayload.workspaceCode),
+              ...normalizePhoneVariants(rosterPayload.phone),
+            ].filter(Boolean)
+          )
+        );
+        for (const lk of lookupKeys) {
+          const lkDocId = toWorkspaceLookupDocId(lk);
+          if (lkDocId) {
+            await setDoc(
+              doc(db, 'publicCustomerPortals', lkDocId),
+              {
+                type: 'workspace_lookup',
+                businessId: bizId,
+                workspaceCode: rosterPayload.workspaceCode,
+                businessName: rosterPayload.businessName || '',
+                updatedAt: new Date().toISOString(),
+              },
+              { merge: true }
+            ).catch(() => {});
+          }
+        }
+      }
+    },
+    [authMode]
+  );
+
+  const lastRosterSigRef = useRef('');
+  useEffect(() => {
+    if (authMode === 'none' || !user?.uid || !activeBusinessId || impersonatedTenant || isSuperAdmin) return;
+    if (!settings?.email && !settings?.businessName) return;
+    const roster = buildTenantRosterPayload({
+      businessId: activeBusinessId,
+      businessSettings: settings,
+      staffList: staffMembers,
+    });
+    if (!roster) return;
+    const sig = JSON.stringify({
+      businessId: roster.businessId,
+      businessName: roster.businessName,
+      ownerEmail: roster.ownerEmail,
+      phone: roster.phone,
+      accounts: roster.accounts.map((a) => `${a.uid}|${a.username}|${a.displayName}|${a.roleName}|${a.branch}`),
+    });
+    if (lastRosterSigRef.current === sig) return;
+    lastRosterSigRef.current = sig;
+    publishTenantWorkspaceRoster(roster);
+  }, [
+    authMode,
+    user?.uid,
+    activeBusinessId,
+    impersonatedTenant,
+    isSuperAdmin,
+    settings,
+    staffMembers,
+    publishTenantWorkspaceRoster,
+  ]);
+
   const syncStaffLoginAliases = async (staffDoc, oldAliasStrings = []) => {
     const uid = staffDoc.uid || staffDoc.id;
     const keys = Array.from(
@@ -1211,10 +1451,18 @@ const normalizeLoadedPlans = (rawPlans) => {
         updatedAt: new Date().toISOString(),
       };
       for (const rm of removedKeys) {
+        const scopedRmId = toTenantScopedStaffAliasDocId(staffDoc.businessId, rm);
+        if (scopedRmId) deleteDoc(doc(db, 'publicCustomerPortals', scopedRmId)).catch(() => {});
         const rmId = toStaffAliasDocId(rm);
         if (rmId) deleteDoc(doc(db, 'publicCustomerPortals', rmId)).catch(() => {});
       }
       for (const k of keys) {
+        const scopedDocId = toTenantScopedStaffAliasDocId(staffDoc.businessId, k);
+        if (scopedDocId) {
+          await setDoc(doc(db, 'publicCustomerPortals', scopedDocId), { ...payloadBase, key: k }, { merge: true }).catch(
+            () => {}
+          );
+        }
         const docId = toStaffAliasDocId(k);
         if (docId) {
           await setDoc(doc(db, 'publicCustomerPortals', docId), { ...payloadBase, key: k }, { merge: true }).catch(
@@ -1225,46 +1473,85 @@ const normalizeLoadedPlans = (rawPlans) => {
     }
   };
 
-  const loginWithEmail = async (identifier, password) => {
+  const loginWithEmail = async (identifier, password, options = {}) => {
     const rawIdentifier = String(identifier || '').trim();
+    const targetBusinessId = String(options?.businessId || '').trim();
+    const targetAuthEmail = String(options?.authEmail || '').trim();
+    const targetIsOwner = Boolean(options?.isOwner);
     const cleanId = normalizeLoginIdentifier(rawIdentifier);
-    const isAdminShortcut = cleanId === 'admin' || cleanId === 'admin@elmghrabi.com';
-    let email = cleanId === 'admin' ? 'admin@elmghrabi.com' : rawIdentifier.trim();
+    const isAdminShortcut = !targetBusinessId && (cleanId === 'admin' || cleanId === 'admin@elmghrabi.com');
+    let email = cleanId === 'admin' && !targetBusinessId ? 'admin@elmghrabi.com' : (targetAuthEmail || rawIdentifier.trim());
 
     if (isFirebaseConfigured && auth) {
-      // If user typed an Arabic/English username (or non-email identifier), resolve it from login aliases first
-      if (!isAdminShortcut && db && !isValidEmailAddress(email)) {
-        const aliasDocId = toStaffAliasDocId(cleanId);
-        if (aliasDocId) {
-          const aliasRef = doc(db, 'publicCustomerPortals', aliasDocId);
-          const aliasSnap = await getDocFromServer(aliasRef).catch(() => getDoc(aliasRef));
-          if (aliasSnap?.exists()) {
-            const alias = aliasSnap.data();
-            if (alias.allowLogin === false || alias.active === false) {
-              throw new Error(
-                lang === 'ar'
-                  ? 'تم إيقاف صلاحية تسجيل الدخول لهذا الموظف أو حسابه غير نشط.'
-                  : 'Staff login is disabled or inactive.'
-              );
+      // Strictly check tenant-scoped alias FIRST when a workspace/businessId was chosen (prevents cross-tenant collisions!)
+      if (!isAdminShortcut && db) {
+        if (targetBusinessId) {
+          const lookupCandidates = Array.from(
+            new Set([cleanId, normalizeLoginIdentifier(targetAuthEmail)].filter(Boolean))
+          );
+          for (const candidateKey of lookupCandidates) {
+            const scopedId = toTenantScopedStaffAliasDocId(targetBusinessId, candidateKey);
+            if (!scopedId) continue;
+            const scopedSnap = await getDocFromServer(doc(db, 'publicCustomerPortals', scopedId)).catch(() =>
+              getDoc(doc(db, 'publicCustomerPortals', scopedId)).catch(() => null)
+            );
+            if (scopedSnap?.exists()) {
+              const alias = scopedSnap.data();
+              if (alias.businessId && alias.businessId !== targetBusinessId) {
+                throw new Error(
+                  lang === 'ar'
+                    ? 'هذا الحساب لا ينتمي إلى المنشأة المحددة.'
+                    : 'This account does not belong to the selected business.'
+                );
+              }
+              if (alias.allowLogin === false || alias.active === false) {
+                throw new Error(
+                  lang === 'ar'
+                    ? 'تم إيقاف صلاحية تسجيل الدخول لهذا الموظف أو حسابه غير نشط.'
+                    : 'Staff login is disabled or inactive.'
+                );
+              }
+              if (alias.authEmail || alias.email) {
+                email = alias.authEmail || alias.email;
+              }
+              break;
             }
-            if (alias.authEmail || alias.email) {
-              email = alias.authEmail || alias.email;
+          }
+        } else if (!isValidEmailAddress(email)) {
+          const aliasDocId = toStaffAliasDocId(cleanId);
+          if (aliasDocId) {
+            const aliasRef = doc(db, 'publicCustomerPortals', aliasDocId);
+            const aliasSnap = await getDocFromServer(aliasRef).catch(() => getDoc(aliasRef));
+            if (aliasSnap?.exists()) {
+              const alias = aliasSnap.data();
+              if (alias.allowLogin === false || alias.active === false) {
+                throw new Error(
+                  lang === 'ar'
+                    ? 'تم إيقاف صلاحية تسجيل الدخول لهذا الموظف أو حسابه غير نشط.'
+                    : 'Staff login is disabled or inactive.'
+                );
+              }
+              if (alias.authEmail || alias.email) {
+                email = alias.authEmail || alias.email;
+              }
             }
           }
         }
       }
 
-      // Check local staff list as well in case this environment has locally added demo staff
+      // Check local staff list as well in case this environment has locally added demo staff (strictly scoped when targetBusinessId is set)
       const localMatches = [
         ...(loadLocal('staffLoginAliases', []) || []),
         ...(loadLocal('staffMembers', []) || []),
-      ];
-      const localStaff = localMatches.find(
-        (s) =>
-          s.key === cleanId ||
-          normalizeLoginIdentifier(s.username) === cleanId ||
-          normalizeLoginIdentifier(s.email) === cleanId
-      );
+      ].filter((s) => !targetBusinessId || !s.businessId || s.businessId === targetBusinessId);
+      const localStaff = !targetIsOwner
+        ? localMatches.find(
+            (s) =>
+              s.key === cleanId ||
+              normalizeLoginIdentifier(s.username) === cleanId ||
+              normalizeLoginIdentifier(s.email) === cleanId
+          )
+        : null;
 
       if (localStaff && localStaff._localOnly) {
         if (localStaff.allowLogin === false || localStaff.active === false) {
@@ -1363,16 +1650,21 @@ const normalizeLoadedPlans = (rawPlans) => {
       throw new Error('invalid-credential');
     }
 
-    // Demo / Offline staff match by Arabic/English username or email
-    const localAliases = loadLocal('staffLoginAliases', []);
-    const localStaffList = loadLocal('staffMembers', []);
-    const matchedStaff =
-      localAliases.find((s) => s.key === cleanId) ||
-      localStaffList.find(
-        (s) =>
-          normalizeLoginIdentifier(s.username) === cleanId ||
-          normalizeLoginIdentifier(s.email) === cleanId
-      );
+    // Demo / Offline staff match by Arabic/English username or email (strictly scoped by targetBusinessId if set)
+    const localAliases = (loadLocal('staffLoginAliases', []) || []).filter(
+      (s) => !targetBusinessId || !s.businessId || s.businessId === targetBusinessId
+    );
+    const localStaffList = loadLocal('staffMembers', []).filter(
+      (s) => !targetBusinessId || !s.businessId || s.businessId === targetBusinessId
+    );
+    const matchedStaff = !targetIsOwner
+      ? localAliases.find((s) => s.key === cleanId) ||
+        localStaffList.find(
+          (s) =>
+            normalizeLoginIdentifier(s.username) === cleanId ||
+            normalizeLoginIdentifier(s.email) === cleanId
+        )
+      : null;
     if (matchedStaff) {
       if (matchedStaff.allowLogin === false || matchedStaff.active === false) {
         throw new Error(
@@ -1463,6 +1755,12 @@ const normalizeLoadedPlans = (rawPlans) => {
         await initializeCleanBusinessForUser(cred.user.uid, newSettings);
       }
       if (!isSuperAdminReg) {
+        const initRoster = buildTenantRosterPayload({
+          businessId: cred.user.uid,
+          businessSettings: newSettings,
+          staffList: [],
+        });
+        if (initRoster) await publishTenantWorkspaceRoster(initRoster);
         await logPlatformEvent({
           type: 'trial_register',
           title: `تسجيل حساب تجريبي جديد: ${newSettings.businessName}`,
@@ -1978,6 +2276,8 @@ const normalizeLoadedPlans = (rawPlans) => {
       await deleteDoc(doc(db, 'businesses', bizId, 'staff', staffId)).catch(() => {});
       await deleteDoc(doc(db, 'userDirectory', staffId)).catch(() => {});
       for (const k of oldKeys) {
+        const scopedDocId = toTenantScopedStaffAliasDocId(bizId, k);
+        if (scopedDocId) deleteDoc(doc(db, 'publicCustomerPortals', scopedDocId)).catch(() => {});
         const docId = toStaffAliasDocId(k);
         if (docId) deleteDoc(doc(db, 'publicCustomerPortals', docId)).catch(() => {});
       }
@@ -5627,6 +5927,23 @@ const normalizeLoadedPlans = (rawPlans) => {
           )
         );
         for (const k of keys) {
+          const scopedDocId = toTenantScopedStaffAliasDocId(tenantId, k);
+          if (scopedDocId) {
+            await setDoc(
+              doc(db, 'publicCustomerPortals', scopedDocId),
+              {
+                allowLogin: merged.allowLogin !== false,
+                active: merged.active !== false,
+                branch: merged.branch || '',
+                accessAllBranches: merged.accessAllBranches !== false,
+                allowedBranches: Array.isArray(merged.allowedBranches) ? merged.allowedBranches : [],
+                roleId: merged.roleId || 'role-cashier',
+                roleName: merged.roleName || '',
+                updatedAt: new Date().toISOString(),
+              },
+              { merge: true }
+            ).catch(() => {});
+          }
           const docId = toStaffAliasDocId(k);
           if (docId) {
             await setDoc(
@@ -5644,6 +5961,27 @@ const normalizeLoadedPlans = (rawPlans) => {
               { merge: true }
             ).catch(() => {});
           }
+        }
+        // Keep tenant workspace roster in sync so suspended/updated staff reflect immediately in Login dropdown
+        try {
+          const [bizSnap, staffSnap] = await Promise.all([
+            getDoc(doc(db, 'businesses', tenantId)),
+            getDocs(collection(db, 'businesses', tenantId, 'staff')),
+          ]);
+          const bizData = bizSnap.exists() ? bizSnap.data() : allTenants.find((x) => x.id === tenantId) || {};
+          const staffRows = staffSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const rebuilt = buildTenantRosterPayload({
+            businessId: tenantId,
+            businessSettings: bizData,
+            staffList: staffRows,
+          });
+          if (rebuilt && !rebuilt.isSuperAdmin) {
+            await setDoc(doc(db, 'publicCustomerPortals', toWorkspaceRosterDocId(tenantId)), rebuilt, {
+              merge: true,
+            }).catch(() => {});
+          }
+        } catch {
+          // ignore roster sync error
         }
       } else {
         const list = loadLocal('staffMembers', []) || [];
@@ -5690,10 +6028,34 @@ const normalizeLoadedPlans = (rawPlans) => {
           deleteDoc(doc(db, 'businesses', tenantId, 'staff', staffId)).catch(() => {}),
           uid ? deleteDoc(doc(db, 'userDirectory', uid)).catch(() => {}) : Promise.resolve(),
           ...keys
+            .map((k) => toTenantScopedStaffAliasDocId(tenantId, k))
+            .filter(Boolean)
+            .map((docId) => deleteDoc(doc(db, 'publicCustomerPortals', docId)).catch(() => {})),
+          ...keys
             .map((k) => toStaffAliasDocId(k))
             .filter(Boolean)
             .map((docId) => deleteDoc(doc(db, 'publicCustomerPortals', docId)).catch(() => {})),
         ]);
+        try {
+          const [bizSnap, staffSnap] = await Promise.all([
+            getDoc(doc(db, 'businesses', tenantId)),
+            getDocs(collection(db, 'businesses', tenantId, 'staff')),
+          ]);
+          const bizData = bizSnap.exists() ? bizSnap.data() : allTenants.find((x) => x.id === tenantId) || {};
+          const staffRows = staffSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const rebuilt = buildTenantRosterPayload({
+            businessId: tenantId,
+            businessSettings: bizData,
+            staffList: staffRows,
+          });
+          if (rebuilt && !rebuilt.isSuperAdmin) {
+            await setDoc(doc(db, 'publicCustomerPortals', toWorkspaceRosterDocId(tenantId)), rebuilt, {
+              merge: true,
+            }).catch(() => {});
+          }
+        } catch {
+          // ignore
+        }
       } else {
         const list = loadLocal('staffMembers', []) || [];
         saveLocal('staffMembers', list.filter((s) => s.id !== staffId && s.uid !== uid));
@@ -5706,6 +6068,136 @@ const normalizeLoadedPlans = (rawPlans) => {
     },
     [isSuperAdmin, authMode, activeBusinessId, lang]
   );
+
+  const getDeviceWorkspaces = useCallback(() => {
+    const store = loadDeviceWorkspaces();
+    const list = Object.values(store.byBusinessId).sort((a, b) =>
+      String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+    );
+    return { activeBusinessId: store.activeBusinessId, workspaces: list };
+  }, []);
+
+  const selectDeviceWorkspace = useCallback((bizId) => {
+    const next = setActiveDeviceWorkspaceId(bizId);
+    const list = Object.values(next.byBusinessId).sort((a, b) =>
+      String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+    );
+    return { activeBusinessId: next.activeBusinessId, workspaces: list };
+  }, []);
+
+  const removeDeviceWorkspaceById = useCallback((bizId) => {
+    const next = removeDeviceWorkspace(bizId);
+    const list = Object.values(next.byBusinessId).sort((a, b) =>
+      String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+    );
+    return { activeBusinessId: next.activeBusinessId, workspaces: list };
+  }, []);
+
+  const refreshWorkspaceRoster = useCallback(async (bizId) => {
+    if (!bizId) return null;
+    if (isFirebaseConfigured && db) {
+      const rosterDocId = toWorkspaceRosterDocId(bizId);
+      if (rosterDocId) {
+        const snap = await getDocFromServer(doc(db, 'publicCustomerPortals', rosterDocId)).catch(() =>
+          getDoc(doc(db, 'publicCustomerPortals', rosterDocId)).catch(() => null)
+        );
+        if (snap?.exists()) {
+          const data = snap.data();
+          if (data.businessId === bizId) {
+            const cleanRoster = {
+              ...data,
+              businessId: bizId,
+              workspaceCode: data.workspaceCode || buildWorkspaceCode(bizId),
+              accounts: sanitizeRosterAccounts(bizId, data.accounts),
+            };
+            saveDeviceWorkspace(cleanRoster, { setActive: false });
+            return cleanRoster;
+          }
+        }
+      }
+    }
+    const localStore = loadDeviceWorkspaces();
+    return localStore.byBusinessId[bizId] || null;
+  }, []);
+
+  const lookupSubscriberWorkspace = useCallback(async (rawQuery) => {
+    const q = String(rawQuery || '').trim();
+    if (!q) {
+      throw new Error(
+        lang === 'ar'
+          ? 'أدخل البريد الإلكتروني للمشترك أو رقم الموبايل المسجل أو كود المنشأة.'
+          : 'Enter subscriber email, registered phone, or workspace code.'
+      );
+    }
+
+    // Check locally saved workspaces first strictly matching that identifier
+    const localStore = loadDeviceWorkspaces();
+    const qNorm = normalizeLoginIdentifier(q);
+    const phoneVars = normalizePhoneVariants(q);
+    const localMatch = Object.values(localStore.byBusinessId).find(
+      (ws) =>
+        ws.businessId === q ||
+        normalizeLoginIdentifier(ws.workspaceCode) === qNorm ||
+        normalizeLoginIdentifier(ws.ownerEmail) === qNorm ||
+        phoneVars.some((pv) => normalizePhoneVariants(ws.phone).includes(pv))
+    );
+
+    if (isFirebaseConfigured && db) {
+      const candidates = Array.from(
+        new Set([qNorm, normalizeLoginIdentifier(q.toUpperCase()), ...phoneVars].filter(Boolean))
+      );
+      let foundBizId = '';
+
+      for (const cand of candidates) {
+        const lkDocId = toWorkspaceLookupDocId(cand);
+        if (!lkDocId) continue;
+        const lkSnap = await getDocFromServer(doc(db, 'publicCustomerPortals', lkDocId)).catch(() => null);
+        if (lkSnap?.exists() && lkSnap.data()?.businessId) {
+          foundBizId = lkSnap.data().businessId;
+          break;
+        }
+      }
+
+      if (!foundBizId) {
+        // Also try direct workspace-roster-<query> in case full UID was entered
+        const directRosterId = toWorkspaceRosterDocId(q);
+        if (directRosterId) {
+          const directSnap = await getDocFromServer(doc(db, 'publicCustomerPortals', directRosterId)).catch(() => null);
+          if (directSnap?.exists() && directSnap.data()?.businessId) {
+            foundBizId = directSnap.data().businessId;
+          }
+        }
+      }
+
+      if (foundBizId) {
+        const rosterSnap = await getDocFromServer(
+          doc(db, 'publicCustomerPortals', toWorkspaceRosterDocId(foundBizId))
+        ).catch(() => null);
+        if (rosterSnap?.exists()) {
+          const data = rosterSnap.data();
+          const cleanRoster = {
+            ...data,
+            businessId: foundBizId,
+            workspaceCode: data.workspaceCode || buildWorkspaceCode(foundBizId),
+            accounts: sanitizeRosterAccounts(foundBizId, data.accounts),
+          };
+          saveDeviceWorkspace(cleanRoster, { setActive: true });
+          return cleanRoster;
+        }
+      }
+    }
+
+    if (localMatch) {
+      saveDeviceWorkspace(localMatch, { setActive: true });
+      return localMatch;
+    }
+
+    throw new Error(
+      lang === 'ar'
+        ? 'لم يتم العثور على منشأة بهذا البريد أو الموبايل أو الكود (أو لم يسجل مالك المنشأة الدخول على السحابة بعد).'
+        : 'No workspace found for this email, phone, or code.'
+    );
+  }, [lang]);
 
   return (
     <AppContext.Provider
@@ -5830,6 +6322,12 @@ const normalizeLoadedPlans = (rawPlans) => {
         adminRemoveTenantBranch,
         adminUpdateTenantStaff,
         adminRemoveTenantStaff,
+        currentWorkspaceCode: buildWorkspaceCode(activeBusinessId),
+        getDeviceWorkspaces,
+        selectDeviceWorkspace,
+        removeDeviceWorkspaceById,
+        refreshWorkspaceRoster,
+        lookupSubscriberWorkspace,
         exportAccountBackup,
         importAccountBackup,
         saveCloudBackupSnapshot,
