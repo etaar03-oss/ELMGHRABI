@@ -53,7 +53,7 @@ import { useApp } from '../context/AppContext';
 import { ExcelToolbar, downloadExcelCsv } from '../components/ExcelToolbar';
 import { MARKETPLACE_MODULES, SUPER_ADMIN_EMAILS } from '../data/seedData';
 import { CORE_APP_SECTIONS } from '../data/sectorPresets';
-import { REALESTATE_SUBPAGES, SOLAR_SUBPAGES } from '../utils/planAccess';
+import { REALESTATE_SUBPAGES, SOLAR_SUBPAGES, SALON_SUBPAGES } from '../utils/planAccess';
 import { buildCleanPromoUrl } from '../utils/cleanRoutes';
 import { DEFAULT_TRIAL_SETTINGS, buildTrialLabels, buildSocialMediaPost, copyTextWithFallback } from '../utils/trialConfig';
 import { DEFAULT_QUICK_LINKS, sanitizeQuickLinks } from '../components/QuickLinksStrip';
@@ -4209,17 +4209,59 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                   </div>
                 </div>
               )}
+              {currAllowed.includes('salons') && (
+                <div className="bg-rose-50/70 rounded-2xl p-3.5 border border-rose-200/90 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-rose-900">
+                      {t('الصفحات المفعّلة في قسم الكوافيرات ومستلزماتها لهذا الحساب:', 'Enabled Salon & Beauty Sub-Pages:')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => adminUpdateTenantSubscription(liveTenant.id, { salonsPages: null })}
+                      className="text-[11px] font-bold text-rose-800 hover:underline cursor-pointer"
+                    >
+                      {t('تشغيل كل الصفحات', 'Enable All Pages')}
+                    </button>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-1.5">
+                    {SALON_SUBPAGES.map((sp) => {
+                      const activeList = Array.isArray(liveTenant.subscription?.salonsPages)
+                        ? liveTenant.subscription.salonsPages
+                        : SALON_SUBPAGES.map((x) => x.id);
+                      const checked = activeList.includes(sp.id);
+                      return (
+                        <label key={sp.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 text-[11px] font-bold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const nextPages = checked
+                                ? activeList.filter((x) => x !== sp.id)
+                                : [...activeList, sp.id];
+                              adminUpdateTenantSubscription(liveTenant.id, { salonsPages: nextPages });
+                            }}
+                            className="rounded text-rose-600"
+                          />
+                          <span className="truncate">{sp.labelAr}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="flex justify-between items-center pt-2 border-t border-slate-100">
                 <div className="flex gap-2 text-xs">
                   <button
                     type="button"
-                    onClick={() =>
-                      adminUpdateTenantSubscription(liveTenant.id, {
+                    onClick={async () => {
+                      await adminUpdateTenantSubscription(liveTenant.id, {
                         allowedModules: MARKETPLACE_MODULES.map((m) => m.id),
                         enabledModules: MARKETPLACE_MODULES.map((m) => m.id),
                         restrictedGroups: [],
-                      })
-                    }
+                        salonsPages: null,
+                      });
+                      await adminUpdateTenantProfile(liveTenant.id, { activeSector: null });
+                    }}
                     className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 font-extrabold cursor-pointer"
                   >
                     {t('فتح الكل لهذا الحساب', 'Unlock All')}
@@ -4236,6 +4278,31 @@ export function SuperAdminPage({ initialTab = null, onSelectTab = null }) {
                     className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-600 font-bold cursor-pointer"
                   >
                     {t('تقييد الكل', 'Lock All')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await adminUpdateTenantSubscription(liveTenant.id, {
+                        allowedModules: ['salons'],
+                        enabledModules: ['salons'],
+                        customModulesLocked: true,
+                        restrictedGroups: [],
+                        salonsPages: null,
+                      });
+                      await adminUpdateTenantProfile(liveTenant.id, {
+                        activeSector: {
+                          sector: 'إدارة الكوافيرات ومستلزماتها (تشغيل مستقل)',
+                          focusMode: true,
+                          coreGroups: [],
+                          essentialModules: ['salons'],
+                          updatedAt: new Date().toISOString(),
+                        },
+                      });
+                      showToast(t(`تم تشغيل قسم الكوافيرات ومستلزماته لوحده لحساب ${liveTenant.businessName}`, 'Standalone Salons mode enabled'));
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-800 font-black cursor-pointer"
+                  >
+                    💇‍♀️ {t('تشغيل الكوافيرات لوحده', 'Salons Standalone')}
                   </button>
                 </div>
                 <button

@@ -53,6 +53,7 @@ import {
   ArrowLeft,
   Building2,
   Sun,
+  Scissors,
   RotateCcw,
   Lock,
   KeyRound,
@@ -62,7 +63,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { MARKETPLACE_MODULES } from '../data/seedData';
 import { playNotifySound, playSaveSound, isSoundEnabled, setSoundEnabled } from '../utils/soundEffects';
-import { getPlanAccessContext, REALESTATE_SUBPAGES, SOLAR_SUBPAGES } from '../utils/planAccess';
+import { getPlanAccessContext, REALESTATE_SUBPAGES, SOLAR_SUBPAGES, SALON_SUBPAGES } from '../utils/planAccess';
 import { safeEvaluateArithmetic } from '../utils/safeHtml';
 import { getPageResetScope } from '../utils/resetTools';
 
@@ -582,7 +583,8 @@ export function AppShell({
               mod.id === 'manufacturing' ||
               mod.id === 'gym' ||
               mod.id === 'realestate' ||
-              mod.id === 'solar'
+              mod.id === 'solar' ||
+              mod.id === 'salons'
             ) {
               return false;
             }
@@ -644,6 +646,19 @@ export function AppShell({
                 },
               ]
             : []),
+          ...(isModuleAllowed('salons')
+            ? [
+                {
+                  id: 'group-salons',
+                  icon: Scissors,
+                  label: t('الكوافيرات ومستلزماتها', 'Salons & Beauty Supplies'),
+                  children: SALON_SUBPAGES.map((sp) => ({
+                    id: sp.id,
+                    label: t(sp.labelAr, sp.labelEn),
+                  })),
+                },
+              ]
+            : []),
           ...(isModuleAllowed('emenu')
             ? [{ id: 'emenu', icon: QrCode, label: t('المنيو الإلكتروني', 'Digital Menu') }]
             : []),
@@ -695,6 +710,8 @@ export function AppShell({
       settings.realestateConfig,
       settings.subscription?.solarPages,
       settings.solarConfig,
+      settings.subscription?.salonsPages,
+      settings.salonsConfig,
       settings.activeSector,
       settings.toggles,
       plans,

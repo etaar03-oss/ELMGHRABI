@@ -229,6 +229,16 @@ const MODULE_META = {
       'ربط كامل مع الأقساط والخزينة والمصاريف والمشاريع وتقارير الربح والخسارة مع تشغيل/غلق أي صفحة',
     ],
   },
+  salons: {
+    en: 'Salon, Barber & Beauty Supplies Pro',
+    gradient: 'from-pink-50 via-rose-50 to-fuchsia-50',
+    accent: 'text-rose-800 bg-rose-100',
+    bullets: [
+      'حجوزات المواعيد والكراسي وأجنحة العرائس + كاشير سريع للخدمات وبيع مستلزمات الكوافير والتجميل',
+      'إدارة مخزون الصبغات والبروتين والأدوات مع خصم الخامات المستهلكة بالجلسات وحساب عمولات المتخصصين',
+      'باقات العرائس، مصروفات الكوافير، ربط كامل بالخزينة والربح والخسارة مع إمكانية تشغيل القسم لوحده',
+    ],
+  },
 };
 
 function resolveModuleTab(modId) {
@@ -240,6 +250,7 @@ function resolveModuleTab(modId) {
   if (modId === 'multi_printers') return 'printers';
   if (modId === 'realestate') return 'realestate-dashboard';
   if (modId === 'solar') return 'solar-dashboard';
+  if (modId === 'salons') return 'salon-dashboard';
   return `addon-${modId}`;
 }
 

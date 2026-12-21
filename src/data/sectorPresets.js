@@ -88,11 +88,11 @@ export function getSectorEssentials(sectorName = '') {
     };
   }
 
-  if (s.includes('صالون') || s.includes('تجميل') || s.includes('كوافير')) {
+  if (s.includes('صالون') || s.includes('تجميل') || s.includes('كوافير') || s.includes('مكياج') || s.includes('حلاق')) {
     return {
-      coreGroups: ['group-sales', 'group-contacts', 'group-expenses', 'group-users', 'group-accounts', 'group-settings'],
-      essentialModules: ['bookings', 'hr', 'multi_printers'],
-      summaryAr: 'تم عرض إلزاميات الصالونات ومراكز التجميل فقط: حجوزات المواعيد والكراسي وطاقم الخدمة، الكاشير والخدمات الإضافية، الموظفين والعمولات، والحسابات.',
+      coreGroups: ['group-sales', 'group-products', 'group-contacts', 'group-expenses', 'group-users', 'group-accounts', 'group-settings'],
+      essentialModules: ['salons', 'bookings', 'hr', 'treasury', 'multi_printers'],
+      summaryAr: 'تم عرض إلزاميات الكوافيرات ومستلزماتها والصالونات: حجوزات الكراسي، كاشير الخدمات والمستلزمات، مخزون الصبغات ومنتجات التجميل، باقات العرائس، وعمولات المتخصصين.',
     };
   }
 

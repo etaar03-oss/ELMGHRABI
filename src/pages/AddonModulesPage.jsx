@@ -12,6 +12,7 @@ import { ManufacturingPage } from './ManufacturingPage';
 import { GymPage } from './GymPage';
 import { RealEstatePage } from './RealEstatePage';
 import { SolarEnergyPage } from './SolarEnergyPage';
+import { SalonBeautyPage } from './SalonBeautyPage';
 import { AssetsManagementModule } from '../components/AssetsManagementModule';
 
 const COMMERCE_HR_CRM = new Set(['multi-currency', 'crm']);
@@ -29,6 +30,7 @@ export function AddonModulesPage({ moduleId, onSelectTab }) {
   if (moduleId === 'gym') return <GymPage />;
   if (moduleId === 'realestate') return <RealEstatePage initialView="realestate-dashboard" onSelectTab={onSelectTab} />;
   if (moduleId === 'solar') return <SolarEnergyPage initialView="solar-dashboard" onSelectTab={onSelectTab} />;
+  if (moduleId === 'salons') return <SalonBeautyPage initialView="salon-dashboard" onSelectTab={onSelectTab} />;
   if (moduleId === 'assets') return <AssetsManagementModule />;
   if (COMMERCE_HR_CRM.has(moduleId)) {
     return <AddonsCommerceHrCrmPage moduleId={moduleId} />;

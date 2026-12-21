@@ -24,6 +24,18 @@ export const SOLAR_SUBPAGES = [
   { id: 'solar-settings', labelAr: 'إعدادات تشغيل صفحات الطاقة الشمسية', labelEn: 'Solar Page Settings' },
 ];
 
+export const SALON_SUBPAGES = [
+  { id: 'salon-dashboard', labelAr: 'لوحة الكوافير ومستلزماته', labelEn: 'Salon Overview' },
+  { id: 'salon-appointments', labelAr: 'حجز المواعيد والكراسي', labelEn: 'Appointments & Chairs' },
+  { id: 'salon-pos', labelAr: 'كاشير الخدمات والمستلزمات', labelEn: 'Services & Supplies POS' },
+  { id: 'salon-supplies', labelAr: 'مخزون مستلزمات الكوافير', labelEn: 'Salon Supplies Inventory' },
+  { id: 'salon-packages', labelAr: 'باقات العرائس والاشتراكات', labelEn: 'Bridal & VIP Packages' },
+  { id: 'salon-specialists', labelAr: 'المتخصصين والكوافيرات والعمولات', labelEn: 'Stylists & Commissions' },
+  { id: 'salon-expenses', labelAr: 'مصروفات تشغيل الكوافير', labelEn: 'Salon Expenses' },
+  { id: 'salon-reports', labelAr: 'تقارير وأرباح الكوافير ومستلزماته', labelEn: 'Salon P&L Reports' },
+  { id: 'salon-settings', labelAr: 'إعدادات تشغيل قسم الكوافير', labelEn: 'Salon Page Settings' },
+];
+
 // Maps every sidebar / router tab ID to its parent core group and/or required marketplace module
 export const TAB_ACCESS_RULES = {
   // Always accessible core navigation
@@ -244,6 +256,60 @@ export const TAB_ACCESS_RULES = {
     labelAr: 'إعدادات تشغيل صفحات الطاقة الشمسية',
     labelEn: 'Solar Page Settings',
   },
+  'salon-dashboard': {
+    moduleId: 'salons',
+    rolePermsAny: ['salons.access', 'salons.pos', 'salons.reports', 'module.salons'],
+    labelAr: 'لوحة الكوافير ومستلزماته',
+    labelEn: 'Salon Overview',
+  },
+  'salon-appointments': {
+    moduleId: 'salons',
+    rolePermsAny: ['salons.appointments_view', 'salons.appointments_manage', 'salons.access', 'module.salons'],
+    labelAr: 'حجز المواعيد والكراسي',
+    labelEn: 'Appointments & Chairs',
+  },
+  'salon-pos': {
+    moduleId: 'salons',
+    rolePermsAny: ['salons.pos', 'salons.access', 'module.salons'],
+    labelAr: 'كاشير الخدمات والمستلزمات',
+    labelEn: 'Services & Supplies POS',
+  },
+  'salon-supplies': {
+    moduleId: 'salons',
+    rolePermsAny: ['salons.supplies', 'salons.access', 'module.salons'],
+    labelAr: 'مخزون مستلزمات الكوافير',
+    labelEn: 'Salon Supplies Inventory',
+  },
+  'salon-packages': {
+    moduleId: 'salons',
+    rolePermsAny: ['salons.packages', 'salons.access', 'module.salons'],
+    labelAr: 'باقات العرائس والاشتراكات',
+    labelEn: 'Bridal & VIP Packages',
+  },
+  'salon-specialists': {
+    moduleId: 'salons',
+    rolePermsAny: ['salons.specialists', 'salons.access', 'module.salons'],
+    labelAr: 'المتخصصين والكوافيرات والعمولات',
+    labelEn: 'Stylists & Commissions',
+  },
+  'salon-expenses': {
+    moduleId: 'salons',
+    rolePermsAny: ['salons.expenses', 'salons.access', 'module.salons'],
+    labelAr: 'مصروفات تشغيل الكوافير',
+    labelEn: 'Salon Expenses',
+  },
+  'salon-reports': {
+    moduleId: 'salons',
+    rolePermsAny: ['salons.reports', 'salons.access', 'module.salons'],
+    labelAr: 'تقارير وأرباح الكوافير ومستلزماته',
+    labelEn: 'Salon P&L Reports',
+  },
+  'salon-settings': {
+    moduleId: 'salons',
+    rolePermsAny: ['salons.settings', 'salons.access', 'module.salons'],
+    labelAr: 'إعدادات تشغيل قسم الكوافير',
+    labelEn: 'Salon Page Settings',
+  },
 };
 
 const MODULE_ROLE_PERMS = {
@@ -320,6 +386,19 @@ const MODULE_ROLE_PERMS = {
     'solar.settings',
     'module.solar',
   ],
+  salons: [
+    'salons.access',
+    'salons.appointments_view',
+    'salons.appointments_manage',
+    'salons.pos',
+    'salons.supplies',
+    'salons.packages',
+    'salons.specialists',
+    'salons.expenses',
+    'salons.reports',
+    'salons.settings',
+    'module.salons',
+  ],
 };
 
 export function resolveTabAccessRule(tabId) {
@@ -392,6 +471,7 @@ export function getPlanAccessContext({
     if (groupId === 'group-installments') return isModuleAllowed('installments');
     if (groupId === 'group-realestate') return isModuleAllowed('realestate');
     if (groupId === 'group-solar') return isModuleAllowed('solar');
+    if (groupId === 'group-salons') return isModuleAllowed('salons');
     if (isLifetimeAdmin) return true;
     if (effectiveRestrictedGroups.includes(groupId)) return false;
     if (sectorFocus && Array.isArray(sectorFocus.coreGroups)) {
@@ -434,6 +514,19 @@ export function getPlanAccessContext({
     if (superAdminSolarPages && !superAdminSolarPages.includes(tabId)) return false;
     if (tabId === 'solar-settings') return true;
     if (companySolarPages && !companySolarPages.includes(tabId)) return false;
+    return true;
+  };
+
+  const superAdminSalonsPages = Array.isArray(sub.salonsPages) ? sub.salonsPages : null;
+  const companySalonsPages = Array.isArray(settings.salonsConfig?.enabledPages)
+    ? settings.salonsConfig.enabledPages
+    : null;
+  const isSalonPageEnabled = (tabId) => {
+    if (!tabId || !tabId.startsWith('salon-')) return true;
+    if (isSuperAdmin) return true;
+    if (superAdminSalonsPages && !superAdminSalonsPages.includes(tabId)) return false;
+    if (tabId === 'salon-settings') return true;
+    if (companySalonsPages && !companySalonsPages.includes(tabId)) return false;
     return true;
   };
 
@@ -496,6 +589,15 @@ export function getPlanAccessContext({
       };
     }
 
+    if (tabId.startsWith('salon-') && !isSalonPageEnabled(tabId)) {
+      return {
+        allowed: false,
+        reason: 'page_disabled',
+        moduleId: 'salons',
+        rule,
+      };
+    }
+
     return { allowed: true, rule };
   };
 
@@ -518,6 +620,7 @@ export function getPlanAccessContext({
     isGroupAllowed,
     isRealEstatePageEnabled,
     isSolarPageEnabled,
+    isSalonPageEnabled,
     checkTabAccess,
   };
 }
@@ -554,5 +657,6 @@ export function getProfitLossAccess({
     canInstallments: can('installments'),
     canRealEstate: can('realestate-reports'),
     canSolar: can('solar-reports'),
+    canSalons: can('salon-reports'),
   };
 }

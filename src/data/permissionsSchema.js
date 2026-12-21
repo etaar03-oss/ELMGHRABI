@@ -529,6 +529,23 @@ export const PERMISSION_GROUPS = [
       { id: 'solar.settings', label: 'تشغيل وتخصيص الصفحات المفعّلة في قسم الطاقة الشمسية' },
     ],
   },
+  {
+    id: 'salons',
+    title: 'إدارة الكوافيرات ومستلزماتها (Salon & Beauty Pro)',
+    hasSelectAll: true,
+    items: [
+      { id: 'salons.access', label: 'الدخول لقسم الكوافيرات ومستلزماتها ولوحة التحكم الرئيسية' },
+      { id: 'salons.appointments_view', label: 'عرض حجوزات المواعيد والكراسي وجدول الصالون' },
+      { id: 'salons.appointments_manage', label: 'إضافة وتعديل وإلغاء مواعيد العملاء وتوزيع الكراسي' },
+      { id: 'salons.pos', label: 'استخدام كاشير خدمات الكوافير وبيع مستلزمات التجميل' },
+      { id: 'salons.supplies', label: 'إدارة مخزون مستلزمات الكوافير وصرف الخامات التشغيلية' },
+      { id: 'salons.packages', label: 'إدارة باقات العرائس والاشتراكات وتحصيل المقدمات' },
+      { id: 'salons.specialists', label: 'إدارة المتخصصين والكوافيرات وحساب وصرف العمولات' },
+      { id: 'salons.expenses', label: 'تسجيل مصروفات تشغيل الكوافير والخامات والصيانة' },
+      { id: 'salons.reports', label: 'عرض تقارير الأرباح والخسائر لقسم الكوافيرات ومستلزماتها' },
+      { id: 'salons.settings', label: 'تشغيل وتخصيص صفحات قسم الكوافيرات أو تشغيله منفرداً' },
+    ],
+  },
 ];
 
 export const ALL_PERMISSION_IDS = PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => i.id));

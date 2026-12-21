@@ -1573,6 +1573,41 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
         ) / 100
       : 0;
 
+    // Salons & Beauty Supplies Revenues & Net Margins (strictly gated by plan, enabledPages & role permissions)
+    const salonCheckouts = plAccess.canSalons && Array.isArray(addonData.salon_checkouts) ? addonData.salon_checkouts : [];
+    const salonCols = plAccess.canSalons && Array.isArray(addonData.salon_collections) ? addonData.salon_collections : [];
+    const salonSupLogs = plAccess.canSalons && Array.isArray(addonData.salon_supply_logs) ? addonData.salon_supply_logs : [];
+    const fSalonChk = salonCheckouts.filter(
+      (c) => matchPlBranch(c.branch) && (!dateFrom || (c.date || '') >= dateFrom) && (!dateTo || (c.date || '') <= dateTo)
+    );
+    const fSalonCols = salonCols.filter(
+      (c) => matchPlBranch(c.branch) && (!dateFrom || (c.date || '') >= dateFrom) && (!dateTo || (c.date || '') <= dateTo)
+    );
+    const fSalonSupLogs = salonSupLogs.filter(
+      (l) => matchPlBranch(l.branch) && (!dateFrom || (l.date || '') >= dateFrom) && (!dateTo || (l.date || '') <= dateTo)
+    );
+    const pSalonSvcRev = Math.round(
+      fSalonChk.reduce((s, c) => s + Number(c.servicesTotal || 0) - Number(c.discount || 0), 0) * 100
+    ) / 100;
+    const pSalonSuppliesProfit = Math.round(
+      fSalonChk.reduce((s, c) => s + (Number(c.suppliesTotal || 0) - Number(c.suppliesCogs || 0)), 0) * 100
+    ) / 100;
+    const pSalonPkgRev = Math.round(
+      fSalonCols
+        .filter((c) => c.kind === 'package' || c.kind === 'appointment_deposit')
+        .reduce((s, c) => s + Number(c.amount || 0), 0) * 100
+    ) / 100;
+    const pSalonConsumedCost = Math.round(
+      fSalonSupLogs.reduce((s, l) => s + Number(l.totalCost || 0), 0) * 100
+    ) / 100;
+    const pSalonExp = plAccess.canSalons
+      ? Math.round(
+          fExpenses
+            .filter((e) => e.moduleSource === 'salons' || String(e.category || '').includes('كوافير') || String(e.category || '').includes('صالون'))
+            .reduce((s, e) => s + Number(e.amount || 0), 0) * 100
+        ) / 100
+      : 0;
+
     // Exact COGS for active sales + uncosted item count transparency
     let pCogs = 0;
     let uncostedItemsCount = 0;
@@ -1589,6 +1624,7 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
       { id: 'weekdays', label: 'الربح حسب ايام الاسبوع' },
       ...(plAccess.canRealEstate ? [{ id: 'realestate', label: 'الربح حسب العقارات' }] : []),
       ...(plAccess.canSolar ? [{ id: 'solar', label: 'الربح حسب الطاقة الشمسية' }] : []),
+      ...(plAccess.canSalons ? [{ id: 'salons', label: 'الربح حسب الكوافير ومستلزماته' }] : []),
     ];
     const activePlTab = breakdownTabs.some((tb) => tb.id === plTab)
       ? plTab
@@ -1679,12 +1715,26 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
           addBreakdown(`[صيانة شمسية] ${sc.projectTitle || sc.contractNo}`, Number(sc.amount || 0), 0);
         });
     }
+    if (activePlTab === 'salons' && plAccess.canSalons) {
+      fSalonChk.forEach((c) => {
+        addBreakdown(
+          `[كاشير كوافير] ${c.customerName || c.receiptNo}`,
+          Number(c.total || 0),
+          Number(c.suppliesCogs || 0) + Number(c.consumedCost || 0)
+        );
+      });
+      fSalonCols
+        .filter((c) => c.kind === 'package' || c.kind === 'appointment_deposit')
+        .forEach((c) => {
+          addBreakdown(`[باقات/حجز كوافير] ${c.title || c.customerName}`, Number(c.amount || 0), 0);
+        });
+    }
     const pGross = Math.round((pNetSales - pCogs) * 100) / 100;
     const pOtherRevenues = Math.round(
-      (pSalesShip + pSalesExtraFees + pInstallmentInterest + pPurchaseDiscounts + pRoundOff + pRealEstateLeaseRev + pRealEstateSaleProfit + pSolarMaintRev + pSolarInstallProfit) * 100
+      (pSalesShip + pSalesExtraFees + pInstallmentInterest + pPurchaseDiscounts + pRoundOff + pRealEstateLeaseRev + pRealEstateSaleProfit + pSolarMaintRev + pSolarInstallProfit + pSalonSvcRev + pSalonSuppliesProfit + pSalonPkgRev) * 100
     ) / 100;
     const pOperatingCosts = Math.round(
-      (pExp + pPurchShip + pPurchExtra + pTransferCosts + Math.max(0, pStockAdjNetLoss)) * 100
+      (pExp + pPurchShip + pPurchExtra + pTransferCosts + pSalonConsumedCost + Math.max(0, pStockAdjNetLoss)) * 100
     ) / 100;
     const pNet = Math.round((pGross + pOtherRevenues - pOperatingCosts + (pStockAdjNetLoss < 0 ? Math.abs(pStockAdjNetLoss) : 0)) * 100) / 100;
     const pNetMarginPct = pNetSales > 0 ? Math.round((pNet / pNetSales) * 1000) / 10 : 0;
@@ -1819,6 +1869,13 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                       ['صافي أرباح عقود الطاقة الشمسية (بعد تكلفة المعدات):', pSolarInstallProfit, true],
                     ]
                   : []),
+                ...(plAccess.canSalons
+                  ? [
+                      ['إيرادات خدمات الكوافير والكراسي:', pSalonSvcRev, true],
+                      ['صافي ربح مبيعات مستلزمات الكوافير:', pSalonSuppliesProfit, true],
+                      ['تحصيلات باقات العرائس وحجوزات الكوافير:', pSalonPkgRev, true],
+                    ]
+                  : []),
                 ...(plAccess.canPurchases
                   ? [
                       ['خصومات مشتريات مكتسبة:', pPurchaseDiscounts, true],
@@ -1853,6 +1910,8 @@ export function AccountingSuitePage({ mode, onSelectTab }) {
                 ['مجموع المصاريف التشغيلية:', pExp, true],
                 ...(plAccess.canRealEstate && pRealEstateExp > 0 ? [['منها مصروفات وعمولات عقارية (مشمولة أعلاه):', pRealEstateExp, false]] : []),
                 ...(plAccess.canSolar && pSolarExp > 0 ? [['منها مصروفات الطاقة الشمسية (مشمولة أعلاه):', pSolarExp, false]] : []),
+                ...(plAccess.canSalons && pSalonConsumedCost > 0 ? [['تكلفة خامات ومستلزمات الكوافير المستهلكة:', pSalonConsumedCost, true]] : []),
+                ...(plAccess.canSalons && pSalonExp > 0 ? [['منها مصروفات وعمولات الكوافير (مشمولة أعلاه):', pSalonExp, false]] : []),
                 ...(plAccess.canPurchases
                   ? [
                       ['رسوم شحن وتوصيل المشتريات:', pPurchShip, true],

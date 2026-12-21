@@ -152,7 +152,7 @@ export const PRICING_PLANS = [
     maxBranches: 3,
     maxUsers: 5,
     maxPos: 3,
-    allowedModules: ['zatca', 'emenu', 'assets', 'manufacturing', 'bookings', 'hr', 'installments', 'maintenance', 'multi_branches', 'multi_printers', 'tasks'],
+    allowedModules: ['zatca', 'emenu', 'assets', 'manufacturing', 'bookings', 'hr', 'installments', 'maintenance', 'multi_branches', 'multi_printers', 'tasks', 'salons'],
     popular: true,
     featuresAr: [
       'حتى 3 فروع ومخازن',
@@ -193,6 +193,7 @@ export const PRICING_PLANS = [
       'treasury',
       'realestate',
       'solar',
+      'salons',
     ],
     popular: false,
     featuresAr: [
@@ -204,6 +205,7 @@ export const PRICING_PLANS = [
       'الخزينة وتقرير مستحقات وتصفية الموظفين',
       'إدارة العقارات والاستثمار العقاري وربطها بالخزينة والأرباح',
       'إدارة أنظمة الطاقة الشمسية وحاسبة الأحمال والتركيبات والصيانة',
+      'إدارة الكوافيرات ومستلزماتها والعمولات وباقات العرائس والمخزون',
       'صلاحيات متقدمة ومراجعة شاملة',
     ],
   },
@@ -231,6 +233,7 @@ export const MARKETPLACE_MODULES = [
   { id: 'treasury', nameAr: 'الخزينة وتوريدات وتصفية الموظفين', priceUsd: 15, category: 'مالية', desc: 'صفحة الخزينة، ربط التوريدات، تقرير المبالغ المستحق توريدها لكل موظف حسب الفرع، وتصفية عهدة وتوريدات الموظفين.', icon: '🏦' },
   { id: 'realestate', nameAr: 'إدارة العقارات والاستثمار العقاري (Real Estate)', priceUsd: 20, category: 'عقارات', desc: 'إدارة المشاريع والوحدات العقارية، عقود البيع والإيجار، التحصيل والأقساط، الوسطاء والعمولات، الصيانة، والربط الكامل مع الخزينة والربح والخسارة.', icon: '🏘️' },
   { id: 'solar', nameAr: 'إدارة أنظمة الطاقة الشمسية (Solar Energy Pro)', priceUsd: 22, category: 'طاقة', desc: 'حاسبة الأحمال الشمسية الهندسية، المعاينات الفنية، عقود التوريد والتركيب وسحب المخزون، الضمانات والسيريال، مراقبة الإنتاجية (kWh/ROI)، والربط الكامل مع الخزينة والأقساط والربح والخسارة.', icon: '☀️' },
+  { id: 'salons', nameAr: 'إدارة الكوافيرات ومستلزماتها (Salon & Beauty Pro)', priceUsd: 16, category: 'خدمات', desc: 'حجوزات المواعيد والكراسي، كاشير خدمات الكوافير وبيع المستلزمات، مخزون الصبغات والمنتجات، باقات العرائس والاشتراكات، عمولات المتخصصين، مع إمكانية تشغيل القسم منفرداً وربطه بالخزينة والربح والخسارة.', icon: '💇‍♀️' },
 ];
 
 export const SEED_TENANTS = [

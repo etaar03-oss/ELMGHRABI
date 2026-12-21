@@ -65,6 +65,13 @@ export const ALL_OPERATIONAL_ADDON_KEYS = [
   'solar_maintenance',
   'solar_logs',
   'solar_calculations',
+  'salon_appointments',
+  'salon_services',
+  'salon_checkouts',
+  'salon_packages',
+  'salon_specialists',
+  'salon_collections',
+  'salon_supply_logs',
   'pm_projects',
   'pm_tasks',
   'pm_timesheets',
@@ -303,6 +310,14 @@ export function getPageResetScope(tabId = '') {
       labelEn: 'Solar Sites, Projects & Maintenance',
       collections: [],
       addonKeys: ['solar_sites', 'solar_projects', 'solar_collections', 'solar_maintenance', 'solar_logs', 'solar_calculations'],
+    };
+  }
+  if (id.startsWith('salon-')) {
+    return {
+      labelAr: 'بيانات قسم الكوافيرات ومستلزماتها (مواعيد، كاشير، باقات، عمولات)',
+      labelEn: 'Salons Appointments, Checkouts & Packages',
+      collections: [],
+      addonKeys: ['salon_appointments', 'salon_services', 'salon_checkouts', 'salon_packages', 'salon_specialists', 'salon_collections', 'salon_supply_logs'],
     };
   }
   if (id.startsWith('addon-')) {

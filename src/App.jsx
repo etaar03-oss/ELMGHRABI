@@ -46,6 +46,7 @@ import { ShiftManagementPage } from './pages/ShiftManagementPage';
 import { PosTerminalsPage } from './pages/PosTerminalsPage';
 import { RealEstatePage } from './pages/RealEstatePage';
 import { SolarEnergyPage } from './pages/SolarEnergyPage';
+import { SalonBeautyPage } from './pages/SalonBeautyPage';
 import { CustomerPortalPage } from './pages/CustomerPortalPage';
 import { PublicStorefrontPage } from './pages/PublicStorefrontPage';
 import { parseInitialCleanRoute, syncBrowserPageUrl, getAppBasePath } from './utils/cleanRoutes';
@@ -300,6 +301,16 @@ const PAGE_TITLES = {
   'solar-expenses': ['مصروفات التركيب والمهندسين', 'Solar Expenses'],
   'solar-reports': ['تقارير وأرباح الطاقة الشمسية', 'Solar P&L Reports'],
   'solar-settings': ['إعدادات تشغيل صفحات الطاقة الشمسية', 'Solar Page Settings'],
+  'addon-salons': ['إدارة الكوافيرات ومستلزماتها', 'Salons & Beauty Supplies'],
+  'salon-dashboard': ['لوحة الكوافير ومستلزماته', 'Salon Overview'],
+  'salon-appointments': ['حجز المواعيد والكراسي', 'Salon Appointments'],
+  'salon-pos': ['كاشير الخدمات والمستلزمات', 'Salon Services & Supplies POS'],
+  'salon-supplies': ['مخزون مستلزمات الكوافير', 'Salon Supplies Inventory'],
+  'salon-packages': ['باقات العرائس والاشتراكات', 'Bridal & VIP Packages'],
+  'salon-specialists': ['المتخصصين والكوافيرات والعمولات', 'Stylists & Commissions'],
+  'salon-expenses': ['مصروفات تشغيل الكوافير', 'Salon Expenses'],
+  'salon-reports': ['تقارير وأرباح الكوافير ومستلزماته', 'Salon P&L Reports'],
+  'salon-settings': ['إعدادات تشغيل قسم الكوافير', 'Salon Page Settings'],
 };
 
 function PlanRestrictedScreen({ access, currentPlanLabel, currencyCode, onOpenSubscription, onOpenMarketplace, onGoHome, allowMarketplace, t }) {
@@ -615,6 +626,9 @@ function AppRouter({ initialTab = 'index', initialPublicPage = 'login', forcePro
     }
     if (activeTab.startsWith('solar-')) {
       return <SolarEnergyPage initialView={activeTab} onSelectTab={guardedSelectTab} />;
+    }
+    if (activeTab.startsWith('salon-')) {
+      return <SalonBeautyPage initialView={activeTab} onSelectTab={guardedSelectTab} />;
     }
     if (activeTab.startsWith('addon-')) {
       return <AddonModulesPage moduleId={activeTab.replace('addon-', '')} onSelectTab={guardedSelectTab} />;

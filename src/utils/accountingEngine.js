@@ -391,6 +391,35 @@ export function buildAccountingSnapshot({
     });
   });
 
+  // 6d. Salons & Beauty Supplies Collections (Services POS, Bridal Packages & Deposits -> Debit to cash/bank)
+  const salonCollections = (Array.isArray(addonData.salon_collections) ? addonData.salon_collections : []).filter((sc) => matchBr(sc.branch));
+  salonCollections.forEach((sc) => {
+    const amt = Number(sc.amount || 0);
+    if (amt <= 0) return;
+    const refKey = `salcol-${sc.id}`;
+    const accountId = overrideMap[refKey] || guessAccountIdFromMethod(sc.paymentMethod, accounts);
+    unifiedTxns.push({
+      id: refKey,
+      refKey,
+      date: sc.date || new Date().toISOString().slice(0, 10),
+      accountId,
+      accountName: getAccName(accountId),
+      sourceType: 'salon_collection',
+      description: `كوافير ومستلزمات — ${sc.customerName || 'عميل'} | ${sc.title || ''}`,
+      paymentMethod: sc.paymentMethod || 'نقدي',
+      paymentDetails: sc.receiptNo || 'إيصال كوافير',
+      refNo: sc.receiptNo || `SAL-${String(sc.id).slice(-4)}`,
+      invoiceRef: sc.receiptNo || '—',
+      note: sc.notes || '',
+      createdBy: sc.cashierName || 'الإدارة',
+      debit: amt,
+      credit: 0,
+      amount: amt,
+      branch: sc.branch || settings.branchName || 'الفرع الرئيسي',
+      isManual: false,
+    });
+  });
+
   // Sort chronologically
   unifiedTxns.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
@@ -522,8 +551,18 @@ export function buildAccountingSnapshot({
     .reduce((s, p) => s + (Number(p.totalValue || 0) - Number(p.costBasis || 0)), 0);
   const solarRevenue = Math.round((solarMaintRev + solarInstallProfit) * 100) / 100;
 
+  const salonCheckouts = (Array.isArray(addonData.salon_checkouts) ? addonData.salon_checkouts : []).filter((c) => matchBr(c.branch));
+  const salonSupplyLogs = (Array.isArray(addonData.salon_supply_logs) ? addonData.salon_supply_logs : []).filter((l) => matchBr(l.branch));
+  const salonSvcRev = salonCheckouts.reduce((s, c) => s + Number(c.servicesTotal || 0) - Number(c.discount || 0), 0);
+  const salonSupProfit = salonCheckouts.reduce((s, c) => s + (Number(c.suppliesTotal || 0) - Number(c.suppliesCogs || 0)), 0);
+  const salonPkgRev = salonCollections
+    .filter((c) => c.kind === 'package' || c.kind === 'appointment_deposit')
+    .reduce((s, c) => s + Number(c.amount || 0), 0);
+  const salonConsumedCost = salonSupplyLogs.reduce((s, l) => s + Number(l.totalCost || 0), 0);
+  const salonRevenue = Math.round((salonSvcRev + salonSupProfit + salonPkgRev - salonConsumedCost) * 100) / 100;
+
   const grossProfit = Math.round((netSalesExTaxShip - computedCogs) * 100) / 100;
-  const netProfit = Math.round((grossProfit + totalSalesShipping + totalSalesExtra + realEstateRevenue + solarRevenue - totalExpenses) * 100) / 100;
+  const netProfit = Math.round((grossProfit + totalSalesShipping + totalSalesExtra + realEstateRevenue + solarRevenue + salonRevenue - totalExpenses) * 100) / 100;
 
   const partnersCapital = (addonData.equity_partners || []).reduce((s, p) => s + Number(p.capital || 0), 0);
   const unlinkedCount = unifiedTxns.filter((tx) => !tx.accountId || !accById[tx.accountId]).length;
@@ -552,6 +591,7 @@ export function buildAccountingSnapshot({
       netProfit,
       realEstateRevenue,
       solarRevenue,
+      salonRevenue,
       partnersCapital,
     },
   };

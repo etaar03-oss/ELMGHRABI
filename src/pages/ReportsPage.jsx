@@ -109,8 +109,28 @@ export function ReportsPage() {
     : 0;
   const solarNetRevenue = Math.round((solMaintRev + solInstallProfit) * 100) / 100;
 
+  const salonsSvcAndRetail = plAccess.canSalons
+    ? (addonData?.salon_checkouts || [])
+        .filter((c) => matchesBranch(c.branch))
+        .reduce(
+          (s, c) =>
+            s +
+            Number(c.servicesTotal || 0) -
+            Number(c.discount || 0) +
+            (Number(c.suppliesTotal || 0) - Number(c.suppliesCogs || 0)) -
+            Number(c.consumedCost || 0),
+          0
+        )
+    : 0;
+  const salonsPkgRev = plAccess.canSalons
+    ? (addonData?.salon_collections || [])
+        .filter((c) => matchesBranch(c.branch) && (c.kind === 'package' || c.kind === 'appointment_deposit'))
+        .reduce((s, c) => s + Number(c.amount || 0), 0)
+    : 0;
+  const salonsNetRevenue = Math.round((salonsSvcAndRetail + salonsPkgRev) * 100) / 100;
+
   const grossProfit = Math.round((netSalesBeforeTax - totalCogs) * 100) / 100;
-  const estimatedNetProfit = Math.round((grossProfit + totalShipping + realEstateNetRevenue + solarNetRevenue - totalExpenses) * 100) / 100;
+  const estimatedNetProfit = Math.round((grossProfit + totalShipping + realEstateNetRevenue + solarNetRevenue + salonsNetRevenue - totalExpenses) * 100) / 100;
 
   const exportCsv = () => {
     const header = ['Invoice Number', 'Date', 'Customer', 'Subtotal', 'VAT', 'Total', 'Status'];
@@ -207,6 +227,12 @@ export function ReportsPage() {
             <div className="flex justify-between text-sm">
               <span className="text-slate-600">{t('صافي أرباح وإيرادات الطاقة الشمسية', 'Solar Energy Net Revenue')}</span>
               <span className="font-bold text-amber-700">+ {formatMoney(solarNetRevenue)}</span>
+            </div>
+          )}
+          {plAccess.canSalons && salonsNetRevenue !== 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">{t('صافي إيرادات الكوافير ومستلزماته', 'Salon & Beauty Net Revenue')}</span>
+              <span className="font-bold text-rose-700">+ {formatMoney(salonsNetRevenue)}</span>
             </div>
           )}
           <div className="flex justify-between text-sm">
