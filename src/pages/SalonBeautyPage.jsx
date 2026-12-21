@@ -141,6 +141,17 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
     };
   }, [isSuperAdmin, isCompanyAdmin, hasPermission, planAccess]);
 
+  const [selectedBranch, setSelectedBranch] = useState('all');
+
+  const allBranchesList = useMemo(() => {
+    const s = new Set([settings?.branchName || 'الفرع الرئيسي']);
+    (addonData?.branches || []).forEach((b) => {
+      if (typeof b === 'string' && b.trim()) s.add(b.trim());
+      else if (b?.name) s.add(String(b.name).trim());
+    });
+    return Array.from(s);
+  }, [settings?.branchName, addonData?.branches]);
+
   const branchScope = useMemo(
     () =>
       getBranchScope({
@@ -150,17 +161,17 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
         isSuperAdmin,
         isCompanyAdmin,
         hasPermission,
-        allBranches: addonData.branches || [],
+        allBranches: allBranchesList,
+        requestedBranch: selectedBranch,
       }),
-    [user, settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission, addonData.branches]
+    [user, settings, plans, isSuperAdmin, isCompanyAdmin, hasPermission, allBranchesList, selectedBranch]
   );
 
-  const [selectedBranch, setSelectedBranch] = useState('all');
-  const activeBranchFilter = branchScope.showBranchFilter ? selectedBranch : branchScope.effectiveBranch || 'all';
+  const activeBranchFilter = branchScope.effectiveBranchFilter || 'all';
   const defaultBranchName =
     activeBranchFilter !== 'all'
       ? activeBranchFilter
-      : branchScope.singleBranchName || settings?.branchName || 'الفرع الرئيسي';
+      : branchScope.defaultBranch || settings?.branchName || 'الفرع الرئيسي';
 
   const matchBranch = (recBranch) =>
     activeBranchFilter === 'all' ||
@@ -957,7 +968,7 @@ export function SalonBeautyPage({ initialView = 'salon-dashboard', onSelectTab }
                 className="px-3 py-2 rounded-xl bg-white/15 border border-white/25 text-white text-xs font-extrabold outline-none"
               >
                 <option value="all" className="text-slate-900">{t('كل الفروع', 'All Branches')}</option>
-                {branchScope.availableBranches.map((b) => (
+                {(branchScope.scopedBranchesList || allBranchesList).map((b) => (
                   <option key={b} value={b} className="text-slate-900">{b}</option>
                 ))}
               </select>
